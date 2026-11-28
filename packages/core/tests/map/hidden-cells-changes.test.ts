@@ -2,8 +2,7 @@
 // bit and which cells it hid, and a hide or a show the Editor made since stops it until the author
 // syncs, keeps or discards it. On a generated map; beside Kept ground it's in
 // tests/kept-terrain/generating-zones.test.ts. Synthetic: the Ashen Crossing fixture compiled in place.
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +13,7 @@ import { compileMission } from "../../src/map/compile-mission.js";
 import { EditorChangesError } from "../../src/map/editor-changes.js";
 import { hiddenCells } from "../../src/map/hidden-cells-changes.js";
 import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";
+import { templateFolder } from "../support/template-folder.js";
 
 const CROSSING = fileURLToPath(new URL("../fixtures/workspaces/crossing/", import.meta.url));
 const savedAt = new Date("2026-01-01T00:00:00Z");
@@ -27,19 +27,24 @@ afterEach(async () => {
 
 type Mission = { readonly workspace: Workspace; readonly missionDir: string; readonly mapDir: string; readonly blueprintPath: string };
 
-/** The Ashen Crossing Mission, its landing zone hiding (20, 20) and (21, 20), compiled once in place. */
-async function compiled(): Promise<Mission> {
-  root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-hidden-cells-"));
-  const workspaceRoot = path.join(root, "workspace");
+const PACKAGE = "Ashen-Crossing.SC2Map";
+const compiledCopy = templateFolder("sc2-adjutant-hidden-cells-", async (folder) => {
+  const workspaceRoot = path.join(folder, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
-  const workspace = await loadWorkspace(workspaceRoot);
-  const missionDir = path.join(workspaceRoot, "missions", "ashen-crossing");
-  const blueprintPath = path.join(missionDir, "blueprint.json");
+  const blueprintPath = path.join(workspaceRoot, "missions", "ashen-crossing", "blueprint.json");
   const blueprint = JSON.parse(await readFile(blueprintPath, "utf8")) as { zones: Record<string, unknown>[] };
   blueprint.zones.find((zone) => zone.id === "landing_zone")!.hiddenCells = [[20, 20, 2, 1]];
   await writeFile(blueprintPath, JSON.stringify(blueprint, null, 2));
-  const { outputDir } = await compileMission(workspace, blueprintPath, undefined, { savedAt });
-  return { workspace, missionDir, mapDir: outputDir, blueprintPath };
+  const { outputDir } = await compileMission(await loadWorkspace(workspaceRoot), blueprintPath, undefined, { savedAt });
+  expect(path.basename(outputDir)).toBe(PACKAGE);
+});
+
+/** The Ashen Crossing Mission, its landing zone hiding (20, 20) and (21, 20), compiled once in place: a copy of one compile, which every test starts from. */
+async function compiled(): Promise<Mission> {
+  root = await compiledCopy();
+  const workspaceRoot = path.join(root, "workspace");
+  const missionDir = path.join(workspaceRoot, "missions", "ashen-crossing");
+  return { workspace: await loadWorkspace(workspaceRoot), missionDir, mapDir: path.join(missionDir, PACKAGE), blueprintPath: path.join(missionDir, "blueprint.json") };
 }
 
 const flagsFile = (mission: Mission) => path.join(mission.mapDir, "t3CellFlags");

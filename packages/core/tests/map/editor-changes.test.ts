@@ -19,6 +19,7 @@ import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";
 import { syncMission } from "../../src/sync/sync-mission.js";
 import { readMapInfoFields } from "../../src/map/read-map-info-fields.js";
 import { withFog } from "../support/map-info-fog.js";
+import { templateFolder } from "../support/template-folder.js";
 
 const CROSSING = fileURLToPath(new URL("../fixtures/workspaces/crossing/", import.meta.url));
 const savedAt = new Date("2026-01-01T00:00:00Z");
@@ -32,16 +33,20 @@ afterEach(async () => {
 
 type Mission = { readonly workspace: Workspace; readonly missionDir: string; readonly mapDir: string; readonly blueprintPath: string };
 
-/** The Ashen Crossing Mission compiled once in place, so its package has a compile record. */
-async function compiled(): Promise<Mission> {
-  root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-editor-changes-"));
-  const workspaceRoot = path.join(root, "workspace");
+const PACKAGE = "Ashen-Crossing.SC2Map";
+const compiledCopy = templateFolder("sc2-adjutant-editor-changes-", async (folder) => {
+  const workspaceRoot = path.join(folder, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
-  const workspace = await loadWorkspace(workspaceRoot);
+  const { outputDir } = await compileMission(await loadWorkspace(workspaceRoot), path.join(workspaceRoot, "missions", "ashen-crossing", "blueprint.json"), undefined, { savedAt });
+  expect(path.basename(outputDir)).toBe(PACKAGE);
+});
+
+/** The Ashen Crossing Mission compiled once in place, so its package has a compile record: a copy of one compile, which every test starts from. */
+async function compiled(): Promise<Mission> {
+  root = await compiledCopy();
+  const workspaceRoot = path.join(root, "workspace");
   const missionDir = path.join(workspaceRoot, "missions", "ashen-crossing");
-  const blueprintPath = path.join(missionDir, "blueprint.json");
-  const { outputDir } = await compileMission(workspace, blueprintPath, undefined, { savedAt });
-  return { workspace, missionDir, mapDir: outputDir, blueprintPath };
+  return { workspace: await loadWorkspace(workspaceRoot), missionDir, mapDir: path.join(missionDir, PACKAGE), blueprintPath: path.join(missionDir, "blueprint.json") };
 }
 
 async function tree(dir: string): Promise<Record<string, string>> {

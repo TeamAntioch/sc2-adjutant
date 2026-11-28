@@ -107,8 +107,10 @@ const PACKAGE: Readonly<Record<string, string>> = {
 };
 
 let root: string | undefined;
+/** Every folder a test made: one that sets up twice has two to remove. */
+const roots: string[] = [];
 afterEach(async () => {
-  if (root) await rm(root, { recursive: true, force: true });
+  await Promise.all(roots.splice(0).map((made) => rm(made, { recursive: true, force: true })));
   root = undefined;
 });
 
@@ -127,6 +129,7 @@ type Setup = {
 /** A Workspace with the Mission `yard`: no Zones, its package as `files` give it, and its Screenplay named for the package's Yard-01. */
 async function setup({ files = {}, record = EMPTY_COMPILE_RECORD, screenplay = SCREENPLAY, dependencies = [], install = {}, conversationId = "Yard-01" }: Setup = {}) {
   root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-kept-checks-"));
+  roots.push(root);
   const workspaceRoot = path.join(root, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
   await rm(path.join(workspaceRoot, "missions", "ashen-crossing"), { recursive: true });

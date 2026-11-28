@@ -5,16 +5,21 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { afterEach } from "vitest";
+
 import { writeDocumentHeader } from "../../src/map/write-document-header.js";
 import { importMod } from "../../src/mods/import-mod.js";
 import { loadWorkspace, WORKSPACE_FILE } from "../../src/plugins/workspace.js";
 
 let root: string | undefined;
-/** Removes the last setup's Workspace: give it to afterEach. */
+const roots: string[] = [];
+/** Removes every setup's Workspace since the last call. Runs after each test of a file that imports this one, whether or not the file gives it to afterEach too. */
 export async function cleanupMods(): Promise<void> {
-  if (root) await rm(root, { recursive: true, force: true });
+  await Promise.all(roots.splice(0).map((made) => rm(made, { recursive: true, force: true })));
   root = undefined;
 }
+// Here and not left to each test file: a file that forgot it, or a test that set up twice, left a folder behind on every run.
+afterEach(cleanupMods);
 
 export async function put(file: string, content: string | Uint8Array): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
@@ -81,6 +86,7 @@ export const DEPENDENCIES = ["bnet:Void (Mod)/0.0/999,file:Mods/Void.SC2Mod", "f
 /** A Workspace with the Editor-made mod Harbour-Story imported as harbour-story. */
 export async function setup() {
   root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-compile-mod-"));
+  roots.push(root);
   const workspaceRoot = path.join(root, "workspace");
   await put(path.join(workspaceRoot, WORKSPACE_FILE), `${JSON.stringify({ campaign: { id: "harbour", name: "The Harbour" }, missions: "missions", plugins: [] }, null, 2)}\n`);
   await mkdir(path.join(workspaceRoot, "missions"));

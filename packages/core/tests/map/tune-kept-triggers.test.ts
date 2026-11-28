@@ -3,8 +3,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +24,7 @@ import { elementOf, readTriggersFile, triggerStringNames } from "../../src/trigg
 import type { Trigger, TriggerCall } from "../../src/triggers/trigger-model.js";
 import { mapScriptDrift } from "../../src/triggers/map-script-drift.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
+import { templateFolder } from "../support/template-folder.js";
 
 const CROSSING = fileURLToPath(new URL("../fixtures/workspaces/crossing/", import.meta.url));
 const SOURCE_BLUEPRINT = path.join(CROSSING, "missions", "ashen-crossing", "blueprint.json");
@@ -38,18 +38,21 @@ afterEach(async () => {
 
 type Imported = { readonly workspace: Workspace; readonly mapDir: string; readonly blueprintPath: string };
 
-/** The Harbour Mission imported from an Editor-made package: every trigger in it Kept. */
-async function imported(): Promise<Imported> {
-  root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-tune-"));
-  const workspaceRoot = path.join(root, "workspace");
+const importedCopy = templateFolder("sc2-adjutant-tune-", async (folder) => {
+  const workspaceRoot = path.join(folder, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
-  const source = path.join(root, "elsewhere", "Harbour.SC2Map");
+  const source = path.join(folder, "elsewhere", "Harbour.SC2Map");
   await compileMission(await loadWorkspace(workspaceRoot), path.join(workspaceRoot, "missions", "ashen-crossing", "blueprint.json"), source, { savedAt });
   await rm(path.join(workspaceRoot, "missions", "ashen-crossing"), { recursive: true });
-  const workspace = await loadWorkspace(workspaceRoot);
-  await importMap(workspace, source, "harbour", { title: "The Harbour" });
+  await importMap(await loadWorkspace(workspaceRoot), source, "harbour", { title: "The Harbour" });
+});
+
+/** The Harbour Mission imported from an Editor-made package: every trigger in it Kept. A copy of one import, which every test starts from. */
+async function imported(): Promise<Imported> {
+  root = await importedCopy();
+  const workspaceRoot = path.join(root, "workspace");
   const missionDir = path.join(workspaceRoot, "missions", "harbour");
-  return { workspace, mapDir: path.join(missionDir, "Harbour.SC2Map"), blueprintPath: path.join(missionDir, "blueprint.json") };
+  return { workspace: await loadWorkspace(workspaceRoot), mapDir: path.join(missionDir, "Harbour.SC2Map"), blueprintPath: path.join(missionDir, "blueprint.json") };
 }
 
 async function tree(dir: string): Promise<Record<string, string>> {
