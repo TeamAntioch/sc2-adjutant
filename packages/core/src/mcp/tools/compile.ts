@@ -26,7 +26,7 @@ import { formatKeptReport, KEPT_COMPONENTS, keptReport } from "../../mods/kept-r
 import { formatProposedRemovals, proposeRemovals } from "../../mods/removals.js";
 import { readWorkspaceMod } from "../../mods/workspace-mods.js";
 import { missionMapPackage } from "../../map/mission-package.js";
-import { missionBlueprintPath, readRawBlueprint } from "../../plugins/workspace.js";
+import { missionBlueprintPath, parseMissionBlueprint, readRawBlueprint } from "../../plugins/workspace.js";
 import { hostContext } from "../../host/machine-config.js";
 import { editorDecisions } from "../../map/editor-changes.js";
 import { realPathOf } from "../../util/inside.js";
@@ -41,7 +41,7 @@ import { type CallContext } from "../call-context.js";
 import { BANK_FIXTURES_FOLDER, missionBankFixture } from "../../capture/bank-fixtures.js";
 import { fixtureBanks, saveBanksAsFixture, unrestoredFixtureRun } from "../../capture/bank-snapshots.js";
 import { bankReport } from "./bank-report.js";
-import { type CombatManifest, combatCopyPath, formatCombatResults, judgeCombats, makeCombatTestCopy, placeCombats, readCombatBank, readCombatManifest } from "../../capture/combat-tests.js";
+import { type CombatManifest, combatBounds, combatCopyPath, formatCombatResults, judgeCombats, makeCombatTestCopy, placeCombats, readCombatBank, readCombatManifest } from "../../capture/combat-tests.js";
 import { ADDITIVE, DESTRUCTIVE, READ_ONLY, toolGroup } from "./tool-group.js";
 
 const LineChangeSchema = z.object({ line: z.string(), kept: z.string(), script: z.string() });
@@ -98,6 +98,9 @@ const DECISION_INPUTS = {
   keepAll: z.boolean().optional().describe("Keep every change the compile lists (an entry in discard still goes)"),
   discardAll: z.boolean().optional().describe("Discard every change the compile lists (an entry in keep still stays)"),
 };
+
+/** A combat test's places that can't be used, as a refusal's reason. */
+const placingProblems = (problems: readonly string[]): string => `a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`;
 
 /** The tools registerCompileTools can register, the compile group. */
 export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "combat_results", "bank_changes", "save_bank_fixture"] as const;
@@ -651,6 +654,15 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         // The copy is rewritten too, which the Editor may have open from the last combat run.
         const openCopy = await editorHasOpen(ctx.host, combatCopyPath(path.dirname(blueprintPath), mapPath), "test_mission", "Not compiled");
         if (openCopy) return ctx.fail(openCopy.text, { mapPath, automated: [], steps: openCopy.steps });
+        // The sides' unit types and places, checked before anything is compiled: the Blueprint's
+        // own checks name an unknown type or place, and the places must be in the playable area.
+        try {
+          const parsed = await parseMissionBlueprint(workspace, blueprintPath);
+          const { problems } = placeCombats(parsed, parsed.tests?.combats ?? [], await combatBounds(parsed, mapPath));
+          if (problems.length > 0) throw new Error(placingProblems(problems));
+        } catch (error) {
+          return ctx.fail(`Not compiled; nothing was played: ${error instanceof Error ? error.message : String(error)}`, { mapPath, automated: [], steps: [] });
+        }
       }
       // The Mission's bank fixture, read before anything is compiled or the banks are touched. A
       // combat run plays on none: its triggers read no bank.
@@ -666,22 +678,23 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       // What the last test game did to the Banks folder, before this one's snapshot makes it the baseline.
       const earlierBanks = (await bankReport(ctx.host)).lines;
       const started = Date.now();
-      const { blueprint, warnings, placeholders } = await oneAtATime(await realPathOf(mapPath), () => compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) }));
-      // With combats, the game runs a test copy whose triggers are the combats' (ADR-0029).
-      let combatCopy: CombatManifest | undefined;
-      const combatWarnings: string[] = [];
-      if (fightCombats) {
-        const combats = blueprint.tests?.combats ?? [];
-        const { placed, problems } = placeCombats(blueprint, combats);
+      // With combats, the game runs a test copy whose triggers are the combats' (ADR-0029), made
+      // from the package under the same lock as the compile, so no other compile lands between.
+      const { blueprint, warnings, placeholders, combat } = await oneAtATime(await realPathOf(mapPath), async () => {
+        const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
+        if (!fightCombats) return { ...compiled, combat: undefined };
         try {
-          if (problems.length > 0) throw new Error(`a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
-          const made = await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed);
-          combatCopy = made.manifest;
-          combatWarnings.push(...made.warnings);
+          const combats = compiled.blueprint.tests?.combats ?? [];
+          const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
+          if (problems.length > 0) throw new Error(placingProblems(problems));
+          return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
         } catch (error) {
-          return ctx.fail(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${error instanceof Error ? error.message : String(error)}`, { mapPath, automated: [], steps: [] });
+          return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
         }
-      }
+      });
+      if (combat && "error" in combat) return ctx.fail(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${combat.error}`, { mapPath, automated: [], steps: [] });
+      const combatCopy: CombatManifest | undefined = combat?.manifest;
+      const combatWarnings: string[] = combat?.warnings ?? [];
       // What is left of the request's time after the compile and its voice lines, for the Editor and the game.
       const seconds = Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000));
       const handoff = combatCopy
@@ -735,7 +748,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Read back a Mission's combat tests",
       annotations: READ_ONLY,
       description:
-        "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (side a's and side b's units left alive, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, or time ran out), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own.",
+        "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (each side's units alive just after spawning and at the end, counting every unit its player owns, so what the fight makes counts too, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, time ran out, or invalid when a side spawned fewer units than it declares, which never counts as expected), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own. A game of the copy marks every combat unfought as it starts, so when the same copy is played again, the last game's fights show only until the new game has loaded.",
       inputSchema: { mission: MissionSchema },
       outputSchema: {
         copy: z.string().optional(),
@@ -748,7 +761,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
             expect: z.enum(["a", "b", "draw", "timeout"]),
             needed: z.number(),
             repeats: z.number(),
-            fights: z.array(z.object({ repeat: z.number(), outcome: z.enum(["a", "b", "draw", "timeout"]), a: z.number(), b: z.number(), seconds: z.number() })),
+            fights: z.array(z.object({ repeat: z.number(), outcome: z.enum(["a", "b", "draw", "timeout", "invalid"]), spawnedA: z.number(), spawnedB: z.number(), a: z.number(), b: z.number(), seconds: z.number() })),
             message: z.string(),
           }),
         ),

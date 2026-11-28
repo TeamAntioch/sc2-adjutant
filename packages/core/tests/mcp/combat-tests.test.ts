@@ -10,7 +10,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readCombatManifest } from "../../src/capture/combat-tests.js";
+import { mapPlayers, readCombatManifest } from "../../src/capture/combat-tests.js";
+import { oneAtATime, tasksFor } from "../../src/mcp/tools/mission-files.js";
+import { realPathOf } from "../../src/util/inside.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
 import { createServer } from "../../src/mcp/server.js";
@@ -34,14 +36,14 @@ async function tempFolder(): Promise<string> {
 const text = (reply: Awaited<ReturnType<Client["callTool"]>>) => (reply.content as { type: string; text?: string }[]).map((part) => part.text ?? "").join("\n");
 
 /** The `field` Workspace, its Lava Field Mission given a player 2 unit and these combats. */
-async function field(combats: unknown[] | undefined): Promise<string> {
+async function field(combats: unknown[] | undefined, extra: Record<string, unknown> = {}): Promise<string> {
   const root = await tempFolder();
   await cp(fixture("workspaces/field"), root, { recursive: true });
   const file = path.join(root, "missions", "lava-field", "blueprint.json");
   const blueprint = JSON.parse(await readFile(file, "utf8"));
   blueprint.anchors = [{ id: "guard", name: "Guard", zoneId: "cave", kind: "unit", unitType: "Zealot", player: 2, position: { x: 50, y: 50, z: 0 } }];
   if (combats) blueprint.tests = { combats };
-  await writeFile(file, JSON.stringify(blueprint));
+  await writeFile(file, JSON.stringify({ ...blueprint, ...extra }));
   return root;
 }
 
@@ -98,7 +100,7 @@ describe("combat tests", () => {
     const key = (name: string, value: string) => `<Key name="${name}"><Value ${value}/></Key>`;
     await writeFile(
       path.join(banks, `${COMBAT_BANK}.SC2Bank`),
-      `<Bank version="1"><Section name="line">${key("run", `int="${token}"`)}${key("done", 'int="2"')}${key("a1", 'int="4"')}${key("b1", 'int="0"')}${key("t1", 'fixed="9.5"')}${key("a2", 'int="3"')}${key("b2", 'int="0"')}${key("t2", 'fixed="10"')}</Section></Bank>`,
+      `<Bank version="1"><Section name="line">${key("run", `int="${token}"`)}${key("done", 'int="2"')}${key("sa1", 'int="6"')}${key("sb1", 'int="2"')}${key("sa2", 'int="6"')}${key("sb2", 'int="2"')}${key("a1", 'int="4"')}${key("b1", 'int="0"')}${key("t1", 'fixed="9.5"')}${key("a2", 'int="3"')}${key("b2", 'int="0"')}${key("t2", 'fixed="10"')}</Section></Bank>`,
     );
     const reply = await client.callTool({ name: "combat_results", arguments: { mission: "lava-field" } });
     expect(reply.isError).toBeFalsy();
@@ -127,18 +129,60 @@ describe("combat tests", () => {
     expect(existsSync(path.join(root, "missions", "lava-field", "Lava-Field.SC2Map"))).toBe(false);
   });
 
-  it("refuses a side it can't place or a player the map lacks, after the compile, playing nothing", async () => {
-    const root = await field([{ ...COMBATS[0], id: "far", b: { player: 3, at: "moon", units: [{ type: "Zealot" }] } }, { ...COMBATS[0], id: "absent", b: { player: 3, at: "cave", units: [{ type: "Zealot" }] } }]);
+  it("refuses, before compiling, a unit type the Catalog lacks, a place that is neither a Zone nor an Anchor, and a cell outside the playable area", async () => {
+    for (const [combats, reason] of [
+      [[{ ...COMBATS[0], b: { player: 2, at: "cave", units: [{ type: "Zerglings", count: 2 }] } }], "Zerglings isn't a unit the Catalog has"],
+      [[{ ...COMBATS[0], b: { player: 2, at: "moon", units: [{ type: "Zealot" }] } }], "moon is neither a Zone nor an Anchor of this Blueprint"],
+      [[{ ...COMBATS[0], b: { player: 2, at: [63, 63], units: [{ type: "Zealot" }] } }], "line: side b's place (63, 63) is outside the playable area"],
+    ] as const) {
+      const root = await field([...combats]);
+      const { client } = await connect(root);
+      const reply = await client.callTool({ name: "test_mission", arguments: { mission: "lava-field", combats: true } });
+      expect(reply.isError).toBe(true);
+      expect(text(reply)).toContain("Not compiled; nothing was played");
+      expect(text(reply)).toContain(reason);
+      expect(existsSync(path.join(root, "missions", "lava-field", "Lava-Field.SC2Map"))).toBe(false);
+    }
+  });
+
+  it("gives the copy a computer player for a side's player the Mission has no unit for, leaving the Mission's MapInfo as it was", async () => {
+    const root = await field([{ ...COMBATS[0], b: { player: 3, at: "cave", units: [{ type: "Zealot" }] } }]);
     const { client } = await connect(root);
     const reply = await client.callTool({ name: "test_mission", arguments: { mission: "lava-field", combats: true } });
-    expect(reply.isError).toBe(true);
-    expect(text(reply)).toContain("but nothing was played: a combat test can't be placed:\n  far: side b's place, moon, is neither a Zone nor an Anchor of this Blueprint");
-    expect(existsSync(path.join(root, "missions", "lava-field", "output", "combat-tests"))).toBe(false);
-
-    const absent = await field([{ ...COMBATS[0], id: "absent", b: { player: 3, at: "cave", units: [{ type: "Zealot" }] } }]);
-    const other = await connect(absent);
-    const missing = await other.client.callTool({ name: "test_mission", arguments: { mission: "lava-field", combats: true } });
-    expect(missing.isError).toBe(true);
-    expect(text(missing)).toContain("The map has no player 3 to own a combat's units (its players are 1, 2)");
+    expect(reply.isError).toBeFalsy();
+    const missionDir = path.join(root, "missions", "lava-field");
+    expect(mapPlayers(await readFile(path.join(missionDir, "output", "combat-tests", "Lava-Field.SC2Map", "MapInfo")))).toEqual([1, 2, 3]);
+    expect(mapPlayers(await readFile(path.join(missionDir, "Lava-Field.SC2Map", "MapInfo")))).toEqual([1, 2]);
   });
+
+  it("plays a combat run on the author's own banks when the Mission names a bank fixture, without reading the fixture", async () => {
+    // A fixture naming no folder would refuse a run of the Mission before compiling.
+    const root = await field(COMBATS, { bankFixture: "../../bank-fixtures/after-two" });
+    const { client } = await connect(root);
+    const reply = await client.callTool({ name: "test_mission", arguments: { mission: "lava-field", combats: true } });
+    expect(reply.isError).toBeFalsy();
+    expect(text(reply)).toContain("The copy plays on the author's own banks, not the bank fixture ../../bank-fixtures/after-two: its triggers read no bank.");
+    const mission = await client.callTool({ name: "test_mission", arguments: { mission: "lava-field" } });
+    expect(mission.isError).toBe(true);
+    expect(text(mission)).toContain("names a folder that doesn't exist");
+  });
+
+  it("makes the copy under the compile's lock on the package, so a compile queued behind it waits for the copy", async () => {
+    const root = await field(COMBATS);
+    const { client } = await connect(root);
+    const missionDir = path.join(root, "missions", "lava-field");
+    const key = await realPathOf(path.join(missionDir, "Lava-Field.SC2Map"));
+    // Hold the package's lock, so test_mission queues behind it.
+    let release!: () => void;
+    const held = oneAtATime(key, () => new Promise<void>((resolve) => (release = resolve)));
+    const reply = client.callTool({ name: "test_mission", arguments: { mission: "lava-field", combats: true } });
+    while (tasksFor(key) < 2) await new Promise((resolve) => setTimeout(resolve, 20));
+    // Queued behind test_mission's compile: it must find the copy already made.
+    const after = oneAtATime(key, async () => existsSync(path.join(missionDir, "output", "combat-tests", "combat-tests.json")));
+    release();
+    await held;
+    expect((await reply).isError).toBeFalsy();
+    expect(await after).toBe(true);
+  });
+
 });

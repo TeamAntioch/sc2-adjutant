@@ -3175,6 +3175,31 @@ function checkPaintRegions(
  *   in no set is on whatever set the package has its blocks on, which the compile checks, and a
  *   Kept Zone's cells, or a cell no Zone holds, aren't painted at all.
  */
+/**
+ * A combat test's sides (#166, ADR-0029): each unit type one the Catalog has (a misspelt one would
+ * spawn nothing, and the other side "win"), and each place a Zone or a placed Anchor of this
+ * Blueprint, not both. Cells and points outside the playable area are checked where the area is
+ * known (capture/combat-tests.ts).
+ */
+function checkCombatTests(blueprint: Pick<z.infer<typeof CoreBlueprintSchema>, "tests" | "zones" | "anchors">, catalog: Catalog, context: z.RefinementCtx): void {
+  const zones = new Set(blueprint.zones.map((zone) => zone.id));
+  blueprint.tests?.combats.forEach((test, index) => {
+    for (const side of ["a", "b"] as const) {
+      const path = ["tests", "combats", index, side];
+      test[side].units.forEach((unit, unitIndex) => {
+        if (!techUnit(catalog, unit.type)) context.addIssue({ code: "custom", message: `${unit.type} isn't a unit the Catalog has (data/tech-catalog.json${layerSource(catalog)})`, path: [...path, "units", unitIndex, "type"] });
+      });
+      const at = test[side].at;
+      if (Array.isArray(at)) continue;
+      const anchor = blueprint.anchors.find((candidate) => candidate.id === at);
+      const issue = (message: string) => context.addIssue({ code: "custom", message, path: [...path, "at"] });
+      if (anchor && zones.has(at)) issue(`${at} is both a Zone and an Anchor: name the place by cell, or rename one`);
+      else if (anchor && anchor.position === undefined) issue(`Anchor ${at} has no position`);
+      else if (!anchor && !zones.has(at)) issue(`${at} is neither a Zone nor an Anchor of this Blueprint`);
+    }
+  });
+}
+
 function checkPaintRegionTextures(blueprint: Pick<z.infer<typeof CoreBlueprintSchema>, "paintRegions" | "mapSize" | "zones" | "textureSets" | "tilesetId" | "textures" | "texturePalette">, catalog: Catalog, context: z.RefinementCtx): void {
   const regions = blueprint.paintRegions ?? [];
   if (regions.length === 0) return;
@@ -3464,6 +3489,7 @@ export function missionBlueprintSchema(plugins: PluginRegistry, catalog: Catalog
     });
     // A Paint Region's textures are in the sets its cells are on, set 0's from the Catalog's tileset.
     checkPaintRegionTextures(blueprint, catalog, context);
+    checkCombatTests(blueprint, catalog, context);
     // A Light of the Mission's own can't share an id with a Plugin's: the map holds one CLight by each id.
     blueprint.lights.forEach((light, lightIndex) => {
       const contributed = plugins.light(light.id);

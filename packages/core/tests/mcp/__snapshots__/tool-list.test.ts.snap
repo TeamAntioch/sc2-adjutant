@@ -1726,7 +1726,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": false,
       "readOnlyHint": true,
     },
-    "description": "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (side a's and side b's units left alive, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, or time ran out), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own.",
+    "description": "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (each side's units alive just after spawning and at the end, counting every unit its player owns, so what the fight makes counts too, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, time ran out, or invalid when a side spawned fewer units than it declares, which never counts as expected), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own. A game of the copy marks every combat unfought as it starts, so when the same copy is played again, the last game's fights show only until the new game has loaded.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -1783,6 +1783,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
                         "b",
                         "draw",
                         "timeout",
+                        "invalid",
                       ],
                       "type": "string",
                     },
@@ -1792,10 +1793,18 @@ exports[`the tool list > is the same on a bare machine 1`] = `
                     "seconds": {
                       "type": "number",
                     },
+                    "spawnedA": {
+                      "type": "number",
+                    },
+                    "spawnedB": {
+                      "type": "number",
+                    },
                   },
                   "required": [
                     "repeat",
                     "outcome",
+                    "spawnedA",
+                    "spawnedB",
                     "a",
                     "b",
                     "seconds",
@@ -12792,7 +12801,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "destructiveHint": false,
       "readOnlyHint": true,
     },
-    "description": "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (side a's and side b's units left alive, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, or time ran out), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own.",
+    "description": "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (each side's units alive just after spawning and at the end, counting every unit its player owns, so what the fight makes counts too, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, time ran out, or invalid when a side spawned fewer units than it declares, which never counts as expected), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own. A game of the copy marks every combat unfought as it starts, so when the same copy is played again, the last game's fights show only until the new game has loaded.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -12849,6 +12858,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
                         "b",
                         "draw",
                         "timeout",
+                        "invalid",
                       ],
                       "type": "string",
                     },
@@ -12858,10 +12868,18 @@ exports[`the tool list > is the same on a machine that can do everything, with b
                     "seconds": {
                       "type": "number",
                     },
+                    "spawnedA": {
+                      "type": "number",
+                    },
+                    "spawnedB": {
+                      "type": "number",
+                    },
                   },
                   "required": [
                     "repeat",
                     "outcome",
+                    "spawnedA",
+                    "spawnedB",
                     "a",
                     "b",
                     "seconds",

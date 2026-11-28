@@ -34,15 +34,39 @@ describe("combat test triggers", () => {
     expect(script).toContain('UnitGroupIssueOrder(gv_combatSideA, OrderTargetingPoint(AbilityCommand("attack", 0), Point(60.0, 40.0)), c_orderQueueReplace);');
   });
 
-  it("fights until a side is gone or the time is up", () => {
-    expect(script).toContain("while ((UnitGroupCount(gv_combatSideA, c_unitCountAlive) >= 1) && (UnitGroupCount(gv_combatSideB, c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {");
+  // Every live unit a player owns: what a fight makes (broodlings, interceptors, an Archon) counts for its side.
+  const owned = (player: number) => `UnitGroupCount(UnitGroup(null, ${player}, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive)`;
+
+  it("fights until a side's player has no unit alive or the time is up", () => {
+    expect(script).toContain(`while ((${owned(1)} >= 1) && (${owned(2)} >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {`);
   });
 
-  it("saves each repeat's survivors and time, and how many are done, under the combat's section", () => {
-    for (const key of ["run", "done", "a1", "b1", "t1", "a2", "b2", "t2"]) expect(script).toContain(`"marines-zealots", "${key}"`);
-    expect(script).toContain('BankValueSetFromInt(BankLastCreated(), "marines-zealots", "run", 123456);');
+  it("saves each repeat's spawned units, survivors and time, and how many are done, under the combat's section", () => {
+    for (const key of ["run", "done", "sa1", "sb1", "a1", "b1", "t1", "sa2", "sb2", "a2", "b2", "t2"]) expect(script).toContain(`"marines-zealots", "${key}"`);
+    expect(script).toContain(`gv_combatSpawnedA = ${owned(1)};`);
+    expect(script).toContain(`BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a1", ${owned(1)});`);
     expect(script).not.toContain('"second", "a2"');
-    expect(script.match(/BankSave\(BankLastCreated\(\)\);/g)).toHaveLength(2 + 3);
+    // Once before the first fight, then after each of the 3.
+    expect(script.match(/BankSave\(BankLastCreated\(\)\);/g)).toHaveLength(1 + 3);
+  });
+
+  it("marks every combat this copy's and unfought, and saves the bank, before the first fight", () => {
+    const first = script.indexOf("TriggerExecute(");
+    const reset = [
+      'BankValueSetFromInt(BankLastCreated(), "marines-zealots", "run", 123456);',
+      'BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 0);',
+      'BankValueSetFromInt(BankLastCreated(), "second", "run", 123456);',
+      'BankValueSetFromInt(BankLastCreated(), "second", "done", 0);',
+      "BankSave(BankLastCreated());",
+    ].join("\r\n    ");
+    expect(script.indexOf(reset)).toBeGreaterThan(0);
+    expect(script.indexOf(reset)).toBeLessThan(first);
+    expect(script.match(/"run", 123456/g)).toHaveLength(2);
+  });
+
+  it("removes every unit either player owns between repeats", () => {
+    expect(script).toContain("UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);\r\n");
+    expect(script).not.toContain("_g = gv_combatSide");
   });
 
   it("names a fight's trigger by its place, so two ids that read alike stay apart", () => {

@@ -34,10 +34,20 @@ export type PlacedCombat = {
 /**
  * The bank's keys, in a section named after the combat's id: `run` (the copy's token, so a
  * reader can tell this copy's results from an earlier one's), `done` (the repeats finished) and, for
- * repeat n, `a<n>` and `b<n>` (each side's units alive when the fight ended) and `t<n>` (how long
- * it lasted, in game seconds).
+ * repeat n, `sa<n>` and `sb<n>` (each side's units alive just after it spawned), `a<n>` and `b<n>`
+ * (each side's units alive when the fight ended) and `t<n>` (how long it lasted, in game seconds).
+ * A side's units are every live unit its player owns, so what a fight makes (broodlings, locusts,
+ * interceptors, an Archon) counts for its side.
  */
-export const COMBAT_KEYS = { run: "run", done: "done", a: (n: number) => `a${n}`, b: (n: number) => `b${n}`, seconds: (n: number) => `t${n}` } as const;
+export const COMBAT_KEYS = {
+  run: "run",
+  done: "done",
+  spawnedA: (n: number) => `sa${n}`,
+  spawnedB: (n: number) => `sb${n}`,
+  a: (n: number) => `a${n}`,
+  b: (n: number) => `b${n}`,
+  seconds: (n: number) => `t${n}`,
+} as const;
 
 const int = (value: number): TriggerParam["value"] => ({ kind: "int", value });
 const fixed = (value: number): TriggerParam["value"] => ({ kind: "fixed", value });
@@ -60,8 +70,19 @@ export function combatTestTriggers(combats: readonly PlacedCombat[], token: numb
   const sideA = triggerVariable(`${root}/sideA`, "Combat Side A", "unitgroup", callValue(`${root}/sideA/initial/call`, F.unitGroupEmpty, {}));
   const sideB = triggerVariable(`${root}/sideB`, "Combat Side B", "unitgroup", callValue(`${root}/sideB/initial/call`, F.unitGroupEmpty, {}));
   const started = triggerVariable(`${root}/started`, "Combat Started", "fixed", fixed(0));
+  const spawnedA = triggerVariable(`${root}/spawnedA`, "Combat Spawned A", "int", int(0));
+  const spawnedB = triggerVariable(`${root}/spawnedB`, "Combat Spawned B", "int", int(0));
   const bank = (path: string): TriggerParam["value"] => callValue(path, F.bankLastCreated, {});
-  const alive = (path: string, group: TriggerVariable): TriggerParam["value"] => callValue(path, F.unitGroupCount, { group: of(group), type: preset(P.unitCountAlive) });
+  /** Every live unit `player` owns, anywhere on the map. */
+  const owned = (path: string, player: number): TriggerParam["value"] =>
+    callValue(path, F.unitsInRegionMatching, {
+      unitType: preset(P.anyUnitType),
+      player: int(player),
+      region: callValue(`${path}/region`, F.entireMap, {}),
+      filter: { kind: "unitfilter", require: [], exclude: ["Dead"] },
+      count: preset(P.anyAmount),
+    });
+  const alive = (path: string, player: number): TriggerParam["value"] => callValue(path, F.unitGroupCount, { group: owned(`${path}/group`, player), type: preset(P.unitCountAlive) });
   const now = (path: string): TriggerParam["value"] => callValue(path, F.missionTime, {});
   const storeInt = (path: string, section: string, key: string, value: TriggerParam["value"]): TriggerCall =>
     call(path, F.bankValueSetFromInt, { bank: bank(`${path}/bank`), section: string(section), key: string(key), value });
@@ -104,6 +125,9 @@ export function combatTestTriggers(combats: readonly PlacedCombat[], token: numb
         call(`${path}/clearB`, F.unitGroupClear, { group: of(sideB) }),
         ...spawn("a", sideA),
         ...spawn("b", sideB),
+        // What spawned: a misspelt or unplaceable unit type spawns nothing, and the fight is judged invalid.
+        call(`${path}/spawnedA`, F.setVariable, { variable: of(spawnedA), value: alive(`${path}/spawnedA/count`, combat.a.player) }),
+        call(`${path}/spawnedB`, F.setVariable, { variable: of(spawnedB), value: alive(`${path}/spawnedB/count`, combat.b.player) }),
         attack("a", sideA, combat.b.at),
         attack("b", sideB, combat.a.at),
         call(`${path}/start`, F.setVariable, { variable: of(started), value: now(`${path}/start/now`) }),
@@ -112,8 +136,8 @@ export function combatTestTriggers(combats: readonly PlacedCombat[], token: numb
           {
             type: SUB_FUNCTIONS.whileConditions,
             calls: [
-              compare(`${path}/fight/a`, alive(`${path}/fight/a/count`, sideA), P.compareAtLeast, int(1)),
-              compare(`${path}/fight/b`, alive(`${path}/fight/b/count`, sideB), P.compareAtLeast, int(1)),
+              compare(`${path}/fight/a`, alive(`${path}/fight/a/count`, combat.a.player), P.compareAtLeast, int(1)),
+              compare(`${path}/fight/b`, alive(`${path}/fight/b/count`, combat.b.player), P.compareAtLeast, int(1)),
               compare(
                 `${path}/fight/time`,
                 now(`${path}/fight/time/now`),
@@ -144,8 +168,10 @@ export function combatTestTriggers(combats: readonly PlacedCombat[], token: numb
       const at = `${path}/${n}`;
       return [
         runTrigger(`${at}/fight`, fight, { wait: true }),
-        storeInt(`${at}/a`, combat.id, COMBAT_KEYS.a(n), alive(`${at}/a/value`, sideA)),
-        storeInt(`${at}/b`, combat.id, COMBAT_KEYS.b(n), alive(`${at}/b/value`, sideB)),
+        storeInt(`${at}/sa`, combat.id, COMBAT_KEYS.spawnedA(n), of(spawnedA)),
+        storeInt(`${at}/sb`, combat.id, COMBAT_KEYS.spawnedB(n), of(spawnedB)),
+        storeInt(`${at}/a`, combat.id, COMBAT_KEYS.a(n), alive(`${at}/a/value`, combat.a.player)),
+        storeInt(`${at}/b`, combat.id, COMBAT_KEYS.b(n), alive(`${at}/b/value`, combat.b.player)),
         call(`${at}/t`, F.bankValueSetFromFixed, {
           bank: bank(`${at}/t/bank`),
           section: string(combat.id),
@@ -155,16 +181,14 @@ export function combatTestTriggers(combats: readonly PlacedCombat[], token: numb
         storeInt(`${at}/done`, combat.id, COMBAT_KEYS.done, int(n)),
         // Saved after each fight, so a reader sees the results while the game runs.
         save(`${at}/save`),
-        removeAll(`${at}/removeA`, of(sideA)),
-        removeAll(`${at}/removeB`, of(sideB)),
+        // Everything either player owns goes, what the fight made included.
+        removeAll(`${at}/removeA`, owned(`${at}/removeA/group`, combat.a.player)),
+        removeAll(`${at}/removeB`, owned(`${at}/removeB/group`, combat.b.player)),
         wait(`${at}/between`, BETWEEN_SECONDS),
       ];
     });
     return [
       call(`${path}/enemies`, F.setAlliance, { source: int(combat.a.player), target: int(combat.b.player), alliance: preset(P.allianceEnemy) }),
-      storeInt(`${path}/run`, combat.id, COMBAT_KEYS.run, int(token)),
-      storeInt(`${path}/started`, combat.id, COMBAT_KEYS.done, int(0)),
-      save(`${path}/save`),
       call(`${path}/camera`, F.cameraPan, {
         player: int(USER_PLAYER),
         point: point(`${path}/camera/point`, middle),
@@ -186,9 +210,16 @@ export function combatTestTriggers(combats: readonly PlacedCombat[], token: numb
       call(`${main}/mask`, F.visEnable, { type: preset(P.visTypeMask), enable: preset(P.disable) }),
       call(`${main}/fog`, F.visEnable, { type: preset(P.visTypeFog), enable: preset(P.disable) }),
       call(`${main}/bank`, F.bankLoad, { name: string(COMBAT_BANK), player: int(USER_PLAYER) }),
+      // Every combat marked this copy's and not yet fought, before the first fight, so a run of the
+      // copy again never shows the last run's fights as this one's.
+      ...combats.flatMap((combat) => [
+        storeInt(`${main}/${combat.id}/run`, combat.id, COMBAT_KEYS.run, int(token)),
+        storeInt(`${main}/${combat.id}/started`, combat.id, COMBAT_KEYS.done, int(0)),
+      ]),
+      save(`${main}/reset`),
       wait(`${main}/settle`, 1),
       ...runs,
     ],
   };
-  return { variables: [sideA, sideB, started], triggers: [run, ...fights] };
+  return { variables: [sideA, sideB, started, spawnedA, spawnedB], triggers: [run, ...fights] };
 }

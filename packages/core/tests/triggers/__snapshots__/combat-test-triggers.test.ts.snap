@@ -23,6 +23,8 @@ void InitLibs () {
 unitgroup gv_combatSideA;
 unitgroup gv_combatSideB;
 fixed gv_combatStarted;
+int gv_combatSpawnedA;
+int gv_combatSpawnedB;
 
 void InitGlobals () {
     gv_combatSideA = UnitGroupEmpty();
@@ -78,26 +80,30 @@ bool gt_CombatTests_Func (bool testConds, bool runActions) {
     VisEnable(c_visTypeMask, false);
     VisEnable(c_visTypeFog, false);
     BankLoad("SC2AdjutantCombats", 1);
-    Wait(1.0, c_timeGame);
-    libNtve_gf_SetAlliance(1, 2, libNtve_ge_AllianceSetting_Enemy);
     BankValueSetFromInt(BankLastCreated(), "marines-zealots", "run", 123456);
     BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 0);
+    BankValueSetFromInt(BankLastCreated(), "second", "run", 123456);
+    BankValueSetFromInt(BankLastCreated(), "second", "done", 0);
     BankSave(BankLastCreated());
+    Wait(1.0, c_timeGame);
+    libNtve_gf_SetAlliance(1, 2, libNtve_ge_AllianceSetting_Enemy);
     CameraPan(1, Point(50.0, 40.0), 0.0, -1, 10.0, false);
     TriggerExecute(gt_CombatTest1marineszealots, true, true);
-    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a1", UnitGroupCount(gv_combatSideA, c_unitCountAlive));
-    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "b1", UnitGroupCount(gv_combatSideB, c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "sa1", gv_combatSpawnedA);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "sb1", gv_combatSpawnedB);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a1", UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "b1", UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive));
     BankValueSetFromFixed(BankLastCreated(), "marines-zealots", "t1", (GameGetMissionTime() - gv_combatStarted));
     BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 1);
     BankSave(BankLastCreated());
-    auto410D6EBA_g = gv_combatSideA;
+    auto410D6EBA_g = UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);
     auto410D6EBA_u = UnitGroupCount(auto410D6EBA_g, c_unitCountAll);
     for (;; auto410D6EBA_u -= 1) {
         auto410D6EBA_var = UnitGroupUnitFromEnd(auto410D6EBA_g, auto410D6EBA_u);
         if (auto410D6EBA_var == null) { break; }
         UnitRemove(auto410D6EBA_var);
     }
-    auto400D6D27_g = gv_combatSideB;
+    auto400D6D27_g = UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);
     auto400D6D27_u = UnitGroupCount(auto400D6D27_g, c_unitCountAll);
     for (;; auto400D6D27_u -= 1) {
         auto400D6D27_var = UnitGroupUnitFromEnd(auto400D6D27_g, auto400D6D27_u);
@@ -106,19 +112,21 @@ bool gt_CombatTests_Func (bool testConds, bool runActions) {
     }
     Wait(2.0, c_timeGame);
     TriggerExecute(gt_CombatTest1marineszealots, true, true);
-    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a2", UnitGroupCount(gv_combatSideA, c_unitCountAlive));
-    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "b2", UnitGroupCount(gv_combatSideB, c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "sa2", gv_combatSpawnedA);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "sb2", gv_combatSpawnedB);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a2", UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "b2", UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive));
     BankValueSetFromFixed(BankLastCreated(), "marines-zealots", "t2", (GameGetMissionTime() - gv_combatStarted));
     BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 2);
     BankSave(BankLastCreated());
-    autoA83BA337_g = gv_combatSideA;
+    autoA83BA337_g = UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);
     autoA83BA337_u = UnitGroupCount(autoA83BA337_g, c_unitCountAll);
     for (;; autoA83BA337_u -= 1) {
         autoA83BA337_var = UnitGroupUnitFromEnd(autoA83BA337_g, autoA83BA337_u);
         if (autoA83BA337_var == null) { break; }
         UnitRemove(autoA83BA337_var);
     }
-    autoA93BA4CA_g = gv_combatSideB;
+    autoA93BA4CA_g = UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);
     autoA93BA4CA_u = UnitGroupCount(autoA93BA4CA_g, c_unitCountAll);
     for (;; autoA93BA4CA_u -= 1) {
         autoA93BA4CA_var = UnitGroupUnitFromEnd(autoA93BA4CA_g, autoA93BA4CA_u);
@@ -127,24 +135,23 @@ bool gt_CombatTests_Func (bool testConds, bool runActions) {
     }
     Wait(2.0, c_timeGame);
     libNtve_gf_SetAlliance(1, 2, libNtve_ge_AllianceSetting_Enemy);
-    BankValueSetFromInt(BankLastCreated(), "second", "run", 123456);
-    BankValueSetFromInt(BankLastCreated(), "second", "done", 0);
-    BankSave(BankLastCreated());
     CameraPan(1, Point(50.0, 40.0), 0.0, -1, 10.0, false);
     TriggerExecute(gt_CombatTest2second, true, true);
-    BankValueSetFromInt(BankLastCreated(), "second", "a1", UnitGroupCount(gv_combatSideA, c_unitCountAlive));
-    BankValueSetFromInt(BankLastCreated(), "second", "b1", UnitGroupCount(gv_combatSideB, c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "second", "sa1", gv_combatSpawnedA);
+    BankValueSetFromInt(BankLastCreated(), "second", "sb1", gv_combatSpawnedB);
+    BankValueSetFromInt(BankLastCreated(), "second", "a1", UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "second", "b1", UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive));
     BankValueSetFromFixed(BankLastCreated(), "second", "t1", (GameGetMissionTime() - gv_combatStarted));
     BankValueSetFromInt(BankLastCreated(), "second", "done", 1);
     BankSave(BankLastCreated());
-    auto3F8D1D00_g = gv_combatSideA;
+    auto3F8D1D00_g = UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);
     auto3F8D1D00_u = UnitGroupCount(auto3F8D1D00_g, c_unitCountAll);
     for (;; auto3F8D1D00_u -= 1) {
         auto3F8D1D00_var = UnitGroupUnitFromEnd(auto3F8D1D00_g, auto3F8D1D00_u);
         if (auto3F8D1D00_var == null) { break; }
         UnitRemove(auto3F8D1D00_var);
     }
-    auto428D21B9_g = gv_combatSideB;
+    auto428D21B9_g = UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0);
     auto428D21B9_u = UnitGroupCount(auto428D21B9_g, c_unitCountAll);
     for (;; auto428D21B9_u -= 1) {
         auto428D21B9_var = UnitGroupUnitFromEnd(auto428D21B9_g, auto428D21B9_u);
@@ -179,10 +186,12 @@ bool gt_CombatTest1marineszealots_Func (bool testConds, bool runActions) {
     UnitGroupAddUnitGroup(gv_combatSideA, UnitLastCreatedGroup());
     UnitCreate(4, "Zealot", 0, 2, Point(60.0, 40.0), 180.0);
     UnitGroupAddUnitGroup(gv_combatSideB, UnitLastCreatedGroup());
+    gv_combatSpawnedA = UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive);
+    gv_combatSpawnedB = UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive);
     UnitGroupIssueOrder(gv_combatSideA, OrderTargetingPoint(AbilityCommand("attack", 0), Point(60.0, 40.0)), c_orderQueueReplace);
     UnitGroupIssueOrder(gv_combatSideB, OrderTargetingPoint(AbilityCommand("attack", 0), Point(40.0, 40.0)), c_orderQueueReplace);
     gv_combatStarted = GameGetMissionTime();
-    while ((UnitGroupCount(gv_combatSideA, c_unitCountAlive) >= 1) && (UnitGroupCount(gv_combatSideB, c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {
+    while ((UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive) >= 1) && (UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {
         Wait(0.25, c_timeGame);
     }
     return true;
@@ -211,10 +220,12 @@ bool gt_CombatTest2second_Func (bool testConds, bool runActions) {
     UnitGroupAddUnitGroup(gv_combatSideA, UnitLastCreatedGroup());
     UnitCreate(4, "Zealot", 0, 2, Point(60.0, 40.0), 180.0);
     UnitGroupAddUnitGroup(gv_combatSideB, UnitLastCreatedGroup());
+    gv_combatSpawnedA = UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive);
+    gv_combatSpawnedB = UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive);
     UnitGroupIssueOrder(gv_combatSideA, OrderTargetingPoint(AbilityCommand("attack", 0), Point(60.0, 40.0)), c_orderQueueReplace);
     UnitGroupIssueOrder(gv_combatSideB, OrderTargetingPoint(AbilityCommand("attack", 0), Point(40.0, 40.0)), c_orderQueueReplace);
     gv_combatStarted = GameGetMissionTime();
-    while ((UnitGroupCount(gv_combatSideA, c_unitCountAlive) >= 1) && (UnitGroupCount(gv_combatSideB, c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {
+    while ((UnitGroupCount(UnitGroup(null, 1, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive) >= 1) && (UnitGroupCount(UnitGroup(null, 2, RegionEntireMap(), UnitFilter(0, 0, 0, (1 << (c_targetFilterDead - 32))), 0), c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {
         Wait(0.25, c_timeGame);
     }
     return true;

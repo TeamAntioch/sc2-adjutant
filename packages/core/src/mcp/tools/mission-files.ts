@@ -62,9 +62,20 @@ export async function defaultOutputDir(blueprintPath: string, name: string): Pro
 /** The last task queued for each key: a compile by its output folder, an edit or a sign-off by its file, each by real path. */
 const queues = new Map<string, Promise<unknown>>();
 
+/** How many tasks for each key are queued or running: what a test reads to know a task has queued. */
+const counts = new Map<string, number>();
+
+/** The tasks queued or running for `key`. */
+export const tasksFor = (key: string): number => counts.get(key) ?? 0;
+
 /** Runs `task` after every earlier task for `key` has settled, so two writes of one file or folder don't interleave. */
 export function oneAtATime<T>(key: string, task: () => Promise<T>): Promise<T> {
-  const run = (queues.get(key) ?? Promise.resolve()).then(task);
+  counts.set(key, tasksFor(key) + 1);
+  const run = (queues.get(key) ?? Promise.resolve()).then(task).finally(() => {
+    const left = tasksFor(key) - 1;
+    if (left > 0) counts.set(key, left);
+    else counts.delete(key);
+  });
   const settled = run.then(
     () => undefined,
     () => undefined,
