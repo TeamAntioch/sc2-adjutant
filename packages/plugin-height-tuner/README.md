@@ -13,7 +13,8 @@ come from your own install and go only into the test map under a Mission's git-i
 
 ## Using it
 
-Install the package beside sc2-adjutant and list it in the Workspace config:
+A Workspace made by `/sc2-adjutant:init` has it already. In another, install the package beside
+sc2-adjutant and list it in the Workspace config:
 
 ```sh
 npm install @team-antioch/sc2-adjutant-height-tuner
@@ -26,7 +27,8 @@ npm install @team-antioch/sc2-adjutant-height-tuner
 At the next session start, its `height-tuner` skill is copied into the Workspace's `.claude/skills/`.
 
 It reads the game's files with a **CASC extractor**, named in `SC2_CASC_TOOL`: install one as
-[tools/README.md](../../tools/README.md#a-casc-extractor) says. The install is the machine config's
+[tools/README.md](../../tools/README.md#a-casc-extractor) says. Without one, the command stops with
+those install steps. The install is the machine config's
 `sc2Path`.
 
 ```sh

@@ -43,6 +43,51 @@ const shown = (value: unknown) => JSON.stringify(value);
 /** An object or array argument longer than this, as JSON, goes below the tool's line. */
 const SHORT_OBJECT = 60;
 
+/** Arguments set out in more lines than this fold to their first FOLDED_LINES, with a link to show the rest. */
+const LONG_ARGS = 16;
+const FOLDED_LINES = 8;
+const ARGS = "font-mono text-[12px] leading-relaxed text-cyan-200";
+
+/** A value as one line of JSON, spaced as it's written by hand: `{ "rect": [23, 23, 57, 41], "label": "1. stock" }`. */
+function oneLine(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(oneLine).join(", ")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value);
+    return entries.length ? `{ ${entries.map(([key, inner]) => `${JSON.stringify(key)}: ${oneLine(inner)}`).join(", ")} }` : "{}";
+  }
+  return JSON.stringify(value);
+}
+
+/** A value as indented JSON, with anything that fits in WIDE characters on one line: a Shot, a rect, a list of names. */
+const WIDE = 100;
+function setOut(value: unknown, indent: string): string {
+  const flat = oneLine(value);
+  if (value === null || typeof value !== "object" || indent.length + flat.length <= WIDE) return flat;
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) return `[\n${value.map((item) => `${inner}${setOut(item, inner)}`).join(",\n")}\n${indent}]`;
+  return `{\n${Object.entries(value).map(([key, item]) => `${inner}${JSON.stringify(key)}: ${setOut(item, inner)}`).join(",\n")}\n${indent}}`;
+}
+
+/**
+ * A tool call's arguments set out below its line. A long one (a list of Shots, say) shows its first
+ * lines and a "[…] N more lines" link, which opens the rest in place: a <details>, so it needs no script.
+ */
+function Args({ args }: { args: Record<string, unknown> }) {
+  const lines = setOut(args, "").split("\n");
+  if (lines.length <= LONG_ARGS) {
+    return <pre data-args data-pagefind-ignore className={`mt-1.5 overflow-x-auto ${ARGS}`}>{lines.join("\n")}</pre>;
+  }
+  return (
+    <details data-pagefind-ignore className="group mt-1.5">
+      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <pre data-args className={`!m-0 overflow-x-auto ${ARGS}`}>{lines.slice(0, FOLDED_LINES).join("\n")}</pre>
+        <span className="text-[11.5px] text-sky-300 underline-offset-2 hover:underline group-open:hidden">[…] {lines.length - FOLDED_LINES} more lines</span>
+      </summary>
+      <pre data-args className={`!m-0 overflow-x-auto ${ARGS}`}>{lines.slice(FOLDED_LINES).join("\n")}</pre>
+    </details>
+  );
+}
+
 /**
  * A tool call, as a panel: the tool, linked to its page, with its arguments and, as its children,
  * a few words on what it does here.
@@ -76,7 +121,7 @@ export function ToolCall({ name, args = {}, children }: { name: string; args?: R
           tool page →
         </Link>
       </div>
-      {!flat && <pre data-args data-pagefind-ignore className="mt-1.5 overflow-x-auto font-mono text-[12px] leading-relaxed text-cyan-200">{JSON.stringify(args, null, 2)}</pre>}
+      {!flat && <Args args={args} />}
       {children && <div className="mt-1 text-slate-400 [&_p]:my-0">{children}</div>}
     </div>
   );

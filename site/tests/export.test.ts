@@ -79,6 +79,15 @@ describe("the static export", () => {
     for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
   });
 
+  it("folds a long tool call's arguments to their first lines, with a link that opens the rest", () => {
+    const html = page("tutorials/height-tuning");
+    const call = /<div[^>]*data-tool-call="capture_shots"[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
+    expect(call).toContain("<details");
+    expect(call).toMatch(/\[…\] (<!-- -->)?\d+(<!-- -->)? more lines/);
+    // Every Shot is still in the page, the folded ones too.
+    expect(call).toContain("7. inverted crush 40%, 50-100%");
+  });
+
   it("shows the height-tuning tutorial's Still Review page, with its screenshots beside it", () => {
     const images = [...page("tutorials/height-tuning").matchAll(/<img [^>]*src="(\/height-tuning\/[^"]+)"/g)].map((m) => m[1]!);
     expect(images).toEqual(["/height-tuning/page.jpg", "/height-tuning/crush25.jpg", "/height-tuning/inverted25.jpg"]);

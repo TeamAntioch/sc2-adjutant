@@ -10,7 +10,7 @@ The Height Tuner Utility builds a **test map** for one texture. A base texture i
 
 You'll tune `ShakurasCity2`, a Protoss paving stone, over the Bel'Shir grass, on *Ashfall Relay* in the Workspace from [Your first Mission](/tutorials/first-mission/). The captures need a Host Adapter that can run camera tours. The turns below are written by hand. Claude's words, and what your frames show, will differ in your session. The tool calls are the ones Claude makes.
 
-<Objective id="setup" title="Add the Utility and a CASC extractor">
+<Objective id="setup" title="Install a CASC extractor">
 
 The tuner makes its normal maps from your own install, on your machine, and they go only into the test map under the Mission's git-ignored `output/`. Blizzard's files are never committed. It reads them with a **CASC extractor**, a command-line tool that lists and extracts the game's storage. [tools/README.md](https://github.com/TeamAntioch/sc2-adjutant/blob/main/tools/README.md#a-casc-extractor) says how to install stormex, with the build steps for macOS. Name it in `SC2_CASC_TOOL`, in your shell's profile:
 
@@ -18,7 +18,7 @@ The tuner makes its normal maps from your own install, on your machine, and they
 export SC2_CASC_TOOL=~/tools/stormex/build/bin/stormex
 ```
 
-Then add the Utility to the Workspace: install its package and list it in the Workspace config's `utilities`.
+A Workspace made by `/sc2-adjutant:init` has the Utility already, listed in its config's `utilities` as `bundled:height-tuner`. Without an extractor it still installs, and the tuner stops with these install steps when you run it. In an older Workspace, install its package and list it:
 
 ```sh
 npm install @team-antioch/sc2-adjutant-height-tuner
