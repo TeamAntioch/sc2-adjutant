@@ -130,8 +130,10 @@ jobs:
     # The name the required check knows.
     name: macos-latest (all)
     needs: macos-needed
-    # always(), so a failure to decide runs macOS rather than skipping it, and a skip passes.
-    if: ${{ always() && !github.event.repository.private && needs.macos-needed.outputs.run != 'false' }}
+    # !cancelled(), so a failure to decide runs macOS rather than skipping it, and a skip passes.
+    # Not always(): GitHub never cancels a job whose condition holds always(), so a newer push's run
+    # waited behind this one's macOS job for up to its hour (2026-11-28).
+    if: ${{ !cancelled() && !github.event.repository.private && needs.macos-needed.outputs.run != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
