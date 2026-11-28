@@ -3,8 +3,8 @@
 // CONSTANTS marker line and its Tb_Data() at the DATA marker line, then writes the whole file into
 // the map (Triggers and MapScript.galaxy). Nothing here is specific to one test.
 //
-// A moment is a timeline: each of its variations is a list of elements (an animation, a sound, an
-// effect, an actor message, a kill), each at an absolute time from Play. The tables: units (each with
+// A moment is a timeline: each of its variations is a list of elements (an animation, a sound, a
+// voice, an effect, an actor message, a move, a kill), each at an absolute time from Play. The tables: units (each with
 // animations, whose strike and land are only shown), moment names, variations per unit and moment (a
 // flat list, tb_v0/tb_vN index it) and elements per variation (a flat list, tb_vE0/tb_vEN index it).
 //
@@ -16,7 +16,9 @@
 // Lessons built in: dialog events are registered one type at a time with c_invalidDialogControlId
 // (Any never fires); pulldown items count from 1; a new unit's actor needs 0.5 s before it takes
 // messages; sounds on a dead unit are dropped, so after a kill its sounds play at the point it died;
-// a running game never sees its banks changed outside it, so the bank is read only at the start.
+// a running game never sees its banks changed outside it, so the bank is read only at the start;
+// only a transmission from a unit runs its FaceFX, so a voice is one; triggers wait at most 16 times
+// a second, so a move is a blended UnitSetPosition each 0.0625 s, its curve sampled there.
 //==================================================================================================
 
 //@@CONSTANTS
@@ -27,6 +29,16 @@ const int TB_E_SOUND = 1;        // a CSound
 const int TB_E_EFFECT = 2;       // a CEffect from the unit, at the target (or the point in front of it)
 const int TB_E_ACTOR = 3;        // an actor message
 const int TB_E_KILL = 4;         // kills the unit; it comes back after its respawn
+const int TB_E_MOVE = 5;         // slides the unit along its facing from its time to its stop
+const int TB_E_VOICE = 6;        // a CSound sent as a transmission from the unit, so its FaceFX plays
+
+// A move's curve (build.ts's EASES)
+const int TB_EASE_LINEAR = 0;
+const int TB_EASE_IN = 1;        // speeds up
+const int TB_EASE_OUT = 2;       // slows to a stop
+const int TB_EASE_INOUT = 3;
+const fixed TB_MOVE_STEP = 0.0625;    // a move's step: the shortest trigger wait
+const fixed TB_MOVE_HOLD = 1.0;       // how long after its timeline ends a moved unit goes back to its mark
 
 // Where an element plays
 const int TB_ON_UNIT = 0;
@@ -88,12 +100,14 @@ int[TB_NE] tb_eAnim;             // the animation's place in the unit's list (TB
 int[TB_NE] tb_eOn;
 string[TB_NE] tb_eChild;         // the child actor (TB_ON_CHILD)
 fixed[TB_NE] tb_eAt;
-fixed[TB_NE] tb_eStop;           // -1: none; a sound fades out then, an animation is cleared
+fixed[TB_NE] tb_eStop;           // -1: none; a sound fades out then, a voice or an animation is cleared, a move arrives
 bool[TB_NE] tb_eMuted;
 fixed[TB_NE] tb_eAt0;
 fixed[TB_NE] tb_eStop0;
 bool[TB_NE] tb_eMuted0;
-fixed[TB_NE] tb_eLen;            // an animation's length, a sound's (0 when the game doesn't say)
+fixed[TB_NE] tb_eLen;            // an animation's length, a sound's or a voice's (0 when the game doesn't say)
+fixed[TB_NE] tb_eDist;           // a move's cells (TB_E_MOVE)
+int[TB_NE] tb_eEase;             // a move's curve (TB_E_MOVE)
 int[TB_NE] tb_eV;                // its variation
 int[TB_NE] tb_eOcc;              // which of its variation's elements of this kind and id it is, from 1
 string[TB_NE] tb_eSec;           // its section in the tuning bank
@@ -114,9 +128,10 @@ int tb_var = 0;                  // within the unit and moment's variations, fro
 int tb_sel = -1;                 // the selected row, or -1
 int tb_gen = 0;                  // Stop and each Play bump it; a running timeline quits when it changes
 bool tb_looping = false;
-fixed tb_lastEnd = 0.0;          // when the last Play's timeline ends (animations, a respawn), for Loop
+fixed tb_lastEnd = 0.0;          // when the last Play's timeline ends (animations, a respawn, a move's hold), for Loop
 fixed tb_lastRan = 0.0;          // how far the last Play waited through it
 fixed tb_span = 1.0;             // the time the bars' area spans
+int tb_homed = 0;                // bumped each time the units go back to their marks; a running move then stops moving its unit
 bank tb_bank;
 
 // The dialog
@@ -198,7 +213,7 @@ void Tb_V (int u, int m, string label, string note, bool pick) {
     tb_nv += 1;
 }
 
-void Tb_E (int kind, string what, int a, int on, string child, fixed at, fixed stop, bool muted, int occ, string sec) {
+void Tb_E (int kind, string what, int a, int on, string child, fixed at, fixed stop, bool muted, fixed dist, int ease, int occ, string sec) {
     int v = tb_nv - 1;
     tb_eKind[tb_ne] = kind;
     tb_eWhat[tb_ne] = what;
@@ -212,6 +227,8 @@ void Tb_E (int kind, string what, int a, int on, string child, fixed at, fixed s
     tb_eStop0[tb_ne] = stop;
     tb_eMuted0[tb_ne] = muted;
     tb_eLen[tb_ne] = 0.0;
+    tb_eDist[tb_ne] = dist;
+    tb_eEase[tb_ne] = ease;
     if (kind == TB_E_ANIM) { tb_eLen[tb_ne] = tb_aLen[tb_vU[v]][a]; }
     tb_eV[tb_ne] = v;
     tb_eOcc[tb_ne] = occ;
@@ -285,23 +302,24 @@ int Tb_RowElement (int r) {
     return tb_vE0[v] + r;
 }
 
-// Where element e would end on its own: an animation's or a sound's length after its time (a second
-// for a sound the game gives no length).
+// Where element e would end on its own: an animation's, a sound's or a voice's length after its time
+// (a second for a sound the game gives no length); a move's stop.
 fixed Tb_ENatural (int e) {
-    if (tb_eKind[e] == TB_E_SOUND && tb_eLen[e] <= 0.0) { return tb_eAt[e] + 1.0; }
+    if (tb_eKind[e] == TB_E_MOVE) { return MaxF(tb_eStop[e], tb_eAt[e]); }
+    if ((tb_eKind[e] == TB_E_SOUND || tb_eKind[e] == TB_E_VOICE) && tb_eLen[e] <= 0.0) { return tb_eAt[e] + 1.0; }
     return tb_eAt[e] + tb_eLen[e];
 }
 
-// When element e's part of the timeline ends: its stop, an animation's or a sound's length, a kill's respawn, else its time.
+// When element e's part of the timeline ends: its stop, an animation's, a sound's or a voice's length, a kill's respawn, else its time.
 fixed Tb_EEnd (int e) {
     if (tb_eStop[e] >= 0.0) { return tb_eStop[e]; }
-    if (tb_eKind[e] == TB_E_ANIM || tb_eKind[e] == TB_E_SOUND) { return tb_eAt[e] + tb_eLen[e]; }
+    if (tb_eKind[e] == TB_E_ANIM || tb_eKind[e] == TB_E_SOUND || tb_eKind[e] == TB_E_VOICE) { return tb_eAt[e] + tb_eLen[e]; }
     if (tb_eKind[e] == TB_E_KILL) { return tb_eAt[e] + tb_uRespawn[tb_cur] + 0.5; }
     return tb_eAt[e];
 }
 
 bool Tb_HasStop (int e) {
-    return tb_eKind[e] == TB_E_ANIM || tb_eKind[e] == TB_E_SOUND;
+    return tb_eKind[e] == TB_E_ANIM || tb_eKind[e] == TB_E_SOUND || tb_eKind[e] == TB_E_VOICE || tb_eKind[e] == TB_E_MOVE;
 }
 
 bool Tb_Changed (int e) {
@@ -318,6 +336,25 @@ void Tb_Spawn (int u) {
     tb_unit[u] = UnitLastCreated();
     UnitSetState(tb_unit[u], c_unitStateInvulnerable, true);
     UnitSetPropertyFixed(tb_unit[u], c_unitPropMovementSpeed, 0.0);
+}
+
+// Puts each living unit a move took off its mark back on it, at once; a move still running leaves it there.
+void Tb_HomeAll () {
+    int u;
+    tb_homed += 1;
+    for (u = 0; u < TB_NU; u += 1) {
+        if (UnitIsAlive(tb_unit[u]) && DistanceBetweenPoints(UnitGetPosition(tb_unit[u]), Tb_Home(u)) > 0.01) { UnitSetPosition(tb_unit[u], Tb_Home(u), false); }
+    }
+}
+
+// How far along a move's curve x (0 to 1) is, as a part of its distance.
+fixed Tb_Ease (int ease, fixed x) {
+    fixed y = 1.0 - x;
+    if (ease == TB_EASE_IN) { return x * x * x; }
+    if (ease == TB_EASE_OUT) { return 1.0 - y * y * y; }
+    if (ease == TB_EASE_INOUT && x < 0.5) { return 4.0 * x * x * x; }
+    if (ease == TB_EASE_INOUT) { return 1.0 - 4.0 * y * y * y; }
+    return x;
 }
 
 void Tb_Idle (int u) {
@@ -341,11 +378,11 @@ void Tb_PlaceTarget () {
 void Tb_SoundLengths () {
     int e;
     for (e = 0; e < tb_ne; e += 1) {
-        if (tb_eKind[e] == TB_E_SOUND) { SoundLengthQuery(SoundLink(tb_eWhat[e], c_soundIndexAny)); }
+        if (tb_eKind[e] == TB_E_SOUND || tb_eKind[e] == TB_E_VOICE) { SoundLengthQuery(SoundLink(tb_eWhat[e], c_soundIndexAny)); }
     }
     SoundLengthQueryWait();
     for (e = 0; e < tb_ne; e += 1) {
-        if (tb_eKind[e] == TB_E_SOUND) { tb_eLen[e] = SoundLengthSync(SoundLink(tb_eWhat[e], c_soundIndexAny)); }
+        if (tb_eKind[e] == TB_E_SOUND || tb_eKind[e] == TB_E_VOICE) { tb_eLen[e] = SoundLengthSync(SoundLink(tb_eWhat[e], c_soundIndexAny)); }
     }
 }
 
@@ -358,6 +395,8 @@ string Tb_KindName (int k) {
     if (k == TB_E_SOUND) { return "sound"; }
     if (k == TB_E_EFFECT) { return "effect"; }
     if (k == TB_E_ACTOR) { return "actor"; }
+    if (k == TB_E_MOVE) { return "move"; }
+    if (k == TB_E_VOICE) { return "voice"; }
     return "kill";
 }
 
@@ -422,6 +461,7 @@ void Tb_Restore () {
             if (tb_eStop[e] >= 0.0) { tb_eStop[e] = Tb_Snap(tb_eStop[e]); }
             else { tb_eStop[e] = -1.0; }
             if (!Tb_HasStop(e) || (tb_eStop[e] >= 0.0 && tb_eStop[e] <= tb_eAt[e])) { tb_eStop[e] = tb_eStop0[e]; }
+            if (tb_eKind[e] == TB_E_MOVE && tb_eStop[e] < 0.0) { tb_eStop[e] = tb_eStop0[e]; }
             tb_eMuted[e] = BankValueGetAsInt(tb_bank, s, "muted") == 1;
             if (Tb_Changed(e)) { n += 1; }
         }
@@ -459,6 +499,10 @@ void Tb_BarColor (int c, int e, bool lit) {
     else if (k == TB_E_ANIM) { Tb_Color(c, 30.0, 44.0, 64.0); }
     else if (k == TB_E_SOUND && lit) { Tb_Color(c, 50.0, 90.0, 60.0); }
     else if (k == TB_E_SOUND) { Tb_Color(c, 26.0, 52.0, 34.0); }
+    else if (k == TB_E_VOICE && lit) { Tb_Color(c, 40.0, 85.0, 90.0); }
+    else if (k == TB_E_VOICE) { Tb_Color(c, 20.0, 46.0, 50.0); }
+    else if (k == TB_E_MOVE && lit) { Tb_Color(c, 80.0, 55.0, 95.0); }
+    else if (k == TB_E_MOVE) { Tb_Color(c, 46.0, 30.0, 56.0); }
     else if (lit) { Tb_Color(c, 100.0, 70.0, 44.0); }
     else { Tb_Color(c, 64.0, 42.0, 26.0); }
 }
@@ -467,7 +511,8 @@ void Tb_BarColor (int c, int e, bool lit) {
 string Tb_RowText (int e) {
     int k = tb_eKind[e];
     string s = Tb_KindName(k);
-    if (k != TB_E_KILL) { s = s + "  " + tb_eWhat[e]; }
+    if (k == TB_E_MOVE) { s = s + "  " + tb_eWhat[e] + " cells"; }
+    else if (k != TB_E_KILL) { s = s + "  " + tb_eWhat[e]; }
     if (tb_eOn[e] == TB_ON_TARGET) { s = s + "  (target)"; }
     else if (tb_eOn[e] == TB_ON_CHILD) { s = s + "  (" + tb_eChild[e] + ")"; }
     if (Tb_Changed(e)) { return Tb_Gold(s); }
@@ -623,6 +668,7 @@ void Tb_ShowSel () {
     Tb_Text(tb_startValue, s);
     if (stops) {
         if (tb_eKind[e] == TB_E_SOUND) { Tb_Text(tb_stopLabel, "Fade at"); }
+        else if (tb_eKind[e] == TB_E_MOVE) { Tb_Text(tb_stopLabel, "Arrive at"); }
         else { Tb_Text(tb_stopLabel, "Clear at"); }
         s = "none";
         if (tb_eStop[e] >= 0.0) { s = Tb_F(tb_eStop[e]) + " s"; }
@@ -670,13 +716,22 @@ void Tb_StepStart (fixed d) {
 }
 
 // Moves the selected element's stop by d: from none, - starts one a step before its natural end;
-// a stop stepped to its natural end or past it is none again. Never at or before its start.
+// a stop stepped to its natural end or past it is none again. Never at or before its start. A
+// move's stop is its arrival, never none.
 void Tb_StepStop (fixed d) {
     int e = Tb_RowElement(tb_sel);
     fixed nat;
     fixed stop;
     if (e < 0) { return; }
     if (!Tb_HasStop(e)) { return; }
+    if (tb_eKind[e] == TB_E_MOVE) {
+        stop = Tb_Snap(tb_eStop[e] + d);
+        if (stop <= tb_eAt[e] + 0.001) { return; }
+        tb_eStop[e] = stop;
+        Tb_Save(e);
+        Tb_Paint();
+        return;
+    }
     nat = Tb_ENatural(e);
     if (tb_eStop[e] < 0.0) {
         if (d > 0.0) { return; }
@@ -781,6 +836,21 @@ void Tb_PlaySound (int e, unit who, point died) {
     else { Tb_Sound(tb_eWhat[e], who, died, false); }
 }
 
+// Element e's voice: a transmission from the unit, which runs its FaceFX, with no animation of its
+// own (the timeline's play the body), the unit's key as the speaker and the CSound id as the subtitle.
+int Tb_Voice (int e, unit who) {
+    TransmissionSendForPlayer(PlayerGroupAll(), TransmissionSourceFromUnit(who, false, false, ""), PortraitGetGame(), "", "", SoundLink(tb_eWhat[e], c_soundIndexAny), StringToText(tb_uName[tb_cur]), StringToText(tb_eWhat[e]), 0.0, c_transmissionDurationAdd, false, 1);
+    return TransmissionLastSent();
+}
+
+// Moves unit u to where move element e has it at time t, along the facing it had at Play.
+void Tb_MoveTo (int e, int u, unit who, fixed facing, fixed t) {
+    fixed x = 1.0;
+    if (!UnitIsAlive(who)) { return; }
+    if (tb_eStop[e] > tb_eAt[e]) { x = MaxF(0.0, MinF(1.0, (t - tb_eAt[e]) / (tb_eStop[e] - tb_eAt[e]))); }
+    UnitSetPosition(who, PointWithOffsetPolar(Tb_Home(u), tb_eDist[e] * Tb_Ease(tb_eEase[e], x), facing), true);
+}
+
 // Element e's actor message: to the unit's actor (taken before any kill), the target's, or a child's.
 void Tb_ActorMsg (int e, actor ua) {
     if (tb_eOn[e] == TB_ON_TARGET) {
@@ -806,14 +876,18 @@ bool Tb_PlayheadThread (bool testConds, bool runActions) {
 }
 
 // Plays the selected variation's timeline from now: each element that isn't muted at its time, and
-// each stop (a sound's fade, an animation's clear) at its. After a kill the unit comes back after its
-// respawn. Quits early when tb_gen changes (Stop, or another Play).
+// each stop (a sound's fade, a voice's or an animation's clear, a move's arrival) at its, with a
+// move's steps between. After a kill the unit comes back after its respawn; a unit a move took off
+// its mark goes back TB_MOVE_HOLD after the timeline ends. Quits early when tb_gen changes (Stop, or
+// another Play), which puts a moved unit back itself.
 void Tb_Play () {
     fixed[TB_NEV] t;
     fixed[TB_NEV] stop;
     bool[TB_NEV] played;
     bool[TB_NEV] stopped;
     sound[TB_NEV] snd;
+    int[TB_NEV] tx;
+    fixed[TB_NEV] step;              // a move's next step
     int u = tb_cur;
     int v = Tb_VarIndex();
     int gen;
@@ -823,16 +897,25 @@ void Tb_Play () {
     int i;
     int best;
     bool isStop;
+    bool isStep;
+    bool moved = false;
+    int homed;
     bool killed = false;
     fixed killedAt = 0.0;
     fixed when = 0.0;
     fixed now = 0.0;
     fixed end = 0.0;
+    fixed w;
+    fixed facing;
     unit who = tb_unit[u];
-    point died = UnitGetPosition(who);
+    point died;
     actor ua = Tb_Actor(who);
     tb_gen += 1;
     gen = tb_gen;
+    Tb_HomeAll();
+    homed = tb_homed;
+    died = UnitGetPosition(who);
+    facing = UnitGetFacing(who);
     Tb_Paint();
     tb_lastEnd = 0.0;
     tb_lastRan = 0.0;
@@ -846,14 +929,20 @@ void Tb_Play () {
         stop[i] = tb_eStop[e];
         played[i] = tb_eMuted[e];
         stopped[i] = tb_eMuted[e];
+        step[i] = t[i] + TB_MOVE_STEP;
         if (!tb_eMuted[e]) { end = MaxF(end, Tb_EEnd(e)); }
     }
     while (true) {
         best = -1;
         isStop = false;
+        isStep = false;
         for (i = 0; i < n; i += 1) {
-            if (!played[i] && (best == -1 || t[i] < when)) { best = i; when = t[i]; isStop = false; }
-            if (played[i] && !stopped[i] && stop[i] >= 0.0 && (best == -1 || stop[i] < when)) { best = i; when = stop[i]; isStop = true; }
+            if (!played[i] && (best == -1 || t[i] < when)) { best = i; when = t[i]; isStop = false; isStep = false; }
+            if (played[i] && !stopped[i] && stop[i] >= 0.0) {
+                w = stop[i];
+                if (tb_eKind[e0 + i] == TB_E_MOVE && step[i] < stop[i] - 0.001) { w = step[i]; }
+                if (best == -1 || w < when) { best = i; when = w; isStep = w < stop[i]; isStop = !isStep; }
+            }
         }
         if (best == -1) { break; }
         if (when > now) {
@@ -862,9 +951,15 @@ void Tb_Play () {
         }
         if (gen != tb_gen) { break; }
         e = e0 + best;
-        if (isStop) {
+        if (isStep) {
+            if (homed == tb_homed) { Tb_MoveTo(e, u, who, facing, when); }
+            step[best] += TB_MOVE_STEP;
+        }
+        else if (isStop) {
             stopped[best] = true;
             if (tb_eKind[e] == TB_E_SOUND) { SoundStop(snd[best], true); }
+            else if (tb_eKind[e] == TB_E_VOICE) { TransmissionClear(tx[best]); }
+            else if (tb_eKind[e] == TB_E_MOVE && homed == tb_homed) { Tb_MoveTo(e, u, who, facing, when); }
             else if (tb_eKind[e] == TB_E_ANIM && UnitIsAlive(who)) { ActorSend(ua, Tb_Clear(e)); }
         }
         else {
@@ -876,6 +971,12 @@ void Tb_Play () {
             else if (tb_eKind[e] == TB_E_SOUND) {
                 Tb_PlaySound(e, who, died);
                 snd[best] = SoundLastPlayed();
+            }
+            else if (tb_eKind[e] == TB_E_VOICE) {
+                if (UnitIsAlive(who)) { tx[best] = Tb_Voice(e, who); }
+            }
+            else if (tb_eKind[e] == TB_E_MOVE) {
+                if (UnitIsAlive(who)) { moved = true; }
             }
             else if (tb_eKind[e] == TB_E_EFFECT) { Tb_Effect(tb_eWhat[e]); }
             else if (tb_eKind[e] == TB_E_ACTOR) { Tb_ActorMsg(e, ua); }
@@ -897,6 +998,13 @@ void Tb_Play () {
         Tb_Idle(u);
         now = MaxF(now, killedAt + tb_uRespawn[u] + 0.5);
     }
+    // A unit a move took off its mark holds where it arrived, then goes back; a respawned one is back already.
+    else if (moved && gen == tb_gen) {
+        end = MaxF(now, end) + TB_MOVE_HOLD;
+        Wait(end - now, c_timeGame);
+        now = end;
+        if (gen == tb_gen && homed == tb_homed) { Tb_HomeAll(); }
+    }
     tb_lastEnd = MaxF(now, end);
     tb_lastRan = now;
 }
@@ -910,6 +1018,8 @@ void Tb_Stop () {
     tb_gen += 1;
     Tb_Show(tb_playhead, false);
     SoundStopAllTriggerSounds(true);
+    TransmissionClearAll();
+    Tb_HomeAll();
     if (v >= 0 && UnitIsAlive(who)) {
         for (i = 0; i < tb_vEN[v]; i += 1) {
             e = tb_vE0[v] + i;
@@ -928,6 +1038,8 @@ string Tb_Tags (int v) {
     bool sounds = false;
     bool visuals = false;
     bool anims = false;
+    bool moves = false;
+    bool voices = false;
     string s = "";
     int i;
     int k;
@@ -935,10 +1047,14 @@ string Tb_Tags (int v) {
         k = tb_eKind[tb_vE0[v] + i];
         if (k == TB_E_SOUND) { sounds = true; }
         else if (k == TB_E_ANIM) { anims = true; }
+        else if (k == TB_E_MOVE) { moves = true; }
+        else if (k == TB_E_VOICE) { voices = true; }
         else { visuals = true; }
     }
     if (anims) { s = s + " + anim"; }
+    if (moves) { s = s + " + move"; }
     if (sounds) { s = s + " + sound"; }
+    if (voices) { s = s + " + voice"; }
     if (visuals) { s = s + " + visual"; }
     if (s == "") { return ""; }
     return "  [" + StringSub(s, 4, StringLength(s)) + "]";
@@ -1023,6 +1139,7 @@ bool Tb_OnEvent (bool testConds, bool runActions) {
         if (c == tb_unitPd) {
             sel = DialogControlGetSelectedItem(c, 1) - 1;
             if (sel >= 0 && sel < TB_NU && sel != tb_cur) {
+                Tb_HomeAll();
                 tb_cur = sel;
                 Tb_PlaceTarget();
                 Tb_FillMoments();
@@ -1031,11 +1148,12 @@ bool Tb_OnEvent (bool testConds, bool runActions) {
         }
         else if (c == tb_momPd) {
             sel = DialogControlGetSelectedItem(c, 1) - 1;
-            if (sel >= 0 && sel < TB_NM && sel != tb_mom) { tb_mom = sel; Tb_Refill(); }
+            if (sel >= 0 && sel < TB_NM && sel != tb_mom) { Tb_HomeAll(); tb_mom = sel; Tb_Refill(); }
         }
         else if (c == tb_varPd) {
             sel = DialogControlGetSelectedItem(c, 1) - 1;
             if (sel >= 0 && sel < tb_vN[tb_cur][tb_mom] && sel != tb_var) {
+                Tb_HomeAll();
                 tb_var = sel;
                 tb_sel = -1;
                 Tb_ReadReset();

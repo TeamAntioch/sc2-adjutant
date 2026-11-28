@@ -5,8 +5,8 @@ export const metadata = { title: "Anim Testbed" };
 Picking a unit's sounds means hearing them with its animation: the grunt at the top of the wind-up, the
 whoosh on the swing, the hit as it lands. The Anim Testbed builds a test map for that from one **spec**.
 The map shows a dialog where you pick a unit, a moment of its life (an attack, an impact, a death) and
-a variation to try, and play it. Each variation is a timeline: the animation, the sounds, the effects,
-each at its time.
+a variation to try, and play it. Each variation is a timeline: the animation, the sounds, the voice
+lines, the effects and the moves, each at its time.
 
 <figure>
   <img src="/anim-testbed/attack.jpg" alt="The testbed's dialog beside a Marine, a Zealot and a Zergling: the Marine's attack, variation 2, as a timeline of an animation bar and two sound bars" />
@@ -46,14 +46,15 @@ Its skill arrives at the next Claude Code session.
 ## The dialog
 
 - **Unit**, **Moment** and **Variation** pick what plays. Changing the unit keeps the moment, so you
-  can compare one moment across units. Each variation is tagged with what it holds (anim, sound,
-  visual), and `*` marks the one the spec recommends. A moment with one variation shows no Variation
+  can compare one moment across units. Each variation is tagged with what it holds (anim, move,
+  sound, voice, visual), and `*` marks the one the spec recommends. A moment with one variation shows no Variation
   dropdown.
 - The **timeline** has a row per element: its name, and a bar to scale. An animation's bar is its
   length, with gold ticks at its strike and land so you can line sounds up by eye. A sound's bar is
   its real length. A stop cuts the bar there and shows the rest dim.
 - **Play** plays the variation's timeline: a playhead crosses the bars, and each bar lights as it
-  fires. **Stop** cuts it off, and **Loop** replays it.
+  fires. **Stop** cuts it off, and **Loop** replays it. A unit a move carried off its mark goes back
+  1 s after the timeline ends, or at once when you press Stop or Play or pick something else.
 - **Tune** it in the game: click a row's name, then step its start and stop by 0.05 s, or untick its
   box to mute it. A changed value turns gold, and **Reset** puts it back. **Reset all**, pressed
   twice, puts every element back.
@@ -78,8 +79,10 @@ each at a time in seconds from Play.
   <tbody>
     <tr><td><code>anim</code></td><td>Plays one of the unit's animations, by name. Its <code>stop</code> clears it early, as a hit reaction needs</td></tr>
     <tr><td><code>sound</code></td><td>Plays a CSound on the unit, or on the target with <code>"on": "target"</code>. Its <code>stop</code> fades it out</td></tr>
+    <tr><td><code>voice</code></td><td>Sends a CSound as a transmission from the unit, the only way its FaceFX lip-sync plays. Its <code>stop</code> clears it</td></tr>
     <tr><td><code>effect</code></td><td>Runs a CEffect from the unit at the target: a missile, a damage effect, a search. Its damage is real</td></tr>
     <tr><td><code>actor</code></td><td>Sends an actor message to the unit, the target (<code>"on": "target"</code>), or an actor in the unit's scope (<code>"on": "MyBurst"</code>)</td></tr>
+    <tr><td><code>move</code></td><td>Slides the unit that many cells along its facing (negative: backwards) between its <code>at</code> and its <code>stop</code>, as a charge carries it into its strike. Its <code>ease</code> is <code>linear</code>, <code>in</code>, <code>out</code> or <code>inOut</code></td></tr>
     <tr><td><code>kill</code></td><td>Kills the unit. Its sounds after that play where it died, and it comes back after its respawn time</td></tr>
   </tbody>
 </table>
@@ -160,7 +163,9 @@ target, which comes back after 2 seconds.
 `.m3a` files and its texture folders). The build copies a model of your own into the test map and adds
 its unit. Its **animations** are named (`"attack"`, `"flinch"`), each with its strike, land and
 length, and its **moments** list the variations to compare. Each variation picks its own animation
-elements, so two animations are compared like two sounds. Private files, such as sounds extracted from the game, are named through `roots`, so no
+elements, so two animations are compared like two sounds. For lip-sync on a model of your own, give
+it its FaceFX `.fxa` (`"facial"`), and each line its `.ogg` and `.fxe` as a voice line
+(`"voice": true` in `sounds`). Private files, such as sounds extracted from the game, are named through `roots`, so no
 machine path goes into the spec, and they're copied into the test map only.
 
 The package's [README](https://github.com/TeamAntioch/sc2-adjutant/tree/main/packages/plugin-anim-testbed#the-spec)

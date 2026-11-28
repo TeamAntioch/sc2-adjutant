@@ -5,7 +5,10 @@ const seconds = z.number().finite();
 const ID = /^[A-Za-z_][\w]*$/;
 
 /** An element's kinds: exactly one of these keys names what it is. `order` is kept for a unit's abilities (#96). */
-export const ELEMENT_KINDS = ["anim", "sound", "effect", "actor", "kill", "order"] as const;
+export const ELEMENT_KINDS = ["anim", "sound", "voice", "effect", "actor", "move", "kill", "order"] as const;
+
+/** How a move's slide runs from its time to its stop: at one speed, speeding up, slowing to a stop, or both (cubic). */
+export const EASES = ["linear", "in", "out", "inOut"] as const;
 
 /**
  * One element of a moment's timeline, at an absolute time from Play. `at` may be a string only so the
@@ -17,16 +20,22 @@ const ElementSchema = z
     anim: z.string().min(1).optional(),
     /** A CSound id. */
     sound: z.string().min(1).optional(),
+    /** A CSound id, sent as a transmission from the unit, so its FaceFX lip-sync plays. */
+    voice: z.string().min(1).optional(),
     /** A CEffect id: from the unit, at the target (or the point in front of the unit). */
     effect: z.string().min(1).optional(),
     /** An actor message: `Create MyBurst`, `AnimPlay …`, `SetTintColor …`. */
     actor: z.string().min(1).optional(),
+    /** Cells to slide the unit along its facing, from `at` to `stop` (negative: backwards). */
+    move: z.number().finite().optional(),
+    /** A move's curve: `linear` by default. */
+    ease: z.enum(EASES).optional(),
     /** Kills the unit; it comes back after its `respawn`. */
     kill: z.literal(true).optional(),
     order: z.string().optional(),
     /** Seconds from Play. */
     at: z.union([seconds.nonnegative(), z.string()]).default(0),
-    /** Seconds from Play: a sound fades out, an animation is cleared. */
+    /** Seconds from Play: a sound fades out, a voice or an animation is cleared, a move arrives. */
     stop: seconds.nonnegative().optional(),
     /** `unit` (the default), `target`, or a child actor in the unit's scope (an actor message only). */
     on: z.string().min(1).optional(),
@@ -76,6 +85,8 @@ const NewUnitSchema = z
     /** Folders holding the textures the model names. */
     textures: z.array(z.string()).default([]),
     scale: z.number().positive().default(1),
+    /** The model's FaceFX file (.fxa): its CModel's FacialController, so a voice element moves its mouth. */
+    facial: z.string().min(1).optional(),
     alias: z.string().default("_UnitLarge"),
   })
   .strict();
@@ -111,6 +122,8 @@ const SoundSchema = z
     files: z.array(z.string()).min(1),
     /** Other fields of the CSound, as `<Field value="…"/>`. */
     fields: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
+    /** A voice line: one .ogg and the FaceFX .fxe beside it, as a VO CSound a voice element lip-syncs. */
+    voice: z.boolean().optional(),
   })
   .strict();
 

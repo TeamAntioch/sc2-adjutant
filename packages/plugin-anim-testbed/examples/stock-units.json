@@ -37,6 +37,16 @@
                 { "sound": "Marine_AttackLaunch", "at": 0.15 }
               ],
               "note": "a stim grunt, cut off at 0.6 s, then the burst"
+            },
+            {
+              // A move slides the unit along its facing (negative: backwards) from its time to its stop,
+              // here slowing to a stop; it goes back to its mark 1 s after the timeline ends.
+              "elements": [
+                { "anim": "attack", "at": 0 },
+                { "sound": "Marine_AttackLaunch", "at": 0.1 },
+                { "move": -0.75, "at": 0.1, "stop": 0.35, "ease": "out" }
+              ],
+              "note": "the burst, with a recoil step back"
             }
           ]
         },

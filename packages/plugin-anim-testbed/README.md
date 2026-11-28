@@ -3,7 +3,8 @@
 Audition a unit's animations and sounds in the game with a GUI. One **spec** per test lists the units
 (stock ones, or models of your own) with their animations, the **moments** to judge (an attack, its
 impact, a hit, a death, a voice line) and, per unit and moment, the **variations** to compare. Each
-variation is a timeline: the unit's animations, sounds, effects and actor messages, each at a time.
+variation is a timeline: the unit's animations, sounds, voice lines, effects, actor messages and moves,
+each at a time.
 The build turns the spec into a test map:
 the base map's terrain, the units in a row, a target facing the selected one, and a dialog to pick and
 play.
@@ -40,18 +41,22 @@ In the dialog:
 
 1. Pick a **Unit**, a **Moment** and a **Variation**. Changing the unit keeps the moment, so one moment
    can be compared across units. Each moment shows how many variations the unit has for it, and each
-   variation is tagged with what it holds (`[anim + sound + visual]`, or part of it). `*` marks the
+   variation is tagged with what it holds (`[anim + move + sound + voice + visual]`, or part of it). `*` marks the
    spec's pick. A moment with one variation shows no Variation dropdown.
 2. Read the timeline: a row per element, its name on the left and a bar to scale on the right, under
    time labels that fit the variation's longest element. An animation's bar is its length, with gold
    ticks at its strike and land, to line sounds up against by eye. A sound's bar is its real length
-   (the game's, asked for at the start). A stop cuts a bar there and shows the rest dim. An effect, an
-   actor message and a kill are a square at their time. A muted row is grey.
+   (the game's, asked for at the start), and so is a voice's. A move's bar runs from its start to its
+   arrival. A stop cuts a bar there and shows the rest dim. An effect, an actor message and a kill are a
+   square at their time. A muted row is grey.
 3. Press **Play** to play the variation's timeline. A playhead crosses the bars, and each bar lights as
-   its element fires. **Stop** cuts it and its sounds. **Loop** replays it.
+   its element fires. **Stop** cuts it, its sounds and its voices. **Loop** replays it. A unit a move
+   took off its mark goes back to it 1 s after the timeline ends, and at once on Stop, the next Play or a
+   change of unit, moment or variation.
 4. **Tune it.** Click a row's name to select it. **Start** − and + move it by 0.05 s, its stop with it,
-   never before 0. **Stop** (Fade at for a sound, Clear at for an animation) − and + move its stop; −
-   from none starts one a step before the bar's end, and a stop stepped to the end is none again. The
+   never before 0. **Stop** (Fade at for a sound, Clear at for a voice or an animation, Arrive at for a
+   move) − and + move its stop; − from none starts one a step before the bar's end, and a stop stepped
+   to the end is none again. A move always arrives, so its stop is never none. The
    row's box mutes it (ticked plays). **Reset** puts the element back as the build gave it, and
    **Reset all**, pressed twice within 3 s, puts every element back and empties the bank. A changed
    value, and the row's name, turn gold. Start, stop and mute are all the game changes: adding an
@@ -104,7 +109,7 @@ JSON, with `//` comments allowed. Paths are relative to the spec, or `<root>:pat
 | `stage` | `at` [x, y] of the first unit, `gap` between units, `facing` (270: models face as exported), `fog` (false), `player` (0, neutral), and a tour's `cameraDistance` (22) and `cameraShift` (4.5, how far left of the unit the camera looks, so it shows right of the dialog) |
 | `target` | `{ "unit": "Zergling", "player": 1 }`: stands `reach` in front of the selected unit; impact sounds play on it. Optional |
 | `moments` | The moments' names, in dropdown order. By default, the order the units first name them |
-| `sounds` | CSound id → `{ "parent", "from": folder, "files": [globs], "fields": {…} }`: the map's own sounds, from files the build copies in |
+| `sounds` | CSound id → `{ "parent", "from": folder, "files": [globs], "fields": {…}, "voice" }`: the map's own sounds, from files the build copies in. `"voice": true` makes it a voice line (below) |
 | `data` | XML files of `<Catalog>` elements (CModel, CActor…, CEffect…), each routed to its catalog in the map |
 | `assets` | `[{ "from", "to": "Assets/…" }]`: other files the data names |
 | `units` | Below |
@@ -118,8 +123,9 @@ and the build refuses them: an `order` element, a unit's key as an element's `on
 an element's `at`.
 
 **A unit.** It has a `key` (its name in the dropdown) and either `unit` (a CUnit id) or `new`.
-`new` is `{ "id", "model", "anims": [.m3a], "textures": [folders], "scale", "alias" }`: the build copies
-the files in and adds a CModel, CUnit and CActorUnit for it. Then come `reach` (where the target stands),
+`new` is `{ "id", "model", "anims": [.m3a], "textures": [folders], "scale", "facial", "alias" }`: the build
+copies the files in and adds a CModel, CUnit and CActorUnit for it. `facial` is the model's FaceFX `.fxa`,
+which its CModel names as its `FacialController`, so a `voice` element moves its mouth. Then come `reach` (where the target stands),
 `idle`, `respawn` (4), `animations` and `moments`.
 
 **An animation.** Name → `{ "play": "AnimPlay Attack Spell,C NonLooping", "strike", "land", "length" }`.
@@ -137,9 +143,20 @@ one of these, at `at` seconds from Play (0 by default):
 |---|---|
 | `{ "anim": "attack" }` | Plays one of the unit's animations. `stop` clears it then, as a hit reaction needs |
 | `{ "sound": "Marine_Yes" }` | Plays a CSound on the unit, or on the target with `"on": "target"` (the point in front of the unit when the spec has no target). `stop` fades it out then |
+| `{ "voice": "MonkBase_Pissed15" }` | Sends a CSound as a transmission from the unit, which runs the model's FaceFX lip-sync (a sound played on the unit doesn't). It plays no animation of its own: the timeline's play the body. The speaker is the unit's key and the subtitle the CSound id. `stop` clears it then. It can't go on the target, nor come at or after a kill |
+| `{ "move": 5, "at": 2.75, "stop": 3.3125 }` | Slides the unit that many cells along its facing (negative: backwards) from `at` to `stop`, which it needs, in a blended step every 0.0625 s. `"ease"` is its curve: `linear` (the default), `in` (speeding up), `out` (slowing to a stop) or `inOut`, each cubic. The target stays where it stood, so give a charging unit a `reach` of its charge and its strike |
 | `{ "effect": "MyPunch" }` | Runs a CEffect from the unit at the target, or at the point in front of it (from the unit's player once it's dead). Its damage is real: a target it kills comes back after 2 s |
 | `{ "actor": "Create MyBurst" }` | Sends an actor message to the unit; `"on": "target"` to the target's actor, `"on": "MyBurst"` to an actor in the unit's scope, such as one a Create made |
 | `{ "kill": true }` | Kills the unit. Its sounds after that play at the point it died (sounds played on a dead unit are dropped), and it comes back after `respawn` s |
+
+**A voice line.** A `sounds` entry with `"voice": true` is a line for a `voice` element: one `.ogg` file,
+with its FaceFX `.fxe` of the same name beside it. The build copies them in as
+`enUS.SC2Data/LocalizedData/Sounds/VO/<id>.ogg` and `<id>.fxe` and writes a CSound of the core `VO`
+template (`parent` is ignored), so the source files keep their own names. The `.fxe` names the
+animation it holds, and the line plays the one named its CSound id, case and all, so the build warns
+when the id isn't in it. A `voice` element on a `new` unit without `facial` plays, but the mouth doesn't
+move, and the build warns. The example has no voice: no stock unit's model is known to lip-sync stock
+lines.
 
 Any element can be `"muted": true`: left out of Play, kept in the spec. The dialog shows the first
 15 elements of a variation; more still play, but can't be tuned in the game, and the build warns.
@@ -209,5 +226,7 @@ These are in [docs/reference](../../docs/reference/README.md):
   SelectionChanged too.
 - A new unit's actor takes messages only after about 0.5 s.
 - Sounds played on a dead unit are dropped.
+- Only a transmission from a unit runs its FaceFX lip-sync, with the model's `.fxa` and the line's `.fxe`
+  in place.
 - `BankSave` writes at once, but a running game never sees its banks changed outside it; the next game
   does, for a bank the game made ([game-testing.md](../../docs/reference/game-testing.md)).

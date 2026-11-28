@@ -16,7 +16,9 @@ const SPEC = `{
             { "anim": "attack" },
             { "sound": "Marine_AttackLaunch", "at": 0.1 }, // the shot
             { "sound": "Marine_AttackLaunch", "at": 0.3, "stop": 0.6 },
-            { "sound": "Marine_Stimpack", "at": 0, "muted": true }
+            { "sound": "Marine_Stimpack", "at": 0, "muted": true },
+            { "move": 5, "at": 2.75, "stop": 3.3125, "ease": "out" },
+            { "voice": "Marine_Yes", "at": 1 }
           ] }
         ] }
       }
@@ -119,6 +121,18 @@ describe("applyTunings", () => {
     expect(r.text).toContain('{ "sound": "Marine_Stimpack", "at": 0 }');
     expect(r.text).toContain('{ "anim": "attack", "muted": true },');
     expect(r.lines).toContain("marine attack 1, sound Marine_Stimpack: muted muted → playing");
+  });
+
+  it("finds a move by its distance and a voice by its CSound, and skips a move whose distance the spec changed", () => {
+    const r = applyTunings(SPEC, [
+      tuning(key("move", "5"), tuned(2.8, 3.25), tuned(2.75, 3.3125), "a"),
+      tuning(key("voice", "Marine_Yes"), tuned(1, 1.6), tuned(1), "b"),
+      tuning(key("move", "4"), tuned(1), tuned(2), "c"),
+    ]);
+    expect(r.text).toContain('{ "move": 5, "at": 2.8, "stop": 3.25, "ease": "out" },');
+    expect(r.text).toContain('{ "voice": "Marine_Yes", "at": 1, "stop": 1.6 }');
+    expect(r.lines).toContain("marine attack 1, move 4: skipped, marine attack 1 has no move 4 now");
+    expect(r.done.has("c")).toBe(false);
   });
 
   it("skips a field the spec changed since the build, and an element it no longer has, keeping both in the bank", () => {
