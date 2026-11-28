@@ -575,3 +575,17 @@ describe("what the game reads to open the package", () => {
     expect((await check()).problems).toEqual([]);
   });
 });
+
+describe("the map script's calls (#170)", () => {
+  it("warns that they weren't checked when the map script can't be read", async () => {
+    // A folder where the map script should be: it exists, but reading it fails.
+    const { check } = await setup({ files: { "MapScript.galaxy/stray.txt": "x" } });
+    expect(warnings((await check()).problems)).toContainEqual(expect.stringMatching(/^missions\/yard\/Yard\.SC2Map\/MapScript\.galaxy: The map script's calls weren't checked: EISDIR/));
+  });
+
+  it("warns about a Kept call with the wrong number of arguments, naming where it is and the line", async () => {
+    const { check } = await setup({ files: { "MapScript.galaxy": crlf(["void gf_Late () {", "    Wait(1.0);", "}"]) } });
+    const found = (await check()).problems.filter((problem) => problem.message.includes(" is given "));
+    expect(found).toEqual([expect.objectContaining({ file: "missions/yard/Yard.SC2Map/MapScript.galaxy", path: "line 2", severity: "warning", message: expect.stringMatching(/^In the function gf_Late: Wait is given 1 argument but takes 2/) })]);
+  });
+});

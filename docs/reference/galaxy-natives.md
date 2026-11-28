@@ -285,7 +285,15 @@ The full table has about 180 entries including compiler front-end errors. The do
 
 ## The native-call check
 
-Built for #170 in `packages/core/src/triggers/native-calls.ts`. Every compile that writes triggers runs it on the `MapScript.galaxy` it has just written, Kept parts included, and `check` runs it on each Mission's map script. Its findings are warnings, worded the way the compile's other warnings are, with the line and the trigger, custom script or function the call is in:
+Built for #170 in `packages/core/src/triggers/native-calls.ts`. Every compile that writes triggers runs it on the `MapScript.galaxy` it has just written, Kept parts included, and `check` runs it on each Mission's map script.
+
+The two don't cover the same scripts:
+
+- A compile checks the map script only when it writes triggers. A package whose map script the compile leaves as it is (all Kept) gets no warnings from the compile.
+- A dry run (`dryRun`, as sync's preview uses) writes nothing, so the check doesn't run. Nothing shows a dry run's warnings anyway.
+- `check` reads whatever `MapScript.galaxy` the package has, Kept or Compiled. Run it after hand edits in the Editor.
+
+Its findings are warnings, worded the way the compile's other warnings are, with the line and the trigger, custom script or function the call is in:
 
 ```
 MapScript.galaxy line 214 (the trigger Landfall): UnitCreate is given 5 arguments but takes 6, so the game won't compile the map script and the map won't load: give it 6
@@ -298,7 +306,9 @@ MapScript.galaxy line 214 (the trigger Landfall): UnitCreate is given 5 argument
 1. **Argument counts.** Each call to a known native or library function is given a number of arguments the function takes.
 2. **Names.** A call to a name that no library in reach defines and the script doesn't define is reported once, at its first call, with how many calls there are. This can be a false alarm (see below), so the message says so.
 
-It reads the script as tokens, not as Galaxy. Comments and strings are skipped, and arguments are counted by the commas at the call's own depth. A name after a type (`bool gt_X_Func (`, `native int F (`) is a definition or declaration, not a call. The trigger a call is in comes from the `// Trigger: <name>` header the Editor and the compile both write above a trigger's functions.
+It reads the script as tokens, not as Galaxy. `//` comments and strings are skipped, and arguments are counted by the commas at the call's own depth. A name after a type (`bool gt_X_Func (`, `native int F (`) is a definition or declaration, not a call. So is a variable declared `funcref<…> name`, which is called as a function.
+
+`/* */` block comments are skipped as well, and an unclosed one runs to the end of the file. Nothing in this repo settles whether Galaxy has block comments: no Editor save, fixture or Galaxy source here uses one. Skipping them means a call in commented-out code is never reported. The cost is that a wrong call inside a stray `/*` goes unreported too. The scan takes time in proportion to the script's length. The trigger a call is in comes from the `// Trigger: <name>` header the Editor and the compile both write above a trigger's functions.
 
 ### Where the counts come from
 

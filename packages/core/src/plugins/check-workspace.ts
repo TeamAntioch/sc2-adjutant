@@ -299,7 +299,8 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
       } catch (error) {
         problems.push({ mission, file: relative(mapDir), message: messageOf(error) });
       }
-      // Its map script's calls, against the functions in reach of the map (#170), as its compile checks them.
+      // Its map script's calls, against the functions in reach of the map (#170). Any map script the package
+      // has, Kept or Compiled: a compile checks the one it writes only when it writes triggers, and not on a dry run.
       const mapScript = path.join(mapDir, "MapScript.galaxy");
       if (existsSync(mapScript)) {
         try {

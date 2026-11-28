@@ -103,6 +103,38 @@ describe("a map script's native calls", () => {
     expect(nativeCallFindings(script)).toEqual([expect.objectContaining({ line: 7, source: "the function gf_Helper" })]);
   });
 
+  it("reads a call in a while's or a return's parentheses as a call, and the keyword as none", () => {
+    const script = mapScript("Land Fall", ["while (UnitIsAlive(UnitFromId(1))) {", "    Wait(1.0);", "}", "return (UnitGetOwner(UnitFromId(1)) == 1);"]);
+    expect(nativeCallFindings(script).map((finding) => [finding.line, finding.message.split(" ").slice(0, 5).join(" ")])).toEqual([[13, "Wait is given 1 argument"]]);
+  });
+
+  it("counts an argument holding an array index, its index a call, as one", () => {
+    const script = mapScript("Land Fall", ["TimerStart(gv_timers[UnitGetOwner(UnitFromId(1))][2], 5.0, false, c_timeGame);"]);
+    expect(nativeCallFindings(script)).toEqual([]);
+  });
+
+  it("reports a call outside every function, at global scope, with its line and no source", () => {
+    const script = ['include "TriggerLibs/NativeLib"', "timer gv_clock = TimerCreate(1);", ""].join("\n");
+    expect(nativeCallFindings(script)).toEqual([{ line: 2, message: "TimerCreate is given 1 argument but takes 0, so the game won't compile the map script and the map won't load: give it 0" }]);
+  });
+
+  it("takes a native custom script declares, and a funcref variable, as defined", () => {
+    const script = mapScript("Land Fall", ["funcref<gf_Helper> lv_cb;", "funcref<gf_Helper>[4] lv_cbs;", "lv_cb(1);", "lv_cbs[0](1);", "MyHiddenNative(1);"], {
+      before: ["native int MyHiddenNative (int lp_a);", "void gf_Helper (int lp_a) {", "}"],
+    });
+    expect(nativeCallFindings(script)).toEqual([]);
+  });
+
+  it("gives the line in a script with CRLF line ends", () => {
+    const script = mapScript("Land Fall", ["Wait(1.0);"]).replace(/\n/g, "\r\n");
+    expect(nativeCallFindings(script)).toEqual([expect.objectContaining({ line: 12, source: "the trigger Land Fall" })]);
+  });
+
+  it("reads past a block comment, closed or not", () => {
+    const script = mapScript("Land Fall", ["/* Wait(1.0);", "   UnitKillEverything(1); */", "Wait(1.0, c_timeGame);"]) + "/* Wait(1.0);\n";
+    expect(nativeCallFindings(script)).toEqual([]);
+  });
+
   it("leaves names alone that a script the map script includes could define", () => {
     const script = mapScript("Land Fall", ["gf_FromTheOtherFile(1);"], { before: ['include "Scripts/Shared"'] });
     expect(nativeCallFindings(script)).toEqual([]);
@@ -127,5 +159,17 @@ describe("the Editor's map scripts", () => {
         .map((finding) => `${path.relative(fixtures, file)}:${finding.line} ${finding.message}`),
     );
     expect(wrong).toEqual([]);
+  });
+
+  it("call no name the data and the script leave undefined, but the map functions their cut-down scripts lack and one native the Editor's function list leaves out", () => {
+    const unknown = mapScripts(fixtures).flatMap((file) =>
+      nativeCallFindings(readFileSync(file, "utf8"))
+        .filter((finding) => !finding.message.includes(" is given "))
+        .map((finding) => `${path.relative(fixtures, file).split(path.sep).join("/")}:${finding.line} ${finding.message.split(" ")[0]}`)
+        // The fixtures are cut from saves, so a map function (gf_) they call may be defined in what was cut away.
+        .filter((finding) => !/ gf_\w+$/.test(finding)),
+    );
+    // Thanson01's custom script calls a native the library data doesn't hold.
+    expect(unknown).toEqual(["custom-script/MapScript.galaxy:63 AISetUnitForceMover", "value-forms/thanson01/MapScript.galaxy:12 AISetUnitForceMover"]);
   });
 });

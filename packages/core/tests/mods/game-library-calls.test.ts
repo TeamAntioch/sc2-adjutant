@@ -109,7 +109,7 @@ describe("a call to every function of the game's library data", () => {
 });
 
 describe("the native-call check (#170) over a call to every function of the game's library data", () => {
-  it("finds every native and library function the engine writes given the number of arguments it takes", () => {
+  it("finds every function the engine writes known, and given the number of arguments it takes", () => {
     const wrong: string[] = [];
     const scope = mapScope();
     for (const [library, lib] of Object.entries(data.libraries)) {
@@ -122,7 +122,10 @@ describe("the native-call check (#170) over a call to every function of the game
           throw error;
         }
         // In a function of the map's, as the map script holds it.
-        for (const finding of nativeCallFindings(`void gf_Test () {\n    x = ${galaxy};\n}\n`)) if (finding.message.includes(" is given ")) wrong.push(`${library}/${id}: ${finding.message}`);
+        for (const finding of nativeCallFindings(`void gf_Test () {\n    x = ${galaxy};\n}\n`)) {
+          // Three User Data functions' templates put a parameter where a call's name goes, which the placeholder fills.
+          if (!finding.message.startsWith("placeholder_")) wrong.push(`${library}/${id}: ${finding.message}`);
+        }
       }
     }
     // Declare Next Town's template in the data is `AIDeclareTown(` alone, so that is all the engine writes for it.

@@ -50,11 +50,15 @@ const KEYWORDS = new Set(["if", "while", "for", "return", "else", "do", "break",
 
 type Token = { readonly text: string; readonly at: number };
 
-/** The script's tokens, comments left out: strings and character literals whole, so a call inside one isn't read. */
+/**
+ * The script's tokens, comments left out: strings and character literals whole, so a call inside one
+ * isn't read. A block comment is left out too (an unclosed one to the end), though no Editor save or
+ * Galaxy source here shows whether Galaxy has them: a call in commented-out code isn't reported.
+ */
 function tokens(script: string): Token[] {
   const found: Token[] = [];
-  for (const match of script.matchAll(/\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[A-Za-z_]\w*|\d+(?:\.\d+)?|\S/g)) {
-    if (!match[0].startsWith("//")) found.push({ text: match[0], at: match.index });
+  for (const match of script.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$(?![\s\S]))|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[A-Za-z_]\w*|\d+(?:\.\d+)?|\S/g)) {
+    if (!match[0].startsWith("//") && !match[0].startsWith("/*")) found.push({ text: match[0], at: match.index });
   }
   return found;
 }
@@ -75,35 +79,72 @@ function closing(list: readonly Token[], open: number): number {
   return -1;
 }
 
-type ScannedCall = { readonly name: string; readonly args: number; readonly at: number; readonly within?: string };
-type Scan = { readonly calls: readonly ScannedCall[]; readonly defined: ReadonlySet<string>; readonly includes: readonly string[]; readonly bodies: ReadonlyMap<string, number> };
+type ScannedCall = {
+  readonly name: string;
+  readonly args: number;
+  readonly at: number;
+  /** The function the call is in, and the section header (`Trigger: Landfall`) last before its definition. */
+  readonly within?: string;
+  readonly header?: string;
+};
+type Scan = { readonly calls: readonly ScannedCall[]; readonly defined: ReadonlySet<string>; readonly includes: readonly string[] };
+type Header = { readonly at: number; readonly text: string };
+
+/** Each section header (`// Trigger: Landfall` between two rules): its text and where it starts, in order. */
+const sectionHeaders = (script: string): Header[] => [...script.matchAll(/^\/\/-{20,}\r?\n\/\/ ([^\r\n]+)\r?\n\/\/-{20,}/gm)].map((match) => ({ at: match.index, text: match[1]! }));
+
+/** The text of the last of `headers` (in order) that starts before `at`. */
+function headerBefore(headers: readonly Header[], at: number): string | undefined {
+  let low = 0;
+  let high = headers.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (headers[mid]!.at < at) low = mid + 1;
+    else high = mid;
+  }
+  return low > 0 ? headers[low - 1]!.text : undefined;
+}
 
 /**
- * A script's calls, each with its argument count and the function it is in; the functions it
- * defines or declares (a name after its type: `bool gt_X_Func (`, `native int F (`); its includes;
- * and where each defined function's definition starts.
+ * A script's calls, each with its argument count, the function it is in and that function's
+ * section header; the functions it defines or declares (a name after its type: `bool gt_X_Func (`,
+ * `native int F (`) and its funcref variables (`funcref<gf_X> lv_cb`), which are called as
+ * functions; and its includes. One walk: bodies don't nest, and headers are looked up once a body.
  */
 function scan(script: string): Scan {
   const list = tokens(script);
+  const headers = sectionHeaders(script);
   const defined = new Set<string>();
   const includes: string[] = [];
-  const bodies = new Map<string, number>();
-  // Each function body's tokens, by the function's name.
-  const spans: { readonly name: string; readonly from: number; readonly to: number }[] = [];
-  const calls: { name: string; args: number; at: number; index: number }[] = [];
+  const calls: ScannedCall[] = [];
+  // The function whose body the walk is in, with its header and its closing token's index.
+  let body: { readonly name: string; readonly header?: string; readonly to: number } | undefined;
   for (let index = 0; index < list.length; index++) {
     const { text, at } = list[index]!;
+    if (body && index >= body.to) body = undefined;
     if (text === "include" && list[index + 1]?.text.startsWith('"')) includes.push(list[index + 1]!.text.slice(1, -1));
+    if (text === "funcref" && list[index + 1]?.text === "<") {
+      // funcref<gf_X> name, or funcref<gf_X>[4] name.
+      let after = index + 2;
+      while (after < list.length && list[after]!.text !== ">") after++;
+      after++;
+      while (list[after]?.text === "[") {
+        const end = closing(list, after);
+        after = end < 0 ? list.length : end + 1;
+      }
+      if (isName(list[after]?.text)) defined.add(list[after]!.text);
+      continue;
+    }
     if (!isName(text) || list[index + 1]?.text !== "(") continue;
     const close = closing(list, index + 1);
     // An unclosed call (Declare Next Town's template is `AIDeclareTown(` alone) can't be counted.
     if (close < 0) continue;
     if (isName(list[index - 1]?.text)) {
       defined.add(text);
-      if (list[close + 1]?.text === "{") {
+      if (!body && list[close + 1]?.text === "{") {
         const end = closing(list, close + 1);
-        spans.push({ name: text, from: close + 1, to: end < 0 ? list.length : end });
-        bodies.set(text, at);
+        const header = headerBefore(headers, at);
+        body = { name: text, ...(header !== undefined ? { header } : {}), to: end < 0 ? list.length : end };
       }
       continue;
     }
@@ -115,17 +156,9 @@ function scan(script: string): Scan {
       else if (t === ")" || t === "]" || t === "}") depth--;
       else if (t === "," && depth === 1) args++;
     }
-    calls.push({ name: text, args, at, index });
+    calls.push({ name: text, args, at, ...(body ? { within: body.name, ...(body.header !== undefined ? { header: body.header } : {}) } : {}) });
   }
-  return {
-    calls: calls.map(({ name, args, at, index }) => {
-      const within = spans.find((span) => index > span.from && index < span.to)?.name;
-      return { name, args, at, ...(within ? { within } : {}) };
-    }),
-    defined,
-    includes,
-    bodies,
-  };
+  return { calls, defined, includes };
 }
 
 /** How many arguments each known function takes, by its Galaxy name, and the names that exist with a count unknown. */
@@ -137,12 +170,16 @@ const add = (arities: Map<string, Set<number>>, name: string, count: number): vo
   arities.set(name, counts);
 };
 
-/** A template's text with its macros (#PARAM(p), #AUTOVAR(v)) each a plain value, so its calls can be counted. */
+/**
+ * A template's text with its macros (#PARAM(p), #AUTOVAR(v)) each a plain value, so its calls can be
+ * counted. The value is a number, not a name: a name before a call (Action Queue's
+ * `#SUBFUNCS(actions)` then `TriggerQueueExit();`) would read as its type, and the call as a definition.
+ */
 function filledTemplate(script: string): string {
   let text = script;
   for (let before = ""; before !== text; ) {
     before = text;
-    text = text.replace(/#[A-Z]+\((?:"[^"]*"|[^()"])*\)/g, "x");
+    text = text.replace(/#[A-Z]+\((?:"[^"]*"|[^()"])*\)/g, "0");
   }
   return text.replace(/#[A-Z]+/g, "");
 }
@@ -208,12 +245,11 @@ function sourceOf(header: string | undefined, fn: string): string {
  * where it is first called. `libraries` are those in reach of the map; the game's when not given.
  */
 export function nativeCallFindings(script: string, libraries: Readonly<Record<string, GameLibrary>> = gameTriggerLibraries()): NativeCallFinding[] {
-  const { calls, defined, includes, bodies } = scan(script);
+  const { calls, defined, includes } = scan(script);
   const { arities, uncounted } = signatures(libraries);
   const game = gameTriggerLibraries();
   // A script the map script includes that isn't a library's could define any name.
   const unseen = includes.some((file) => !file.startsWith("TriggerLibs/") && !(file.startsWith("Lib") && Object.hasOwn(libraries, file.slice(3))));
-  const headers = [...script.matchAll(/^\/\/-{20,}\r?\n\/\/ ([^\r\n]+)\r?\n\/\/-{20,}/gm)].map((match) => ({ at: match.index, text: match[1]! }));
   const lineStarts = [0, ...[...script.matchAll(/\n/g)].map((match) => match.index + 1)];
   const lineOf = (at: number): number => {
     let low = 0;
@@ -227,9 +263,7 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
   };
   const where = (call: ScannedCall): Pick<NativeCallFinding, "line" | "source"> => {
     if (call.within === undefined) return { line: lineOf(call.at) };
-    const start = bodies.get(call.within)!;
-    const header = headers.filter((candidate) => candidate.at < start).at(-1)?.text;
-    return { line: lineOf(call.at), source: sourceOf(header, call.within) };
+    return { line: lineOf(call.at), source: sourceOf(call.header, call.within) };
   };
 
   const findings: { readonly at: number; readonly finding: NativeCallFinding }[] = [];
@@ -248,7 +282,9 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
     // A library's init function, one out of reach, and a mod library's own Galaxy are left alone.
     if (library && (library[2] === "InitLib" || !Object.hasOwn(game, library[1]!) || !Object.hasOwn(libraries, library[1]!))) continue;
     if (unseen) continue;
-    unknown.set(call.name, [...(unknown.get(call.name) ?? []), call]);
+    const named = unknown.get(call.name);
+    if (named) named.push(call);
+    else unknown.set(call.name, [call]);
   }
   for (const [name, found] of unknown) {
     const first = found[0]!;
