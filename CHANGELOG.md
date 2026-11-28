@@ -2,6 +2,36 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.2.0 (2026-11-28)
+
+### Features
+
+- **Enum names.** The Data Schema check refuses a mistyped enum name where the game's list of names is known, with the nearest ones, and warns where it may be incomplete. A Mod Blueprint that compiled with such a name may now be refused ([#188](https://github.com/TeamAntioch/sc2-adjutant/pull/188)).
+- **Combat Tests.** A Blueprint can declare fights in `tests.combats`; `test_mission` with `combats` fights them in a test copy of the map and `combat_results` reads each one back. A tutorial shows how; not yet run in the game ([#187](https://github.com/TeamAntioch/sc2-adjutant/pull/187)).
+- **Native-call check.** A compile and `check_workspace` warn of a call in a Mission's map script that names no known function or has the wrong number of arguments ([#184](https://github.com/TeamAntioch/sc2-adjutant/pull/184)).
+- **Packed import.** `import_map` and `import_mod` take a packed `.SC2Map` or `.SC2Mod` as well as an unpacked one, and a tutorial shows how ([#186](https://github.com/TeamAntioch/sc2-adjutant/pull/186)).
+- **Paint Regions.** A Blueprint can paint a texture into part of a Zone, a rectangle or a frame box, as blend weights or as a share of the area, and measure each region afterwards. The texture-sets skill covers them, with a new tutorial, *From a note to a Paint Region* ([#149](https://github.com/TeamAntioch/sc2-adjutant/pull/149)).
+- **Still Review.** `shots_for_zones` picks a Shot for each Zone, and `build_still_review` checks a round's frames and builds its page. The still-review skill runs a round, with a new tutorial, *Reviewing stills in game* ([#131](https://github.com/TeamAntioch/sc2-adjutant/pull/131)).
+- **The forecast-attacks skill**, for telegraphed attacks a target can walk out of ([#105](https://github.com/TeamAntioch/sc2-adjutant/pull/105)), with fixed-flight lobs and back-off ([#112](https://github.com/TeamAntioch/sc2-adjutant/pull/112)), and aimed and area kinds for fights beside AI-driven allies ([#156](https://github.com/TeamAntioch/sc2-adjutant/pull/156)).
+- **Update checks.** A session warns when a newer release is out, and the update skill brings the plugin and the Workspace's core up to it ([#92](https://github.com/TeamAntioch/sc2-adjutant/pull/92)).
+- **Recoloured models.** An Asset Mod Blueprint can make a recoloured copy of a stock model, for effects a texture swap can't change ([#110](https://github.com/TeamAntioch/sc2-adjutant/pull/110)).
+- **Anim Testbed:** pick a unit, an action sequence and a variation ([#107](https://github.com/TeamAntioch/sc2-adjutant/pull/107)), lay out a variation on a timeline, tuned in the game and applied to the spec ([#152](https://github.com/TeamAntioch/sc2-adjutant/pull/152)), and give it move and voice elements ([#165](https://github.com/TeamAntioch/sc2-adjutant/pull/165)).
+- **Height Tuner**, a bundled Utility and skill that tunes a terrain texture's height map in game: it builds a test map of height variants in strips and shows them on a Still Review page, with a new tutorial, *Tuning a texture's height* ([#161](https://github.com/TeamAntioch/sc2-adjutant/pull/161)).
+- Core records the Zergling, Hydralisk, Roach and HotSRaptor animations, so a Workspace no longer records them itself ([#108](https://github.com/TeamAntioch/sc2-adjutant/pull/108)).
+- `effect-tour capture --quit-other-games` quits games the tool didn't start, so a leftover one doesn't stop the capture ([#116](https://github.com/TeamAntioch/sc2-adjutant/pull/116), [#119](https://github.com/TeamAntioch/sc2-adjutant/pull/119)).
+- A Mission Blueprint declares everything a Mod Blueprint can, so moving game data from a Mission to its Campaign Mod is moving its declaration ([#111](https://github.com/TeamAntioch/sc2-adjutant/pull/111)).
+- Variety patches are painted as washes that fade in and overlap, not solid shapes with hard edges ([#117](https://github.com/TeamAntioch/sc2-adjutant/pull/117)).
+- `study_exemplar` now requires the ids of the maps to study, and the style-pack-builder skill studies one map per call ([#94](https://github.com/TeamAntioch/sc2-adjutant/pull/94)).
+- The effect tour attaches effects where the game does, plays a loop not named Stand, cuts each clip by phase and can re-cut a tour without the game ([#83](https://github.com/TeamAntioch/sc2-adjutant/pull/83), [#101](https://github.com/TeamAntioch/sc2-adjutant/pull/101), [#154](https://github.com/TeamAntioch/sc2-adjutant/pull/154)).
+- **Refresh on Windows.** `compile_map`'s `refresh` closes a clean open map, compiles and opens it again on the Windows Host too; not yet run on a real Windows Editor. On both hosts, a map that refresh closed opens again when the compile doesn't run ([#185](https://github.com/TeamAntioch/sc2-adjutant/pull/185)).
+
+### Fixes
+
+- A capture drops a frame taken after its stop's hold, and reports it late ([#127](https://github.com/TeamAntioch/sc2-adjutant/pull/127)).
+- The effect tour never leaves a broken clip: one that can't be cut leaves no file, is named at the end of the run, and makes it exit 1. Running `recut`, `capture --video` or `pick` again cuts its batch again ([#178](https://github.com/TeamAntioch/sc2-adjutant/pull/178)).
+- On macOS, a capture opens its map copy by its folder ([#98](https://github.com/TeamAntioch/sc2-adjutant/pull/98)), and the host docs say how a locked screen or a stray game stops one ([#95](https://github.com/TeamAntioch/sc2-adjutant/pull/95), [#151](https://github.com/TeamAntioch/sc2-adjutant/pull/151)).
+- The height-blending note matches what in-game tests show ([#163](https://github.com/TeamAntioch/sc2-adjutant/pull/163)).
+
 ## 0.1.1 (2026-11-24)
 
 ### Features
