@@ -24,6 +24,14 @@ As measured on 2026-11-23: all of the game's effects come to 1,313 models and 4,
 - **`pick <out>`** cuts the clips and picks the frames again from each batch's recording, in place.
 - **`recut <out> <cut>`** does the same without the game into a new folder `<cut>`, with the same layout (`batch-NN/clips`, `peaks`, `frames`, `manifest.json`, `index.html`), so the gallery's import reads it as it reads a tour. `<out>` is only read: each batch's `frames/` is cloned, which costs no space on APFS. Its encodes run niced, two at a time (`--jobs <n>`), so it can run beside a capture. A batch already in `<cut>` with its `index.html` is skipped unless `--redo`; `--batches <a>-<b>` takes some of them.
 
+A clip is encoded as `clips/NNNN.mp4.partial` and renamed once it is whole, so a `.mp4` in `clips/` is always whole. A clip that can't be cut (its encode failed, or was stopped at its time limit) leaves no file. Its effect, counted from 0, goes in the manifest's `failedCuts`, the end of the run names it with its batch and the reason, and the run exits 1. How a re-run picks it up:
+
+- **`recut`** writes no `index.html` for that batch, so the same command cuts the whole batch again.
+- **`capture --video`** still writes the batch's `index.html` if it was filmed to its end, because without one a re-run would film it again and lose the recording. A re-run of `capture --video` sees the `failedCuts` and cuts the batch again from its recording.
+- **`pick`** always cuts every batch it is given, so running it again is enough.
+
+Each ffmpeg run may take 60 s plus 4 s per second of recording read (`limits` in `effect-video.ts`). On 2026-11-28 a `--jobs 8` re-cut of 2,658 clips had 9 stopped at it, in clusters, while most clips took a few seconds. In batch 22 the system log shows the video encoder idle for a minute with three ffmpegs still running: a stall of ffmpeg's, cause not found, rather than a slow encode. Contention slows a cut but didn't reach the limit when measured on a 10-core M1 Max under other work at a load average of 250 to 340, on an 8 s noisy recording: about 15 s a clip at one job, 27 to 32 s at eight niced and 22 s at eight not niced (medians, two ffmpeg runs a clip), none failed. So the limit was left as it is.
+
 ## Clips and picked frames
 
 Each clip is cut by phase (`effectCut` in `src/capture/effect-video.ts`) and its spans of the recording are joined into one clip. Most of a tour's recording is the holds the stills need, 1.5 s each plus the waits around it, where little moves. A clip keeps:
