@@ -520,6 +520,15 @@ The running Editor caches a model by its path. Rebuilding a map with a new `.m3`
 
 `SoundPlayOnUnitForPlayer` on a unit just killed plays only the sounds started at the moment of the kill; anything later is silent (test map, 2026-11-24). For death and after-death sounds, record `UnitGetPosition` before `UnitKill` and play them with `SoundPlayAtPointForPlayer` at that point.
 
+## Lip-sync runs only for a transmission from the unit
+
+A model's FaceFX lip-sync plays only when its line is sent as a transmission from the unit (`TransmissionSendForPlayer` with `TransmissionSourceFromUnit`). The same CSound played on the unit with `SoundPlayOnUnitForPlayer` doesn't move the mouth (Lefty's test map, 2026-11-24). The model also needs the data:
+
+- its CModel names the FaceFX `.fxa` as `FacialController`, with `Flags[Facial]` on;
+- the line is a CSound of the core `VO` template, which plays `LocalizedData\Sounds\VO\<id>.ogg` with the FaceFX animation `<id>` from `<id>.fxe` beside it, so the CSound's id must be the animation name the `.fxe` holds, case and all.
+
+The anim-testbed's `voice` element sends a transmission, and its spec's `new.facial` and `voice: true` sounds write this data.
+
 ## Dialog control events: one event type per registration
 
 `TriggerAddEventDialogControl(t, c_playerAny, c_dialogControlAny, c_triggerControlEventTypeAny)` never fired in Test Document (test map, 2026-11-24). Blizzard's way works: register one call per event type (`c_triggerControlEventTypeClick`, `Checked`, `SelectionChanged`, `TextChanged`) with `c_invalidDialogControlId` as the control, then branch on `EventDialogControl()`.

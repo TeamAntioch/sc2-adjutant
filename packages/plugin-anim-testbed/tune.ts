@@ -2,7 +2,7 @@
 // mute to a bank named after the spec, with what the build gave each; `testbed.js <spec> --apply`
 // reads that bank and writes the changes into the spec in place, keeping its comments and layout.
 //
-// An element is matched by its unit, moment, variation, kind, id and occurrence (which of the
+// An element is matched by its unit, action sequence, variation, kind, id and occurrence (which of the
 // variation's elements of that kind and id it is), so reordering the spec doesn't mismatch. A value is
 // written only where the spec still holds what the build gave it: one changed in the spec since is
 // skipped and said. Applied values leave the bank, and the bank goes once it's empty.
@@ -20,10 +20,10 @@ export function tuneBankName(specName: string): string {
   return `AnimTune${words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join("")}`;
 }
 
-/** Which element of the spec a tuning is: its unit's key, moment, variation (from 1), kind, id and occurrence (from 1). */
+/** Which element of the spec a tuning is: its unit's key, action sequence, variation (from 1), kind, id and occurrence (from 1). */
 export type ElementKey = {
   readonly unit: string;
-  readonly moment: string;
+  readonly sequence: string;
   readonly variation: number;
   readonly kind: string;
   readonly id: string;
@@ -52,7 +52,7 @@ const fnv = (s: string): string => {
 export function sectionNames(keys: readonly ElementKey[]): string[] {
   const taken = new Set<string>();
   return keys.map((k) => {
-    const base = `e${fnv([k.unit, k.moment, k.variation, k.kind, k.id, k.occurrence].join("\u0000"))}`;
+    const base = `e${fnv([k.unit, k.sequence, k.variation, k.kind, k.id, k.occurrence].join("\u0000"))}`;
     let name = base;
     for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
     taken.add(name);
@@ -82,16 +82,18 @@ export function readTuneBank(xml: string): Tuning[] {
       const n = v === undefined ? Number.NaN : Number(v);
       return Number.isFinite(n) ? n : undefined;
     };
-    const str = ["unit", "moment", "kind", "id"].map((k) => values.get(k));
+    // A bank saved before moments became action sequences (#160) names the sequence "moment".
+    if (!values.has("sequence") && values.has("moment")) values.set("sequence", values.get("moment")!);
+    const str = ["unit", "sequence", "kind", "id"].map((k) => values.get(k));
     const ints = ["variation", "occurrence"].map(num);
     const nums = ["at", "atBuilt", "stop", "stopBuilt", "muted", "mutedBuilt"].map(num);
     if (str.some((s) => s === undefined) || ints.some((n) => n === undefined) || nums.some((n) => n === undefined)) continue;
-    const [unit, moment, kind, id] = str as string[];
+    const [unit, sequence, kind, id] = str as string[];
     const [variation, occurrence] = ints as number[];
     const [at, atBuilt, stop, stopBuilt, muted, mutedBuilt] = nums as number[];
     out.push({
       section: unescape(section[1]!),
-      key: { unit: unit!, moment: moment!, variation: variation!, kind: kind!, id: id!, occurrence: occurrence! },
+      key: { unit: unit!, sequence: sequence!, variation: variation!, kind: kind!, id: id!, occurrence: occurrence! },
       now: { at: at!, stop: stop! < 0 ? -1 : stop!, muted: muted === 1 },
       built: { at: atBuilt!, stop: stopBuilt! < 0 ? -1 : stopBuilt!, muted: mutedBuilt === 1 },
     });
@@ -124,18 +126,18 @@ export type ApplyResult = {
 function findElement(spec: NonNullable<ReturnType<typeof readSpec>["spec"]>, key: ElementKey): { at: (string | number)[]; el: SpecElement } | string {
   const ui = spec.units.findIndex((u) => u.key === key.unit);
   if (ui < 0) return `the spec has no unit "${key.unit}" now`;
-  const moment = spec.units[ui]!.moments[key.moment];
-  if (!moment) return `${key.unit} has no moment "${key.moment}" now`;
-  const variation = moment.variations[key.variation - 1];
-  if (!variation) return `${key.unit} ${key.moment} has no variation ${key.variation} now`;
+  const sequence = spec.units[ui]!.sequences[key.sequence];
+  if (!sequence) return `${key.unit} has no action sequence "${key.sequence}" now`;
+  const variation = sequence.variations[key.variation - 1];
+  if (!variation) return `${key.unit} ${key.sequence} has no variation ${key.variation} now`;
   let seen = 0;
   for (const [ei, el] of variation.elements.entries()) {
     const k = kindAndId(el);
     if (k && k.kind === key.kind && k.id === key.id && ++seen === key.occurrence) {
-      return { at: ["units", ui, "moments", key.moment, "variations", key.variation - 1, "elements", ei], el };
+      return { at: ["units", ui, "sequences", key.sequence, "variations", key.variation - 1, "elements", ei], el };
     }
   }
-  return `${key.unit} ${key.moment} ${key.variation} has no ${key.occurrence > 1 ? `${ordinal(key.occurrence)} ` : ""}${key.kind}${key.id ? ` ${key.id}` : ""} now`;
+  return `${key.unit} ${key.sequence} ${key.variation} has no ${key.occurrence > 1 ? `${ordinal(key.occurrence)} ` : ""}${key.kind}${key.id ? ` ${key.id}` : ""} now`;
 }
 
 const ordinal = (n: number): string => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
@@ -153,7 +155,7 @@ export function applyTunings(text: string, tunings: readonly Tuning[]): ApplyRes
   let out = text;
   for (const t of tunings) {
     const k = t.key;
-    const who = `${k.unit} ${k.moment} ${k.variation}, ${k.kind}${k.id ? ` ${k.id}` : ""}${k.occurrence > 1 ? ` (${ordinal(k.occurrence)})` : ""}`;
+    const who = `${k.unit} ${k.sequence} ${k.variation}, ${k.kind}${k.id ? ` ${k.id}` : ""}${k.occurrence > 1 ? ` (${ordinal(k.occurrence)})` : ""}`;
     const changed = FIELDS.filter((f) => (f === "muted" ? t.now.muted !== t.built.muted : !same(t.now[f], t.built[f])));
     const found = findElement(spec, k);
     if (typeof found === "string") {

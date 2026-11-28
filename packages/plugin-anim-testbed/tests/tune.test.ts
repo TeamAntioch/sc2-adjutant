@@ -10,13 +10,15 @@ const SPEC = `{
   "units": [
     { "key": "marine", "unit": "Marine",
       "animations": { "attack": { "play": "AnimPlay Attack Attack NonLooping", "strike": 0.1 } },
-      "moments": {
+      "sequences": {
         "attack": { "variations": [
           { "note": "the burst", "elements": [
             { "anim": "attack" },
             { "sound": "Marine_AttackLaunch", "at": 0.1 }, // the shot
             { "sound": "Marine_AttackLaunch", "at": 0.3, "stop": 0.6 },
-            { "sound": "Marine_Stimpack", "at": 0, "muted": true }
+            { "sound": "Marine_Stimpack", "at": 0, "muted": true },
+            { "move": 5, "at": 2.75, "stop": 3.3125, "ease": "out" },
+            { "voice": "Marine_Yes", "at": 1 }
           ] }
         ] }
       }
@@ -25,7 +27,7 @@ const SPEC = `{
 }
 `;
 
-const key = (kind: string, id: string, occurrence = 1, variation = 1): ElementKey => ({ unit: "marine", moment: "attack", variation, kind, id, occurrence });
+const key = (kind: string, id: string, occurrence = 1, variation = 1): ElementKey => ({ unit: "marine", sequence: "attack", variation, kind, id, occurrence });
 const tuned = (at: number, stop = -1, muted = false): Tuned => ({ at, stop, muted });
 const tuning = (k: ElementKey, now: Tuned, built: Tuned, section = "s"): Tuning => ({ section, key: k, now, built });
 
@@ -44,7 +46,7 @@ const BANK = `<?xml version="1.0" encoding="utf-8"?>\r
         <Key name="kind">\r
             <Value string="sound"/>\r
         </Key>\r
-        <Key name="moment">\r
+        <Key name="sequence">\r
             <Value string="attack"/>\r
         </Key>\r
         <Key name="muted">\r
@@ -91,6 +93,11 @@ describe("the tuning bank", () => {
     expect(sectionNames([key("sound", "X")])[0]).toBe(a);
   });
 
+  it("reads a bank saved before the rename, which names the action sequence moment", () => {
+    expect(readTuneBank(BANK.replace('<Key name="sequence">', '<Key name="moment">'))).toEqual(readTuneBank(BANK));
+    expect(readTuneBank(BANK)).toHaveLength(1);
+  });
+
   it("reads a section with all its keys and leaves out one that isn't the map's", () => {
     expect(readTuneBank(BANK)).toEqual([tuning(key("sound", "Marine_AttackLaunch"), tuned(0.1499, 0.5), tuned(0.0999), "e1a2b3c4d")]);
   });
@@ -119,6 +126,18 @@ describe("applyTunings", () => {
     expect(r.text).toContain('{ "sound": "Marine_Stimpack", "at": 0 }');
     expect(r.text).toContain('{ "anim": "attack", "muted": true },');
     expect(r.lines).toContain("marine attack 1, sound Marine_Stimpack: muted muted → playing");
+  });
+
+  it("finds a move by its distance and a voice by its CSound, and skips a move whose distance the spec changed", () => {
+    const r = applyTunings(SPEC, [
+      tuning(key("move", "5"), tuned(2.8, 3.25), tuned(2.75, 3.3125), "a"),
+      tuning(key("voice", "Marine_Yes"), tuned(1, 1.6), tuned(1), "b"),
+      tuning(key("move", "4"), tuned(1), tuned(2), "c"),
+    ]);
+    expect(r.text).toContain('{ "move": 5, "at": 2.8, "stop": 3.25, "ease": "out" },');
+    expect(r.text).toContain('{ "voice": "Marine_Yes", "at": 1, "stop": 1.6 }');
+    expect(r.lines).toContain("marine attack 1, move 4: skipped, marine attack 1 has no move 4 now");
+    expect(r.done.has("c")).toBe(false);
   });
 
   it("skips a field the spec changed since the build, and an element it no longer has, keeping both in the bank", () => {

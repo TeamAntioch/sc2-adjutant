@@ -22,7 +22,7 @@ import {
   writeMapScript,
 } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
-import { ELEMENT_KINDS, type Spec, type SpecElement, type SpecUnit, readSpec } from "./spec.ts";
+import { EASES, ELEMENT_KINDS, type Spec, type SpecElement, type SpecUnit, readSpec } from "./spec.ts";
 import { type ElementKey, sectionNames, tuneBankName } from "./tune.ts";
 
 /** The runtime the spec's data is put into. */
@@ -75,7 +75,7 @@ export function bankList(banks: readonly string[]): string {
 /** The bank a --capture build's tour announces its stops in. */
 export const TOUR_BANK = "AnimTestbed";
 
-const KIND_CODE = { anim: 0, sound: 1, effect: 2, actor: 3, kill: 4 } as const;
+const KIND_CODE = { anim: 0, sound: 1, effect: 2, actor: 3, kill: 4, move: 5, voice: 6 } as const;
 const ON_CODE = { unit: 0, target: 1, child: 2 } as const;
 /** How many of a variation's elements the dialog shows a row for (TB_ROWS); the rest still play. */
 export const DIALOG_ROWS = 15;
@@ -111,15 +111,20 @@ export type BuildResult = {
   /** The bank the map saves its tunings in, for --apply. */
   readonly tuneBank: string;
   readonly built: boolean;
-  readonly counts: { readonly units: number; readonly moments: number; readonly variations: number; readonly elements: number; readonly files: number };
+  readonly counts: { readonly units: number; readonly sequences: number; readonly variations: number; readonly elements: number; readonly files: number };
 };
 
 // ---------------------------------------------------------------------------------------------------
 // Elements
 
 export type ElementKind = keyof typeof KIND_CODE;
-/** An element as the map plays it: what, where, when. `stop` is -1 for none. */
-export type Element = { kind: ElementKind; what: string; on: keyof typeof ON_CODE; child: string; at: number; stop: number; muted: boolean };
+export type Ease = (typeof EASES)[number];
+/** An element as the map plays it: what, where, when. `stop` is -1 for none. A move's `what` is its distance as text, its id in the tuning bank. */
+export type Element = { kind: ElementKind; what: string; on: keyof typeof ON_CODE; child: string; at: number; stop: number; muted: boolean; distance?: number; ease?: Ease };
+/** The kinds an element can be now (not `order`, kept for #96). */
+const BUILT_KINDS = ELEMENT_KINDS.filter((k) => k !== "order").join(", ");
+/** The kinds with a stop: a sound's fade, a voice's or an animation's clear, a move's arrival. */
+const STOPS = new Set<string>(["sound", "voice", "anim", "move"]);
 
 const ID_RE = /^[A-Za-z_][\w]*$/;
 
@@ -131,16 +136,19 @@ const ID_RE = /^[A-Za-z_][\w]*$/;
 export function readElement(el: SpecElement, unitKeys: ReadonlySet<string> = new Set()): { element?: Element; problem?: string } {
   const kinds = ELEMENT_KINDS.filter((k) => el[k] !== undefined);
   if (kinds.includes("order")) return { problem: `"order" is kept for a unit's abilities, ${NOT_BUILT}` };
-  if (kinds.length !== 1) return { problem: kinds.length ? `it is ${kinds.join(" and ")}: give one of ${ELEMENT_KINDS.slice(0, 5).join(", ")}` : `it says no kind: give one of ${ELEMENT_KINDS.slice(0, 5).join(", ")}` };
+  if (kinds.length !== 1) return { problem: kinds.length ? `it is ${kinds.join(" and ")}: give one of ${BUILT_KINDS}` : `it says no kind: give one of ${BUILT_KINDS}` };
   const kind = kinds[0] as ElementKind;
   if (typeof el.at === "string") return { problem: /^\s*on\s/.test(el.at) ? `at "${el.at}" is kept for actor events, ${NOT_BUILT}` : `at "${el.at}" is not a time: give seconds from Play (strike and land are only shown now)` };
   const at = el.at;
   let stop = -1;
   if (el.stop !== undefined) {
-    if (kind !== "sound" && kind !== "anim") return { problem: `a ${kind} has no stop: only a sound (its fade) or an animation (its clear) does` };
+    if (!STOPS.has(kind)) return { problem: `a ${kind} has no stop: only a sound (its fade), a voice or an animation (its clear) or a move (its arrival) does` };
     if (el.stop <= at) return { problem: `its stop, ${el.stop}, is not after its time, ${at}` };
     stop = el.stop;
   }
+  if (kind === "move" && stop < 0) return { problem: "a move needs a stop: when it arrives, after its time" };
+  if (el.ease !== undefined && kind !== "move") return { problem: `a ${kind} has no ease: only a move does` };
+  if (kind === "voice" && el.on !== undefined && el.on.trim() !== "unit") return { problem: `a voice is a transmission from the unit, so it can't go on "${el.on.trim()}"` };
   const on = el.on?.trim() ?? "unit";
   let where: Element["on"] = "unit";
   let child = "";
@@ -154,30 +162,37 @@ export function readElement(el: SpecElement, unitKeys: ReadonlySet<string> = new
   }
   if (where === "target" && kind !== "sound" && kind !== "actor") return { problem: `a ${kind} can't go on the target: ${kind === "effect" ? "an effect always goes from the unit at the target" : "it is the unit's"}` };
   const what = kind === "kill" ? "" : String(el[kind]).trim();
-  if ((kind === "sound" || kind === "effect") && !ID_RE.test(what)) return { problem: `"${what}" is not a ${kind === "sound" ? "CSound" : "CEffect"} id` };
-  return { element: { kind, what, on: where, child, at, stop, muted: el.muted === true } };
+  if ((kind === "sound" || kind === "voice" || kind === "effect") && !ID_RE.test(what)) return { problem: `"${what}" is not a ${kind === "effect" ? "CEffect" : "CSound"} id` };
+  const element: Element = { kind, what, on: where, child, at, stop, muted: el.muted === true };
+  if (kind === "move") {
+    if (el.move === 0) return { problem: "a move of 0 cells goes nowhere" };
+    return { element: { ...element, distance: el.move!, ease: el.ease ?? "linear" } };
+  }
+  return { element };
 }
 
 /** What a variation holds, for its dropdown entry: `[anim + sound + visual]` or a part of it. */
 export function variationTags(elements: readonly Element[]): string {
   const tags: string[] = [];
   if (elements.some((e) => e.kind === "anim")) tags.push("anim");
+  if (elements.some((e) => e.kind === "move")) tags.push("move");
   if (elements.some((e) => e.kind === "sound")) tags.push("sound");
+  if (elements.some((e) => e.kind === "voice")) tags.push("voice");
   if (elements.some((e) => e.kind === "effect" || e.kind === "actor" || e.kind === "kill")) tags.push("visual");
   return tags.length ? `[${tags.join(" + ")}]` : "";
 }
 
-/** The moments' names in dropdown order: the spec's list, else the order the units first name them. */
-export function momentNames(spec: Pick<Spec, "moments" | "units">): { names: string[]; problems: string[] } {
-  const named = [...new Set(spec.units.flatMap((u) => Object.keys(u.moments)))];
-  if (!spec.moments) return { names: named, problems: [] };
+/** The action sequences' names in dropdown order: the spec's list, else the order the units first name them. */
+export function sequenceNames(spec: Pick<Spec, "sequences" | "units">): { names: string[]; problems: string[] } {
+  const named = [...new Set(spec.units.flatMap((u) => Object.keys(u.sequences)))];
+  if (!spec.sequences) return { names: named, problems: [] };
   const problems: string[] = [];
   const seen = new Set<string>();
-  for (const name of spec.moments) {
-    if (seen.has(name)) problems.push(`moments: "${name}" is listed twice`);
+  for (const name of spec.sequences) {
+    if (seen.has(name)) problems.push(`sequences: "${name}" is listed twice`);
     seen.add(name);
   }
-  for (const name of named) if (!seen.has(name)) problems.push(`moments: a unit has moment "${name}", which the list leaves out`);
+  for (const name of named) if (!seen.has(name)) problems.push(`sequences: a unit has action sequence "${name}", which the list leaves out`);
   return { names: [...seen], problems };
 }
 
@@ -335,7 +350,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
   const folder = path.dirname(absSpec);
   const read = readSpec(await readFile(absSpec, "utf8"));
   const name0 = path.basename(absSpec, path.extname(absSpec));
-  const empty = { units: 0, moments: 0, variations: 0, elements: 0, files: 0 };
+  const empty = { units: 0, sequences: 0, variations: 0, elements: 0, files: 0 };
   if (!read.spec) {
     report.errors.push(...read.problems);
     return { report, outMap: "", scriptPath: "", name: name0, tuneBank: tuneBankName(name0), built: false, counts: empty };
@@ -448,6 +463,35 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
       if (hits.length === 0) report.errors.push(`sound ${id}: no file matches "${pattern}" in ${from}`);
       for (const hit of hits) if (!picked.includes(hit)) picked.push(hit);
     }
+    if (sound.voice) {
+      // The VO template plays LocalizedData\Sounds\VO\<id>.ogg with the FaceFX animation <id> from <id>.fxe beside it.
+      const vo = "enUS.SC2Data/LocalizedData/Sounds/VO";
+      soundXml += `    <CSound id="${xesc(id)}" parent="VO">\n`;
+      for (const [field, value] of Object.entries(sound.fields)) soundXml += `        <${field} value="${xesc(String(value))}"/>\n`;
+      soundXml += "    </CSound>\n";
+      own.add("sound", id);
+      if (picked.length > 1) {
+        report.errors.push(`sound ${id}: a voice line is one file, and ${picked.length} match (${picked.join(", ")})`);
+        continue;
+      }
+      const hit = picked[0];
+      if (!hit) continue;
+      if (path.extname(hit) !== ".ogg") {
+        report.errors.push(`sound ${id}: a voice line is an .ogg, and ${hit} is not`);
+        continue;
+      }
+      const file = found.get(hit)!;
+      const fxeKey = `${hit.slice(0, -4)}.fxe`;
+      const fxe = found.get(fxeKey);
+      if (!fxe || path.dirname(fxe) !== path.dirname(file)) {
+        report.errors.push(`sound ${id}: no ${fxeKey} beside ${file}, the FaceFX a voice line lip-syncs from`);
+        continue;
+      }
+      copies.push({ from: file, to: `${vo}/${id}.ogg` }, { from: fxe, to: `${vo}/${id}.fxe` });
+      // The .fxe names its animation; the line plays the one named its CSound id, case and all.
+      if (!(await readFile(fxe)).toString("latin1").includes(id)) report.warnings.push(`sound ${id}: ${path.basename(fxe)} doesn't hold the name "${id}", and a voice line plays the FaceFX animation named its CSound id, case and all; the mouth may not move`);
+      continue;
+    }
     soundXml += `    <CSound id="${xesc(id)}" parent="${xesc(sound.parent)}">\n`;
     for (const hit of picked) {
       const file = found.get(hit)!;
@@ -516,10 +560,18 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
         }
         if (missing.length) report.warnings.push(`${unit.key}: ${missing.length} textures the model names are in none of the texture folders, so they must be the game's: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? "…" : ""}`);
       }
+      let facial = "";
+      if (nw.facial) {
+        const fxa = resolve(nw.facial);
+        if (!existsSync(fxa)) report.errors.push(`${unit.key}: its facial ${fxa} is missing`);
+        else if (path.extname(fxa).toLowerCase() !== ".fxa") report.errors.push(`${unit.key}: its facial ${fxa} is not a FaceFX .fxa`);
+        copies.push({ from: fxa, to: `${folderRel}/${path.basename(fxa)}` });
+        facial = `        <FacialController value="${xesc(`${folderRel}/${path.basename(fxa)}`.replace(/\//g, "\\"))}"/>\n        <Flags index="Facial" value="1"/>\n`;
+      }
       const s = nw.scale;
       addFrag(
         "ModelData.xml",
-        `    <CModel id="${xesc(nw.id)}" parent="Unit">\n        <Model value="${xesc(`${folderRel}/${path.basename(model)}`.replace(/\//g, "\\"))}"/>\n${required}        <ScaleMin value="${s},${s},${s}"/>\n        <ScaleMax value="${s},${s},${s}"/>\n    </CModel>\n`,
+        `    <CModel id="${xesc(nw.id)}" parent="Unit">\n        <Model value="${xesc(`${folderRel}/${path.basename(model)}`.replace(/\//g, "\\"))}"/>\n${required}${facial}        <ScaleMin value="${s},${s},${s}"/>\n        <ScaleMax value="${s},${s},${s}"/>\n    </CModel>\n`,
       );
       addFrag(
         "UnitData.xml",
@@ -575,15 +627,15 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
     return undefined;
   };
 
-  // ---- Moments, animations, variations, elements
-  const listed = momentNames(spec);
+  // ---- Action sequences, animations, variations, elements
+  const listed = sequenceNames(spec);
   report.errors.push(...listed.problems);
-  const moments = listed.names;
-  const momentIndex = new Map(moments.map((name, i) => [name, i]));
+  const sequences = listed.names;
+  const sequenceIndex = new Map(sequences.map((name, i) => [name, i]));
   const data: string[] = [];
-  for (const [i, name] of moments.entries()) {
-    data.push(`    Tb_M(${i}, ${gstr(name)});`);
-    if (!spec.units.some((u) => (u.moments[name]?.variations.length ?? 0) > 0)) report.warnings.push(`moment ${name}: no unit has a variation for it`);
+  for (const [i, name] of sequences.entries()) {
+    data.push(`    Tb_Seq(${i}, ${gstr(name)});`);
+    if (!spec.units.some((u) => (u.sequences[name]?.variations.length ?? 0) > 0)) report.warnings.push(`action sequence ${name}: no unit has a variation for it`);
   }
   let maxAnims = 1;
   let maxElements = 1;
@@ -604,12 +656,12 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
       const length = anim.length ?? secs ?? Math.max(land, 0) + 1;
       data.push(`    Tb_A(${ui}, ${ai}, ${gstr(name)}, ${gstr(anim.play)}, ${gfix(anim.strike)}, ${gfix(land)}, ${gfix(length)});`);
     }
-    for (const [momentName, part] of Object.entries(unit.moments)) {
-      const mi = momentIndex.get(momentName);
+    for (const [sequenceName, part] of Object.entries(unit.sequences)) {
+      const mi = sequenceIndex.get(sequenceName);
       if (mi === undefined) continue;
-      if (part.variations.filter((v) => v.pick).length > 1) report.warnings.push(`${unit.key} ${momentName}: more than one variation is the pick; the dropdown starts on the last`);
+      if (part.variations.filter((v) => v.pick).length > 1) report.warnings.push(`${unit.key} ${sequenceName}: more than one variation is the pick; the dropdown starts on the last`);
       for (const [vi, variation] of part.variations.entries()) {
-        const where = `${unit.key} ${momentName} ${vi + 1}`;
+        const where = `${unit.key} ${sequenceName} ${vi + 1}`;
         if (variation.elements.length === 0) report.warnings.push(`${where}: no elements, so Play does nothing`);
         if (variation.elements.length > DIALOG_ROWS) report.warnings.push(`${where}: ${variation.elements.length} elements, and the dialog shows the first ${DIALOG_ROWS}; the rest play but can't be tuned in the game`);
         const elements: Element[] = [];
@@ -624,7 +676,8 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
             report.errors.push(`${at}: ${unit.key} has no animation "${element.what}"${animNames.length ? ` (it has ${animNames.join(", ")})` : ""}`);
             continue;
           }
-          if (element.kind === "sound" && !hasSound(element.what)) report.errors.push(`${at}: no CSound "${element.what}" in the game or the Workspace`);
+          if ((element.kind === "sound" || element.kind === "voice") && !hasSound(element.what)) report.errors.push(`${at}: no CSound "${element.what}" in the game or the Workspace`);
+          if (element.kind === "voice" && unit.new && !unit.new.facial) report.warnings.push(`${at}: ${unit.key} is a new model with no "facial" (.fxa), so the voice plays but its mouth won't move`);
           if (element.kind === "effect" && !own.ids.effect.has(element.what)) report.warnings.push(`${at}: "${element.what}" is not one of the spec's or the Workspace's effects; check it is the game's (core can't list the game's effects)`);
           if (element.on === "target" && !target) {
             if (element.kind === "actor") report.errors.push(`${at}: it goes on the target, but the spec has none`);
@@ -639,6 +692,8 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
           elements.push(element);
         }
         if (elements.filter((e) => e.kind === "kill").length > 1) report.errors.push(`${where}: more than one kill`);
+        const kill = elements.find((e) => e.kind === "kill");
+        if (kill) for (const e of elements) if (e.kind === "voice" && e.at >= kill.at) report.errors.push(`${where}: the voice ${e.what} is at or after the kill, and a dead unit sends no transmission`);
         const note = variation.note ?? "";
         const label = variation.label ?? (note ? (note.length > 40 ? `${note.slice(0, 40)}…` : note) : elements.map((e) => e.what || e.kind).join(" ").slice(0, 40));
         data.push(`    Tb_V(${ui}, ${mi}, ${gstr(label)}, ${gstr(note)}, ${variation.pick ? "true" : "false"});`);
@@ -649,8 +704,8 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
           const ai = e.kind === "anim" ? animNames.indexOf(e.what) : -1;
           const occurrence = (seen.get(`${e.kind} ${e.what}`) ?? 0) + 1;
           seen.set(`${e.kind} ${e.what}`, occurrence);
-          const call = `    Tb_E(${KIND_CODE[e.kind]}, ${gstr(e.what)}, ${ai}, ${ON_CODE[e.on]}, ${gstr(e.child)}, ${gfix(e.at)}, ${gfix(e.stop)}, ${e.muted ? "true" : "false"}, ${occurrence}, `;
-          pending.push({ line: data.length, call, key: { unit: unit.key, moment: momentName, variation: vi + 1, kind: e.kind, id: e.what, occurrence } });
+          const call = `    Tb_E(${KIND_CODE[e.kind]}, ${gstr(e.what)}, ${ai}, ${ON_CODE[e.on]}, ${gstr(e.child)}, ${gfix(e.at)}, ${gfix(e.stop)}, ${e.muted ? "true" : "false"}, ${gfix(e.distance ?? 0)}, ${EASES.indexOf(e.ease ?? "linear")}, ${occurrence}, `;
+          pending.push({ line: data.length, call, key: { unit: unit.key, sequence: sequenceName, variation: vi + 1, kind: e.kind, id: e.what, occurrence } });
           data.push("");
         }
         ne += elements.length;
@@ -667,15 +722,15 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
     if (spec.tour.length === 0) report.errors.push("the spec has no tour to capture");
     for (const [ti, stop] of spec.tour.entries()) {
       const ui = spec.units.findIndex((u) => u.key === stop.unit);
-      const mi = momentIndex.get(stop.moment);
+      const mi = sequenceIndex.get(stop.sequence);
       if (ui < 0 || mi === undefined) {
-        report.errors.push(`tour stop ${ti + 1}: ${ui < 0 ? `no unit "${stop.unit}"` : `no moment "${stop.moment}"`}`);
+        report.errors.push(`tour stop ${ti + 1}: ${ui < 0 ? `no unit "${stop.unit}"` : `no action sequence "${stop.sequence}"`}`);
         continue;
       }
       const unit = spec.units[ui]!;
-      const variations = unit.moments[stop.moment]?.variations ?? [];
+      const variations = unit.sequences[stop.sequence]?.variations ?? [];
       const vi = stop.variation !== undefined ? stop.variation - 1 : Math.max(0, variations.findLastIndex((v) => v.pick));
-      if (stop.variation !== undefined && vi >= variations.length) report.errors.push(`tour stop ${ti + 1}: ${unit.key} has no ${stop.moment} variation ${stop.variation}`);
+      if (stop.variation !== undefined && vi >= variations.length) report.errors.push(`tour stop ${ti + 1}: ${unit.key} has no ${stop.sequence} variation ${stop.variation}`);
       data.push(`    Tb_T(${ui}, ${mi}, ${variations.length ? vi : -1}, ${gfix(stop.hold)});`);
       ntour++;
     }
@@ -695,7 +750,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
   const consts = [
     `const int TB_NU = ${spec.units.length};`,
     `const int TB_NA = ${maxAnims};`,
-    `const int TB_NM = ${Math.max(1, moments.length)};`,
+    `const int TB_NSEQ = ${Math.max(1, sequences.length)};`,
     `const int TB_NV = ${Math.max(1, nv)};`,
     `const int TB_NE = ${Math.max(1, ne)};`,
     `const int TB_NEV = ${maxElements};`,
@@ -735,7 +790,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
 
   // A message repeated (one site op on several actors) is said once.
   for (const list of [report.errors, report.warnings, report.notes]) list.splice(0, list.length, ...new Set(list));
-  const counts = { units: spec.units.length, moments: moments.length, variations: nv, elements: ne, files: copies.length };
+  const counts = { units: spec.units.length, sequences: sequences.length, variations: nv, elements: ne, files: copies.length };
   if (report.errors.length || options.check) return { report, outMap, scriptPath, script, name, tuneBank, built: false, counts };
 
   // ---- Write the map
@@ -768,7 +823,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
 export function reportLines(result: BuildResult): string[] {
   const { counts, report } = result;
   return [
-    `${result.name}: ${counts.units} units, ${counts.moments} moments, ${counts.variations} variations, ${counts.elements} elements, ${counts.files} files to copy`,
+    `${result.name}: ${counts.units} units, ${counts.sequences} action sequences, ${counts.variations} variations, ${counts.elements} elements, ${counts.files} files to copy`,
     ...report.notes.map((n) => `  ${n}`),
     ...report.warnings.map((w) => `warning: ${w}`),
     ...report.errors.map((e) => `error: ${e}`),

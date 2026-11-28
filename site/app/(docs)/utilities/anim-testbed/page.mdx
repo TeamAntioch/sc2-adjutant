@@ -4,9 +4,9 @@ export const metadata = { title: "Anim Testbed" };
 
 Picking a unit's sounds means hearing them with its animation: the grunt at the top of the wind-up, the
 whoosh on the swing, the hit as it lands. The Anim Testbed builds a test map for that from one **spec**.
-The map shows a dialog where you pick a unit, a moment of its life (an attack, an impact, a death) and
-a variation to try, and play it. Each variation is a timeline: the animation, the sounds, the effects,
-each at its time.
+The map shows a dialog where you pick a unit, an action sequence (an attack, an impact, a death) and
+a variation to try, and play it. Each variation is a timeline: the animation, the sounds, the voice
+lines, the effects and the moves, each at its time.
 
 <figure>
   <img src="/anim-testbed/attack.jpg" alt="The testbed's dialog beside a Marine, a Zealot and a Zergling: the Marine's attack, variation 2, as a timeline of an animation bar and two sound bars" />
@@ -45,15 +45,16 @@ Its skill arrives at the next Claude Code session.
 
 ## The dialog
 
-- **Unit**, **Moment** and **Variation** pick what plays. Changing the unit keeps the moment, so you
-  can compare one moment across units. Each variation is tagged with what it holds (anim, sound,
-  visual), and `*` marks the one the spec recommends. A moment with one variation shows no Variation
+- **Unit**, **Sequence** and **Variation** pick what plays. Changing the unit keeps the action
+  sequence, so you can compare one across units. Each variation is tagged with what it holds (anim, move,
+  sound, voice, visual), and `*` marks the one the spec recommends. An action sequence with one variation shows no Variation
   dropdown.
 - The **timeline** has a row per element: its name, and a bar to scale. An animation's bar is its
   length, with gold ticks at its strike and land so you can line sounds up by eye. A sound's bar is
   its real length. A stop cuts the bar there and shows the rest dim.
 - **Play** plays the variation's timeline: a playhead crosses the bars, and each bar lights as it
-  fires. **Stop** cuts it off, and **Loop** replays it.
+  fires. **Stop** cuts it off, and **Loop** replays it. A unit a move carried off its mark goes back
+  1 s after the timeline ends, or at once when you press Stop or Play or pick something else.
 - **Tune** it in the game: click a row's name, then step its start and stop by 0.05 s, or untick its
   box to mute it. A changed value turns gold, and **Reset** puts it back. **Reset all**, pressed
   twice, puts every element back.
@@ -67,7 +68,7 @@ Forgot to apply? Run it later; the bank keeps the changes until then. A running 
 bank changed outside it, so tuning only goes from the game to the spec: anything beyond start, stop
 and mute is a spec edit and a rebuild.
 
-A **moment** is something that happens to a unit that you want to judge: an attack, its impact, a
+An **action sequence** is something that happens to a unit that you want to judge: an attack, its impact, a
 death, a voice line. It's only a name. What happens is in each variation: a timeline of **elements**,
 each at a time in seconds from Play.
 
@@ -78,8 +79,10 @@ each at a time in seconds from Play.
   <tbody>
     <tr><td><code>anim</code></td><td>Plays one of the unit's animations, by name. Its <code>stop</code> clears it early, as a hit reaction needs</td></tr>
     <tr><td><code>sound</code></td><td>Plays a CSound on the unit, or on the target with <code>"on": "target"</code>. Its <code>stop</code> fades it out</td></tr>
+    <tr><td><code>voice</code></td><td>Sends a CSound as a transmission from the unit, the only way its FaceFX lip-sync plays. Its <code>stop</code> clears it</td></tr>
     <tr><td><code>effect</code></td><td>Runs a CEffect from the unit at the target: a missile, a damage effect, a search. Its damage is real</td></tr>
     <tr><td><code>actor</code></td><td>Sends an actor message to the unit, the target (<code>"on": "target"</code>), or an actor in the unit's scope (<code>"on": "MyBurst"</code>)</td></tr>
+    <tr><td><code>move</code></td><td>Slides the unit that many cells along its facing (negative: backwards) between its <code>at</code> and its <code>stop</code>, as a charge carries it into its strike. Its <code>ease</code> is <code>linear</code>, <code>in</code>, <code>out</code> or <code>inOut</code></td></tr>
     <tr><td><code>kill</code></td><td>Kills the unit. Its sounds after that play where it died, and it comes back after its respawn time</td></tr>
   </tbody>
 </table>
@@ -88,12 +91,17 @@ Every element has an `at`, and any of them can be `"muted": true` to leave it ou
 keeping it in the spec.
 
 <figure>
-  <img src="/anim-testbed/impact.jpg" alt="The Zealot selected, moment impact: the Zergling target stands in front of it" />
+  <img src="/anim-testbed/move.jpg" alt="The Marine's attack, variation 3: an animation bar, a sound bar and a short purple move bar, the Marine stepped back from his mark" />
+  <figcaption>A move slides the unit along its facing: here the Marine steps 0.75 cells back as he fires, slowing to a stop. It goes back to its mark a second after the timeline ends.</figcaption>
+</figure>
+
+<figure>
+  <img src="/anim-testbed/impact.jpg" alt="The Zealot selected, action sequence impact: the Zergling target stands in front of it" />
   <figcaption>An impact's sounds play on the target, which stands in front of the selected unit, at the time the attack lands.</figcaption>
 </figure>
 
 <figure>
-  <img src="/anim-testbed/death.jpg" alt="The Marauder dying, moment death, variation 2: a kill at 0, its death sound, and a body fall at 0.9 s" />
+  <img src="/anim-testbed/death.jpg" alt="The Marauder dying, action sequence death, variation 2: a kill at 0, its death sound, and a body fall at 0.9 s" />
   <figcaption>A death kills the unit at 0 and plays its sounds where it fell. A sound played on a dead unit is dropped, so they play at a point instead. The unit comes back after its respawn time.</figcaption>
 </figure>
 
@@ -109,7 +117,7 @@ builds on the example Campaign's Mission:
   "out": "../output/StockUnits.SC2Map",
   "stage": { "at": [36, 22], "gap": 4, "facing": 270 },
   "target": { "unit": "Zergling", "player": 1 },
-  "moments": ["attack", "impact", "death"],
+  "sequences": ["attack", "impact", "death"],
   "units": [
     {
       "key": "marine",
@@ -118,7 +126,7 @@ builds on the example Campaign's Mission:
       "animations": {
         "attack": { "play": "AnimPlay Attack Attack NonLooping", "strike": 0.1, "land": 0.15 }
       },
-      "moments": {
+      "sequences": {
         "attack": { "variations": [
           { "elements": [
               { "anim": "attack", "at": 0 },
@@ -149,7 +157,7 @@ builds on the example Campaign's Mission:
 }
 ```
 
-`moments` sets the dropdown's order; left out, it's the order the units first name them.
+`sequences` sets the dropdown's order; left out, it's the order the units first name them.
 
 Actor and effect elements bring visuals into the test as well as sounds:
 `{ "actor": "Create MyStumpBurst", "at": 0.1 }`, then `{ "actor": "Destroy", "on": "MyStumpBurst", "at": 2.1 }`,
@@ -159,8 +167,10 @@ target, which comes back after 2 seconds.
 **A unit** is a stock CUnit (`"unit": "Marine"`) or a model of your own (`"new"`, with its `.m3`, its
 `.m3a` files and its texture folders). The build copies a model of your own into the test map and adds
 its unit. Its **animations** are named (`"attack"`, `"flinch"`), each with its strike, land and
-length, and its **moments** list the variations to compare. Each variation picks its own animation
-elements, so two animations are compared like two sounds. Private files, such as sounds extracted from the game, are named through `roots`, so no
+length, and its **sequences** list the variations to compare (its action sequences, not its model's clips). Each variation picks its own animation
+elements, so two animations are compared like two sounds. For lip-sync on a model of your own, give
+it its FaceFX `.fxa` (`"facial"`), and each line its `.ogg` and `.fxe` as a voice line
+(`"voice": true` in `sounds`). Private files, such as sounds extracted from the game, are named through `roots`, so no
 machine path goes into the spec, and they're copied into the test map only.
 
 The package's [README](https://github.com/TeamAntioch/sc2-adjutant/tree/main/packages/plugin-anim-testbed#the-spec)
@@ -181,7 +191,7 @@ To prevent silent failures on missing assets, the build checks to make sure that
   or effects, so one outside the spec and the Workspace is only a warning.
 
 <figure>
-  <img src="/anim-testbed/voice.jpg" alt="The Marine selected, moment voice: a timeline of sounds alone, playing his Yes responses" />
+  <img src="/anim-testbed/voice.jpg" alt="The Marine selected, action sequence voice: a timeline of sounds alone, playing his Yes responses" />
   <figcaption>A timeline with no animation plays its sounds alone: here the Marine's Yes responses.</figcaption>
 </figure>
 

@@ -75,7 +75,7 @@ describe("the static export", () => {
     expect(html).toMatch(/<table class="fields">[\s\S]*<code>kill<\/code>/);
     expect(html).not.toContain("| Field |");
     const images = [...html.matchAll(/<img [^>]*src="(\/anim-testbed\/[^"]+)"/g)].map((m) => m[1]!);
-    expect(images).toEqual(["/anim-testbed/attack.jpg", "/anim-testbed/impact.jpg", "/anim-testbed/death.jpg", "/anim-testbed/voice.jpg"]);
+    expect(images).toEqual(["/anim-testbed/attack.jpg", "/anim-testbed/move.jpg", "/anim-testbed/impact.jpg", "/anim-testbed/death.jpg", "/anim-testbed/voice.jpg"]);
     for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
   });
 

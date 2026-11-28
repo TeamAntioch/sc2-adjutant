@@ -9,9 +9,9 @@
   // The open ground of the Mission's Ash Flats.
   "stage": { "at": [36, 22], "gap": 4, "facing": 270 },
   "target": { "unit": "Zergling", "player": 1 },
-  // The moments, in dropdown order. Each unit's variations of a moment are whole timelines: elements at
+  // The action sequences, in dropdown order. Each unit's variations of one are whole timelines: elements at
   // seconds from Play. The impacts play on the target, at the attack animation's land.
-  "moments": ["attack", "impact", "death", "voice"],
+  "sequences": ["attack", "impact", "death", "voice"],
   "units": [
     {
       "key": "marine",
@@ -20,7 +20,7 @@
       "animations": {
         "attack": { "play": "AnimPlay Attack Attack NonLooping", "strike": 0.1, "land": 0.15 }
       },
-      "moments": {
+      "sequences": {
         "attack": {
           "variations": [
             {
@@ -37,6 +37,16 @@
                 { "sound": "Marine_AttackLaunch", "at": 0.15 }
               ],
               "note": "a stim grunt, cut off at 0.6 s, then the burst"
+            },
+            {
+              // A move slides the unit along its facing (negative: backwards) from its time to its stop,
+              // here slowing to a stop; it goes back to its mark 1 s after the timeline ends.
+              "elements": [
+                { "anim": "attack", "at": 0 },
+                { "sound": "Marine_AttackLaunch", "at": 0.1 },
+                { "move": -0.75, "at": 0.1, "stop": 0.35, "ease": "out" }
+              ],
+              "note": "the burst, with a recoil step back"
             }
           ]
         },
@@ -116,7 +126,7 @@
       "animations": {
         "attack": { "play": "AnimPlay Attack Attack NonLooping", "strike": 0.25, "land": 0.3 }
       },
-      "moments": {
+      "sequences": {
         "attack": {
           "variations": [
             {
@@ -191,7 +201,7 @@
       "animations": {
         "attack": { "play": "AnimPlay Attack Attack NonLooping", "strike": 0.2, "land": 0.6 }
       },
-      "moments": {
+      "sequences": {
         "attack": {
           "variations": [
             {
@@ -248,9 +258,10 @@
   ],
   // What a --capture build films: each stop's state, played, then a frame after its hold.
   "tour": [
-    { "unit": "marine", "moment": "attack", "variation": 2, "hold": 0.5 },
-    { "unit": "zealot", "moment": "impact", "hold": 0.6 },
-    { "unit": "marauder", "moment": "death", "variation": 2, "hold": 1.2 },
-    { "unit": "marine", "moment": "voice", "hold": 0.4 }
+    { "unit": "marine", "sequence": "attack", "variation": 2, "hold": 0.5 },
+    { "unit": "marine", "sequence": "attack", "variation": 3, "hold": 0.35 },
+    { "unit": "zealot", "sequence": "impact", "hold": 0.6 },
+    { "unit": "marauder", "sequence": "death", "variation": 2, "hold": 1.2 },
+    { "unit": "marine", "sequence": "voice", "hold": 0.4 }
   ]
 }
