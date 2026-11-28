@@ -22,11 +22,11 @@ One set per Mod. Each slot kind (`Melee`, `Ranged`) gets its own buff, validator
 | `ForecastIncoming<Kind>Apply` | `CEffectApplyBehavior` | on the target |
 | `ForecastWinding` | `CBehaviorBuff` | Hidden, `Duration` windup + 0.5 (a backstop; the release removes it). `ModifyFlags` SuppressMoving, SuppressTurning, DisableAbils; `StateFlags` SuppressAttack |
 | `ForecastWindingApply` / `ForecastWindingRemove` | `CEffectApplyBehavior` / `CEffectRemoveBehavior` | `WhichUnit` Caster |
-| `ForecastCasterNotWinding` | `CValidatorUnitCompareBehaviorCount` | `WhichUnit` Caster, `Behavior` ForecastWinding, EQ 0 |
+| `ForecastCasterNotWinding` | `CValidatorUnitCompareBehaviorCount` | `WhichUnit` Caster, `Behavior` ForecastWinding, Eq 0 |
 | `ForecastStrike` | `CBehaviorBuff` | Hidden, 0.35 s: the strike animation hangs off it |
 | `ForecastStagger` | `CBehaviorBuff` | Negative, 1.25 s, `Stun`, SuppressAttack, SuppressMoving, SuppressTurning, DisableAbils |
 | `ForecastStaggerCaster` | `CEffectApplyBehavior` | `WhichUnit` Caster |
-| `ForecastCasterNotStaggered` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStagger, EQ 0 |
+| `ForecastCasterNotStaggered` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStagger, Eq 0 |
 | `ForecastTargetIsDodging` | `CValidatorUnitCompareBehaviorCount` | the Workspace's dodge behaviour, GE 1 |
 
 ## Forecast
@@ -55,7 +55,7 @@ The chain for one attack. The pieces before the strike are the same for every sh
 | `<Unit><Attack>Strike` | `CEffectSet` | `ValidatorArray` CasterIsAlive, ForecastCasterNotStaggered; `EffectArray` ForecastStrike apply plus the shape |
 | `<Unit><Attack>Hit` | `CEffectSwitch` | case ForecastTargetIsDodging → ForecastStaggerCaster; default the damage |
 | `<Unit>Recover` | `CBehaviorBuff` | Hidden, `Duration` 0.5, `DurationRandomMax` 2 |
-| `<Unit>Recovered` | `CValidatorUnitCompareBehaviorCount` | Caster, `<Unit>Recover`, EQ 0 |
+| `<Unit>Recovered` | `CValidatorUnitCompareBehaviorCount` | Caster, `<Unit>Recover`, Eq 0 |
 
 ### Distance split
 
