@@ -208,6 +208,18 @@ end tell`;
  */
 export const RECORD_WINDOW = { width: 1280, height: 748 } as const;
 
+/**
+ * The game window's size for still frames, in points: a 1600×900 picture under the title bar, so a
+ * 1600-wide frame is shrunk from the window rather than enlarged. Without it the window keeps
+ * whatever size it last had: a recording's 1280×748 left frames of close ground blurry
+ * (2026-11-27). It stays smaller than the display, which window capture needs, and fits both a
+ * 1728×1117 Retina display and a 1920×1080 one.
+ */
+export const STILL_WINDOW = { width: 1600, height: 928 } as const;
+
+/** How many times, a second apart, a still capture tries to resize the game window before shooting at whatever size it has. */
+const STILL_RESIZE_TRIES = 30;
+
 /** How many times a recorder that exits before its first frame is started again in one tour. */
 const RECORD_TRIES = 3;
 
@@ -766,6 +778,9 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
     let polled = Date.now();
     let resizeTries = 0;
     let recordTries = 0;
+    let stillSized = false;
+    let stillTries = 0;
+    let loggedPixels = false;
     for (;;) {
       await sleep(poll);
       // A watch loop this slow misses stops: say so, as a lead.
@@ -790,6 +805,18 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
           log(`game window resized to ${size}; recording it to ${path.join(request.outputDir, VIDEO_FILE)}`);
         } else if (window && ++resizeTries % 10 === 0) {
           log(`no recording yet: the game window is ${size || "not answering"}, and recording waits for ${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`);
+        }
+      }
+      // Still frames want a window bigger than the one a recording leaves; the game takes a new size only once it has loaded.
+      if (!request.video && !stillSized && stillTries < STILL_RESIZE_TRIES && Date.now() - lastResize >= 1000) {
+        lastResize = Date.now();
+        stillTries++;
+        const size = (await gameWindow()) ? (await quietly(RESIZE_GAME, [String(STILL_WINDOW.width), String(STILL_WINDOW.height)])).trim() : "";
+        if (size === `${STILL_WINDOW.width}, ${STILL_WINDOW.height}`) {
+          stillSized = true;
+          log(`game window resized to ${size} for still frames`);
+        } else if (stillTries === STILL_RESIZE_TRIES) {
+          log(`couldn't resize the game window to ${STILL_WINDOW.width}, ${STILL_WINDOW.height} (it is ${size || "not answering"}): frames are shot at its own size`);
         }
       }
       if (!(await gameUp())) {
@@ -848,7 +875,13 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
         continue;
       }
       frames++;
-      log(`stop ${stop}`);
+      log(`stop ${stop}${stillSized || request.video ? "" : " (before the window was resized)"}`);
+      if (!loggedPixels) {
+        loggedPixels = true;
+        const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", raw]).catch(() => ({ stdout: "" }));
+        const [width, height] = ["pixelWidth", "pixelHeight"].map((key) => new RegExp(`${key}: (\\d+)`).exec(stdout)?.[1] ?? "?");
+        log(`the game window's screenshot is ${width}x${height} pixels, shrunk to ${request.width} wide`);
+      }
       if (request.recordKeys) {
         await appendFile(path.join(request.outputDir, "stops.txt"), `${[stop, ...request.recordKeys.map((key) => bankValue(bank, key, "fixed") ?? "")].join(" ")}\n`);
       }

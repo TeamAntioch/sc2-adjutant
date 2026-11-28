@@ -212,10 +212,10 @@ describe("buildTestMap", () => {
     // Two passes: each strip's low half, then each strip's high half, side by side along the strip.
     expect(shots.shots).toHaveLength(14);
     expect([shots.shots[1]!.label, shots.shots[8]!.label]).toEqual(["2. crush 15%, 0-50%", "2. crush 15%, 50-100%"]);
-    expect(shots.shots.every((shot) => (shot as { close?: boolean }).close === true)).toBe(true);
+    expect(shots.shots.some((shot) => "close" in shot)).toBe(false);
     const [low, high] = [shots.shots[1]!.rect, shots.shots[8]!.rect];
-    expect([low[2]! - low[0]!, low[3]! - low[1]!]).toEqual([18, 8]);
-    expect([high[0]! - low[0]!, high[1]]).toEqual([16, low[1]]);
+    expect([low[2]! - low[0]!, low[3]! - low[1]!]).toEqual([34, 18]);
+    expect([high[0]! - low[0]!, high[1]]).toEqual([32, low[1]]);
     for (const { rect } of shots.shots) expect(rect[0]! >= 0 && rect[1]! >= 0 && rect[2]! <= width && rect[3]! <= height).toBe(true);
     expect(existsSync(path.join(path.dirname(report.shotsPath), "tune.json"))).toBe(true);
   });

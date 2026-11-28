@@ -30,16 +30,18 @@ import { needsNormalMap, type Variant, variantHeight, variantLabel, variantName,
 /** The texture the strips are painted over unless told otherwise: the Bel'Shir grass the first texture was tuned on. */
 export const DEFAULT_BASE = "BelShirGrassLightEx2";
 
-// The layout, in cells. A strip is 32 cells long (16 steps of 2 cells) and 6 wide, with 10 cells of
-// plain base between strips, so a Shot of half a strip shows none of the next. The margin keeps
-// every Shot clear of the camera's bounds at the map's edge.
-export const STRIP_LENGTH = 32;
-export const STRIP_WIDTH = 6;
-export const STRIP_GAP = 10;
+// The layout, in cells. A strip is 64 cells long (16 steps of 4 cells) and 16 wide, with 12 cells of
+// plain base between strips, so half a strip fills a frame at the player's camera distance (about 32
+// cells across) and shows none of the next. A closer camera only magnifies the terrain textures past
+// their resolution (2026-11-28). The margin keeps every Shot clear of the camera's bounds at the
+// map's edge.
+export const STRIP_LENGTH = 64;
+export const STRIP_WIDTH = 16;
+export const STRIP_GAP = 12;
 export const MARGIN = 24;
 /** Weight steps along a strip: 0 to 15 of 15. */
 export const STEPS = 16;
-/** A Shot frames half a strip (8 of its 16 steps) with a cell to spare each end, close enough to judge the ground. */
+/** A Shot frames half a strip (8 of its 16 steps) with a cell to spare each side. */
 const SHOT_MARGIN = 1;
 /** The two passes: each strip's low half, then its high half. */
 export const PASSES = [
@@ -140,10 +142,9 @@ export function stripWeights(strips: number): Uint8Array {
 /**
  * The Shots of a test map, in two passes: every strip's low half (paint 0-50%, its left), then
  * every strip's high half (50-100%, its right), so the page shows the variants side by side at the
- * same weights. Each frames 18×8 cells, `close`, so the camera comes nearer than the player's own
- * (which shows about 32 cells across) and the ground's detail shows.
+ * same weights. Each frames 34×18 cells, at about the player's camera distance.
  */
-export function stripShots(variants: readonly Variant[], pitch?: number): { rect: [number, number, number, number]; label: string; close: true; pitch?: number }[] {
+export function stripShots(variants: readonly Variant[], pitch?: number): { rect: [number, number, number, number]; label: string; pitch?: number }[] {
   return PASSES.flatMap((pass) =>
     variants.map((variant, index) => {
       const [left, bottom, right, top] = stripRect(index);
@@ -151,7 +152,6 @@ export function stripShots(variants: readonly Variant[], pitch?: number): { rect
       return {
         rect: [start - SHOT_MARGIN, bottom - SHOT_MARGIN, start + (right - left) / 2 + SHOT_MARGIN, top + SHOT_MARGIN] as [number, number, number, number],
         label: `${index + 1}. ${variantLabel(variant)}, ${pass.label}`,
-        close: true as const,
         ...(pitch !== undefined ? { pitch } : {}),
       };
     }),
