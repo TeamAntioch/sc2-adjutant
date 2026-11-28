@@ -18,6 +18,11 @@ name: Publish
 #     repo and this workflow as its publisher. A package already on npm is skipped, so a run that
 #     failed part way can be re-run.
 #
+# Every Monday morning (and by hand: `gh workflow run publish.yml`), it merges the Version Packages
+# pull request, then publishes as above in the same run: a merge made with this workflow's token
+# starts no workflow, so the push it makes wouldn't. No pull request: nothing to do. One whose
+# checks haven't passed: the run fails, so a stuck release shows.
+#
 # On a pull request it runs `npm publish --dry-run` for each package instead, which publishes nothing
 # and needs no token, so a bad name, a private package or a missing `files` entry fails before a
 # release. The CI workflow runs the tests for pull requests, and checks for a changeset.
@@ -26,11 +31,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Mondays at 15:00 UTC: 9:00 in Central time (10:00 in summer).
+    - cron: "0 15 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
+  # A scheduled run is on main's ref too, so it waits for a push's run, and the other way round.
   group: publish-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -55,6 +65,27 @@ jobs:
         with:
           # The changesets action reads the history since main's last release.
           fetch-depth: 0
+      - name: Merge the Version Packages pull request
+        id: merge
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh pr list --head changeset-release/main --base main --state open --json number,mergeStateStatus --jq '.[0] // empty')
+          if [ -z "$pr" ]; then
+            echo "No Version Packages pull request: nothing to release."
+            exit 0
+          fi
+          number=$(jq -r .number <<<"$pr")
+          state=$(jq -r .mergeStateStatus <<<"$pr")
+          if [ "$state" != CLEAN ]; then
+            echo "::error::Version Packages (#$number) can't merge: its merge state is $state (checks failing or still running, or a conflict)."
+            exit 1
+          fi
+          gh pr merge "$number" --merge
+          git fetch origin main
+          git checkout --detach origin/main
+          echo "Merged #$number."
       # pnpm at the version package.json's packageManager names, before setup-node, whose pnpm cache needs it.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -77,9 +108,9 @@ jobs:
           pnpm run build
           node scripts/publish-packages.mjs publish --dry-run
 
-      - name: Is the packages' version on npm yet?
+      - name: Is core's version on npm yet?
         id: pending
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: node scripts/publish-packages.mjs pending
 
       - name: Open or update the Version Packages pull request

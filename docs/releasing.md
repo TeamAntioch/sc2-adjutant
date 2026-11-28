@@ -1,6 +1,6 @@
 # Releasing
 
-sc2-adjutant releases through [changesets](https://changesets.dev). Each pull request says what it changed in a changeset, a standing Version Packages pull request gathers them, and merging that pull request is the release. The plugin, its package and the six public npm packages share one version (the `fixed` group in `.changeset/config.json`).
+sc2-adjutant releases through [changesets](https://changesets.dev). Each pull request says what it changed in a changeset, a standing Version Packages pull request gathers them, and merging that pull request is the release. The plugin, its package and the public npm packages share one version (the `fixed` group in `.changeset/config.json`).
 
 ## 1. Each pull request adds a changeset
 
@@ -34,9 +34,9 @@ A pull request made with the workflow's own token starts no other workflow, so t
 
 Read the new `CHANGELOG.md` section before merging, and edit it in the pull request if a line reads badly. A push to `main` rewrites the branch, so make the edit after the last merge you want in the release.
 
-## 3. Merge it
+## 3. Merge it, or let Monday do it
 
-Merging the Version Packages pull request is the release:
+Merging the Version Packages pull request is the release. Every Monday at 15:00 UTC the Publish workflow merges it itself, if its checks have passed, and publishes in the same run; if they haven't, the run fails, so a stuck release shows. To release sooner, merge it by hand, or run `gh workflow run publish.yml`, which does what Monday does.
 
 - **The plugin** reaches mappers at once. Claude Code updates an installed plugin when the `version` in its `plugin.json` changes, at its next marketplace update or straight away with `/plugin marketplace update sc2-adjutant`. A plugin change merged without a release reaches no one.
 - **The npm packages** publish from the same push. The Publish workflow sees the version isn't on npm yet, runs the build and the tests, publishes each package in order (core first) through npm's trusted publishing, then tags the commit `v<version>`. A package already on npm is skipped, so a failed run can be re-run. Watch it with `gh run watch`, then check with `npm view @team-antioch/sc2-adjutant version`.

@@ -15,9 +15,10 @@
 // part way can be run again. --dry-run runs `npm publish --dry-run` instead, which needs no npm
 // token and publishes nothing, so a pull request finds a bad name or a missing `files` entry.
 //
-// `pending` says whether the packages' version still has a package to publish: after a Version
-// Packages pull request merges, it has, and the workflow builds, tests and publishes; on any other
-// push to main, it hasn't. It prints `publish=true` or `publish=false` and `version=<version>`, and
+// `pending` says whether core's version is on npm yet: after a Version Packages pull request merges,
+// it isn't, and the workflow builds, tests and publishes; on any other push to main, it is. Core's
+// version stands for the release, as the plugin's update check reads it (a new package that was
+// never published doesn't make every push to main a release). It prints `publish=true` or `publish=false` and `version=<version>`, and
 // adds them to $GITHUB_OUTPUT when the workflow sets it.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -117,10 +118,8 @@ function publish(dryRun) {
 }
 
 function pending() {
-  const packages = publicPackages();
-  const version = packages[0].manifest.version;
-  const unpublished = packages.filter(({ folder, manifest }) => !published(manifest.name, manifest.version, folder));
-  const lines = [`publish=${unpublished.length > 0}`, `version=${version}`];
+  const [{ folder, manifest }] = publicPackages();
+  const lines = [`publish=${!published(manifest.name, manifest.version, folder)}`, `version=${manifest.version}`];
   console.log(lines.join("\n"));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
 }

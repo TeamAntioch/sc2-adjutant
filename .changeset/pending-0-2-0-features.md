@@ -8,6 +8,7 @@
 - **Update checks.** A session warns when a newer release is out, and the update skill brings the plugin and the Workspace's core up to it ([#92](https://github.com/TeamAntioch/sc2-adjutant/pull/92)).
 - **Recoloured models.** An Asset Mod Blueprint can make a recoloured copy of a stock model, for effects a texture swap can't change ([#110](https://github.com/TeamAntioch/sc2-adjutant/pull/110)).
 - **Anim Testbed:** pick a unit, a moment and a variation ([#107](https://github.com/TeamAntioch/sc2-adjutant/pull/107)), and lay out a moment on a timeline, tuned in the game and applied to the spec ([#152](https://github.com/TeamAntioch/sc2-adjutant/pull/152)).
+- **Height Tuner**, a bundled Utility and skill that tunes a terrain texture's height map in game: it builds a test map of height variants in strips and shows them on a Still Review page, with a new tutorial, *Tuning a texture's height* ([#161](https://github.com/TeamAntioch/sc2-adjutant/pull/161)).
 - Core records the Zergling, Hydralisk, Roach and HotSRaptor animations, so a Workspace no longer records them itself ([#108](https://github.com/TeamAntioch/sc2-adjutant/pull/108)).
 - `--quit-other-games` quits games the tool didn't start before a capture ([#116](https://github.com/TeamAntioch/sc2-adjutant/pull/116), [#119](https://github.com/TeamAntioch/sc2-adjutant/pull/119)).
 - A Mission Blueprint declares everything a Mod Blueprint can, so moving game data from a Mission to its Campaign Mod is moving its declaration ([#111](https://github.com/TeamAntioch/sc2-adjutant/pull/111)).
