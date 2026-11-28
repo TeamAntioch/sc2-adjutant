@@ -288,6 +288,79 @@ type Built = { readonly gui: GuiValue; readonly type?: TypeSpec | undefined };
 /** A preset type in reach: its name, base type, whether its values are bits, its values' references and where it is (a library's name, or "the map"). */
 type PresetType = { readonly name?: string | undefined; readonly base?: string | undefined; readonly bits?: boolean | undefined; readonly values: readonly string[]; readonly where: string };
 
+/** A preset value in reach: its name and identifier. */
+type PresetValueName = { readonly name?: string | undefined; readonly identifier?: string | undefined };
+
+/** The presets a record of libraries puts in reach: its preset types and values by reference (`<library>/<id>`), and each value's preset types. */
+type LibraryPresets = {
+  readonly types: ReadonlyMap<string, PresetType>;
+  readonly valueNames: ReadonlyMap<string, PresetValueName>;
+  readonly typesOf: ReadonlyMap<string, readonly string[]>;
+};
+
+/**
+ * Each record of libraries' presets, read the first time a trigger is written from it: a rewrite and
+ * an outline write one trigger several times over, and a conversion writes many. A record isn't
+ * changed once it is in use (function-search.ts's INDEXES counts on the same), and no write changes
+ * what is held here: a map's own presets are an Author's own (Reach).
+ */
+const LIBRARY_PRESETS = new WeakMap<Readonly<Record<string, GameLibrary>>, LibraryPresets>();
+
+function libraryPresets(libraries: Readonly<Record<string, GameLibrary>>): LibraryPresets {
+  let presets = LIBRARY_PRESETS.get(libraries);
+  if (presets === undefined) LIBRARY_PRESETS.set(libraries, (presets = readLibraryPresets(libraries)));
+  return presets;
+}
+
+function readLibraryPresets(libraries: Readonly<Record<string, GameLibrary>>): LibraryPresets {
+  const types = new Map<string, PresetType>();
+  const valueNames = new Map<string, PresetValueName>();
+  const typesOf = new Map<string, string[]>();
+  for (const [library, lib] of Object.entries(libraries)) {
+    for (const [id, value] of Object.entries(lib.presetValues)) valueNames.set(`${library}/${id}`, { name: value.name, identifier: value.identifier });
+    for (const [id, preset] of Object.entries(lib.presets)) {
+      const ref = `${library}/${id}`;
+      const values = (preset.values ?? []).map((value) => `${library}/${value}`);
+      types.set(ref, { name: preset.name, base: preset.base, bits: preset.bits, values, where: lib.name ?? library });
+      for (const value of values) {
+        const of = typesOf.get(value);
+        if (of) of.push(ref);
+        else typesOf.set(value, [ref]);
+      }
+    }
+  }
+  return { types, valueNames, typesOf };
+}
+
+/**
+ * What is in reach by reference: a record of libraries' (shared by every write from it, and never
+ * changed by one) with the map's own over it, which are this write's. Read in the order they were
+ * put in: the libraries' first, one the map's replaces in its place, then the rest of the map's.
+ */
+class Reach<V> {
+  private readonly own = new Map<string, V>();
+  constructor(private readonly shared: ReadonlyMap<string, V>) {}
+  get(ref: string): V | undefined {
+    return this.own.get(ref) ?? this.shared.get(ref);
+  }
+  has(ref: string): boolean {
+    return this.own.has(ref) || this.shared.has(ref);
+  }
+  set(ref: string, value: V): void {
+    this.own.set(ref, value);
+  }
+  *[Symbol.iterator](): IterableIterator<[string, V]> {
+    // The libraries' alone where the map has none of its own, as most don't.
+    if (this.own.size === 0) return yield* this.shared;
+    for (const [ref, value] of this.shared) yield [ref, this.own.get(ref) ?? value];
+    for (const entry of this.own) if (!this.shared.has(entry[0])) yield entry;
+  }
+  *values(): IterableIterator<V> {
+    if (this.own.size === 0) return yield* this.shared.values();
+    for (const [, value] of this) yield value;
+  }
+}
+
 /** The words a value built carries until it has its holder's Id: a text's (`words`), a text expression's (`expressionWords`). */
 type Worded = { readonly words?: string; readonly expressionWords?: string };
 
@@ -375,11 +448,11 @@ class Author {
   private readonly id: string;
   private readonly locals: { readonly id: string; readonly name: string; readonly type: TypeSpec }[] = [];
   /** Every preset type in reach, by reference (`<library>/<id>`, the map's own by Id). */
-  private readonly presetTypes = new Map<string, PresetType>();
+  private readonly presetTypes: Reach<PresetType>;
   /** Every preset value in reach, by reference: its name and identifier. */
-  private readonly presetValueNames = new Map<string, { readonly name?: string | undefined; readonly identifier?: string | undefined }>();
+  private readonly presetValueNames: Reach<PresetValueName>;
   /** Each preset value's preset types, by reference. */
-  private readonly presetsOf = new Map<string, string[]>();
+  private readonly presetsOf: Reach<readonly string[]>;
   /** How many trial builds (`quietly`) the one being built is in: none is offered as plainer. */
   private trying = 0;
 
@@ -389,17 +462,15 @@ class Author {
   ) {
     this.ids = new IdSource(new Set([...context.taken, ...(context.previous ? blueprintTriggerIds(context.previous) : [])]), input.name);
     this.id = context.previous?.id ?? this.ids.next();
-    const addType = (ref: string, type: PresetType): void => {
-      this.presetTypes.set(ref, type);
-      for (const value of type.values) this.presetsOf.set(value, [...(this.presetsOf.get(value) ?? []), ref]);
-    };
-    for (const [library, lib] of Object.entries(context.libraries)) {
-      for (const [id, value] of Object.entries(lib.presetValues)) this.presetValueNames.set(`${library}/${id}`, { name: value.name, identifier: value.identifier });
-      for (const [id, preset] of Object.entries(lib.presets)) addType(`${library}/${id}`, { name: preset.name, base: preset.base, bits: preset.bits, values: (preset.values ?? []).map((value) => `${library}/${value}`), where: lib.name ?? library });
-    }
+    const shared = libraryPresets(context.libraries);
+    this.presetTypes = new Reach(shared.types);
+    this.presetValueNames = new Reach(shared.valueNames);
+    this.presetsOf = new Reach(shared.typesOf);
     for (const preset of context.map.presets ?? []) {
       for (const value of preset.values) this.presetValueNames.set(value.id, { name: value.name, identifier: value.identifier });
-      addType(preset.id, { name: preset.name, base: preset.base, bits: preset.bits, values: preset.values.map((value) => value.id), where: "the map" });
+      this.presetTypes.set(preset.id, { name: preset.name, base: preset.base, bits: preset.bits, values: preset.values.map((value) => value.id), where: "the map" });
+      // A list of this write's own: the one a value has may be the libraries', which every write shares.
+      for (const value of preset.values) this.presetsOf.set(value.id, [...(this.presetsOf.get(value.id) ?? []), preset.id]);
     }
   }
 

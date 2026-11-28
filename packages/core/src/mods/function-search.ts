@@ -110,30 +110,47 @@ export function editorTypeName(libraries: Readonly<Record<string, GameLibrary>>,
 }
 
 /**
+ * A record of libraries in reach, indexed: every function in it for search, library by library in
+ * reach order, and those each name stands for (resolveFunction), by a function's `<library>/<id>`,
+ * name and identifier in lower case, each list in reach order.
+ */
+type Index = { readonly functions: readonly Indexed[]; readonly named: ReadonlyMap<string, readonly FunctionEntry[]> };
+
+/**
  * The index of each record of libraries in reach, built the first time it is searched: the authoring
  * tool resolves a name for every call it writes, and an outline resolves each again. A record isn't
  * changed once searched (missionLibraries and librariesInReach fill theirs before they return it).
  */
-const INDEXES = new WeakMap<Readonly<Record<string, GameLibrary>>, readonly Indexed[]>();
+const INDEXES = new WeakMap<Readonly<Record<string, GameLibrary>>, Index>();
 
-/** Every function in reach, indexed for search, library by library in reach order. */
-function indexed(libraries: Readonly<Record<string, GameLibrary>>): readonly Indexed[] {
+function indexOf(libraries: Readonly<Record<string, GameLibrary>>): Index {
   let index = INDEXES.get(libraries);
   if (index === undefined) INDEXES.set(libraries, (index = buildIndex(libraries)));
   return index;
 }
 
-function buildIndex(libraries: Readonly<Record<string, GameLibrary>>): Indexed[] {
+/** Every function in reach, indexed for search, library by library in reach order. */
+const indexed = (libraries: Readonly<Record<string, GameLibrary>>): readonly Indexed[] => indexOf(libraries).functions;
+
+function buildIndex(libraries: Readonly<Record<string, GameLibrary>>): Index {
   const typeName = (spec: TypeShown): string => editorTypeName(libraries, spec);
   // A type answers to the name the Editor shows and to its own (unitgroup), folded.
   const answers = (spec: TypeShown | undefined): string[] => (spec === undefined ? [] : [...new Set([folded(typeName(spec)), ...(spec.type ? [folded(spec.type)] : [])])]);
-  const out: Indexed[] = [];
+  const functions: Indexed[] = [];
+  const named = new Map<string, FunctionEntry[]>();
   for (const [library, lib] of Object.entries(libraries)) {
     for (const [id, fn] of Object.entries(lib.functions)) {
-      out.push({ entry: entryOf(library, lib, id, fn, typeName), types: [answers(fn.returns), ...fn.params.map((param) => answers(lib.params[param]))] });
+      const entry = entryOf(library, lib, id, fn, typeName);
+      functions.push({ entry, types: [answers(fn.returns), ...fn.params.map((param) => answers(lib.params[param]))] });
+      // Once under each: a function whose name is its identifier's is one candidate, not two.
+      for (const key of new Set([entry.id.toLowerCase(), entry.name.toLowerCase(), entry.identifier.toLowerCase()])) {
+        const held = named.get(key);
+        if (held) held.push(entry);
+        else named.set(key, [entry]);
+      }
     }
   }
-  return out;
+  return { functions, named };
 }
 
 /** Every function in reach, in the Editor's terms, library by library in reach order. */
@@ -207,10 +224,9 @@ const withoutIds = ({ id: _id, parameters, ...rest }: FunctionEntry): FunctionHi
  * has is ambiguous, each candidate given with its library; one none has is none.
  */
 export function resolveFunction(libraries: Readonly<Record<string, GameLibrary>>, name: string, options: { readonly library?: string | undefined } = {}): FunctionResolution {
-  const wanted = name.trim().toLowerCase();
-  const candidates = functionEntries(libraries).filter(
-    (entry) => (options.library === undefined || inLibrary(entry, options.library)) && (entry.id.toLowerCase() === wanted || entry.name.toLowerCase() === wanted || entry.identifier.toLowerCase() === wanted),
-  );
+  const named = indexOf(libraries).named.get(name.trim().toLowerCase()) ?? [];
+  // A list of its own, in reach order: the index's is shared by every call.
+  const candidates = named.filter((entry) => options.library === undefined || inLibrary(entry, options.library));
   if (candidates.length === 0) return { status: "none" };
   if (candidates.length === 1) return { status: "found", fn: candidates[0]! };
   return { status: "ambiguous", candidates };
