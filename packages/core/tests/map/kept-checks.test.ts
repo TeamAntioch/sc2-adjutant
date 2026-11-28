@@ -236,7 +236,7 @@ const MAP_SCRIPT = (line: string, cutscene: string): string =>
     `//--------------------------------------------------------------------------------------------------`,
     `bool gt_GateTalk_Func (bool testConds, bool runActions) {`,
     `    libYard_gf_SendTransmission("${line}", UnitFromId(201), true, "Talk", true);`,
-    `    lv_cutscene = CutsceneCreateNone("Cutscenes\\\\${cutscene}.SC2Cutscene", PlayerGroupAll(), true);`,
+    `    lv_cutscene = CutsceneCreateNoPosition("Cutscenes\\\\${cutscene}.SC2Cutscene", PlayerGroupAll(), true);`,
     `    return true;`,
     `}`,
     `//--------------------------------------------------------------------------------------------------`,
@@ -465,7 +465,7 @@ describe("from review, again", () => {
       `// Trigger Initialization`,
       `//--------------------------------------------------------------------------------------------------`,
       `void InitTriggers () {`,
-      `    CutsceneCreateNone("Cutscenes/Departure.SC2Cutscene", PlayerGroupAll(), true);`,
+      `    CutsceneCreateNoPosition("Cutscenes/Departure.SC2Cutscene", PlayerGroupAll(), true);`,
       `}`,
     ]);
     const files = { ...triggerFiles("Yard-01|Line1-1", "Arrival"), "MapScript.galaxy": before + MAP_SCRIPT("Yard-01|Line1-1", "Arrival") + after };

@@ -1,6 +1,6 @@
 # Galaxy Natives
 
-What the reverse-engineered native table tells us about the Galaxy calls our generated `MapScript.galaxy` makes, what it leaves out, and how to turn it into a `validate-map` check.
+What the reverse-engineered native table tells us about the Galaxy calls our generated `MapScript.galaxy` makes and what it leaves out, and the [native-call check](#the-native-call-check) every compile and `check` run on a map script.
 
 Sources:
 
@@ -283,36 +283,61 @@ The full table has about 180 entries including compiler front-end errors. The do
 - A compile error therefore shows up as a failed or empty map load, not as a runtime error. [map-package-findings.md](./map-package-findings.md#logs-and-testing) lists the log patterns to look for (`Script compile error:`, `Script load failed:`, `Trigger Error in ... Near line`); those come from `erivgout/sc2-map-editor-mcp`, not from this doc.
 - Function and global tables are rebuilt on each map load and cleared on unload.
 
-## Proposed `validate-map` lint
+## The native-call check
 
-A static check over a generated package, run after `compile-map`. Pass/skip/unsupported results, as [map-package-findings.md](./map-package-findings.md#logs-and-testing) suggests.
+Built for #170 in `packages/core/src/triggers/native-calls.ts`. Every compile that writes triggers runs it on the `MapScript.galaxy` it has just written, Kept parts included, and `check` runs it on each Mission's map script. Its findings are warnings, worded the way the compile's other warnings are, with the line and the trigger, custom script or function the call is in:
 
-What it checks:
+```
+MapScript.galaxy line 214 (the trigger Landfall): UnitCreate is given 5 arguments but takes 6, so the game won't compile the map script and the map won't load: give it 6
+```
 
-1. **Native names.** Every call in `MapScript.galaxy` that isn't defined in the script and isn't a `lib*_gf_*` / `lib*_InitLib` name must be in the native table. Unknown names are a warning, not an error, because the table is from 5.0.15.
-2. **Arity.** Argument count equals `arity` for every native call, including the 17 with null signatures.
-3. **Argument types, where cheap.** For literal arguments and for calls to natives with known return codes: `UnitFromId(...)` passed where a `v` is expected is an error; an `int` literal where `s` is expected is an error. Skip anything involving variables, operators or library calls.
-4. **Trigger wiring.** Each `TriggerCreate("<name>")` names a function defined in the script as `bool <name> (bool testConds, bool runActions)`, and each `trigger` global is assigned in an `_Init` that `InitTriggers` calls.
-5. **Library calls.** Every `lib<X>_*` call has a matching `include` and `lib<X>_InitLib()` in `InitLibs`. A Campaign library that requires Hots and VCMI needs both, as `usedLibraries` already enforces.
-6. **IDs that point into the map.** `UnitFromId`, `PointFromId` and `RegionFromId` arguments exist in `Objects` / `Regions`.
-7. **String keys.** Every `StringExternal("Param/Value/<id>")` key is in `enUS.SC2Data/LocalizedData/GameStrings.txt`.
-8. **Size.** Warn long before 8 MB of source; there is no exact source-to-bytecode ratio.
+`check` gives the same finding against the map script's file, at `line 214`.
 
-What it can't check:
+### What it checks
 
-- Whether the script compiles. There is no Galaxy compiler here, so syntax and full type checking need the game and a log scrape, or a third-party parser. [plaxtony](https://www.npmjs.com/package/plaxtony) (npm) has type-checked a hand-written script against Blizzard's `natives.galaxy` outside the Editor (2026-11-11).
-- Types for the 17 natives with null signatures, including `TransmissionSendForPlayerSelect`, unless we load `natives.galaxy`.
-- `c_*` constant names and `libNtve_ge_*` / `lib*_gf_*` names and signatures, unless we load `natives.galaxy` and the library headers.
-- Catalog references inside strings (a custom hero unit's id, `"SolarFlareDamage"`, `"BelShirFlare"`, sound IDs). Those need the GameData catalogs of the map and its dependencies.
-- Runtime behaviour: infinite loops (`e_execTimeout`), divide by zero, wrong game logic.
-- Natives added in 5.0.16 or 5.0.17.
+1. **Argument counts.** Each call to a known native or library function is given a number of arguments the function takes.
+2. **Names.** A call to a name that no library in reach defines and the script doesn't define is reported once, at its first call, with how many calls there are. This can be a false alarm (see below), so the message says so.
 
-## Applying this to sc2-adjutant
+It reads the script as tokens, not as Galaxy. Comments and strings are skipped, and arguments are counted by the commas at the call's own depth. A name after a type (`bool gt_X_Func (`, `native int F (`) is a definition or declaration, not a call. The trigger a call is in comes from the `// Trigger: <name>` header the Editor and the compile both write above a trigger's functions.
 
-1. Copy the name/arity/ret/params columns of the binding JSON into `packages/core/data/galaxy-natives.json` (drop `i`, `impl`, `impl_name`) with a note on the source build. Keep it read-only data.
-2. Add `validate-map` checks 1, 2, 4 and 5 first. They are a few dozen lines over a token scan and would have caught nothing so far, but they guard every new catalog entry.
-3. Add a unit test that renders every `NTVE_FUNCTIONS` entry with dummy arguments and checks name and arity against the table, so a catalog mistake fails `npm run test` rather than Test Document.
-4. Fetch `TriggerLibs/natives.galaxy` from `sc2-arcade-watcher/sc2-game-data` to fill in parameter names, the 17 missing signatures and the `c_*` constants. Then extend check 3 and add constant checks.
-5. Add checks 6 and 7, which only need files we already write.
-6. When we add a test harness (`TriggerDebugSetTypeFile` + `TriggerDebugOutput`, both in the table), have the Test Document flow scrape `GameLogs` for the `e_*` names above and the compile-error patterns in [map-package-findings.md](./map-package-findings.md#logs-and-testing).
-7. Keep any looping triggers on a `Wait`. The budget behind `e_execTimeout` isn't documented.
+### Where the counts come from
+
+The prototypes are the ones core already ships, in `packages/core/data/trigger-libraries.json` (build B97364), together with the libraries in reach of the map (a Campaign Mod's, as the compile already reads them). The binding JSON above isn't copied in.
+
+| Source | Galaxy name | Arguments |
+|---|---|---|
+| A library function flagged `native` | its identifier | its parameters |
+| An event | its identifier | its parameters, plus the trigger it binds to, which comes first (`TriggerAddEventMapInit(gt_X)`) |
+| Any other library function with no template | `lib<library>_gf_<identifier>` (`libraryFunctionName`) | its parameters |
+| A native that a game template calls (`UnitGroupUnitFromEnd` in Pick Each Unit, `TriggerQueueEnter` in Action Queue, `PlayerGroupNextPlayer`) | its name | counted from the template, with its macros filled in |
+| A native a value is written as, which no FunctionDef holds (`VALUE_NATIVES`) | `UnitFromId`, `PointFromId`, `RegionFromId`, `CameraInfoFromId`, `UnitRefFromUnit`, `UnitRefFromVariable`, `UnitFilter` | 1 each; `UnitFilter` 4 |
+
+The data defines 2,527 natives and 508 Ntve and Hots library functions that are written as calls. The binding JSON has 2,874 natives. The difference is natives the Editor's function list doesn't show.
+
+Where two counts are known, either one passes. Two natives have two FunctionDefs with different counts: `PowerLevel` (2 or 3) and `PowerIsProvidedBy` (4 or 5). Ntve's two For Each Bit templates call `BitMaskCountOnBits` with 1 argument, while its FunctionDef has 2. Both counts pass, because the template is what the Editor writes. Only the game can tell which one is right.
+
+Every call the compile's template engine writes for a function in the data passes the check (`tests/mods/game-library-calls.test.ts`). The one exception is Declare Next Town: its template in the data is `AIDeclareTown(` and nothing more, so the engine writes an unclosed call for it. The Editor fixtures in `tests/fixtures/editor-triggers/` have no wrong counts either (`tests/triggers/native-calls.test.ts`), and the reference Missions' golden has no findings.
+
+### What it leaves alone
+
+- A function the script defines, and every library's `lib<X>_InitLib`.
+- A call into a library out of reach of the map, or one that isn't in the data. VCMI is one of these, so `libVCMI_gf_*` isn't checked.
+- A mod library function that its interface doesn't list. The mod's custom script may define it. One whose definition couldn't be read (`unreadable`) isn't counted either.
+- Every unknown name, when the map script includes a file that is neither in `TriggerLibs/` nor a library in reach (`Lib<id>`). The check doesn't read that file, so it could define any name.
+- Operators, and functions written from their template, which aren't calls by their own name.
+- A call with no closing parenthesis.
+
+### False alarms and gaps
+
+- **An unknown name may be a real native.** The data holds only the natives the Editor's function list shows. A Kept trigger's custom script that calls one of the other 350 or so (an Editor fixture calls `AISetUnitForceMover`) is reported as unknown. The message says this can be fine.
+- **Natives added after B97364** are missing, and one whose count has changed since then would be reported wrongly.
+- **Argument types aren't checked**, and neither are `c_*` constants, `libNtve_ge_*` presets, the 17 natives with null signatures in the binding JSON, or syntax. Galaxy isn't compiled here. A map that passes can still fail to load.
+- **What the check doesn't cover yet:** trigger wiring (`TriggerCreate("gt_X_Func")` naming a `bool (bool, bool)` function), the `include` and `_InitLib` a `lib<X>_*` call needs, ids passed to `UnitFromId` / `PointFromId` / `RegionFromId` that point into `Objects` / `Regions`, `StringExternal` keys missing from GameStrings, and script size against the 8 MB limit. Each would work over the same token scan.
+- **A mod's own Galaxy** (`Lib<id>.galaxy`, UI Components') isn't checked. Only Missions' map scripts are.
+- Runtime behaviour, such as infinite loops (`e_execTimeout`), division by zero and wrong game logic, can only be seen in the game.
+
+### Still to do
+
+1. Fetch `TriggerLibs/natives.galaxy` from `sc2-arcade-watcher/sc2-game-data`, to add the natives the Editor's list leaves out, parameter types and the `c_*` constants. Then unknown names would no longer need a "may be fine", and argument types could be checked.
+2. When we add a test harness (`TriggerDebugSetTypeFile` + `TriggerDebugOutput`, both in the table), have the Test Document flow scrape `GameLogs` for the `e_*` names above and for the compile-error patterns in [map-package-findings.md](./map-package-findings.md#logs-and-testing).
+3. Keep any looping triggers on a `Wait`. The budget behind `e_execTimeout` isn't documented.

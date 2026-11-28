@@ -4,6 +4,7 @@
 // warns when its Kept ground has cliffs and no static shadow bake,
 // checks what the game reads to open its package and each mod's (DocumentHeader's dependencies, MapInfo's integrity hash),
 // warns about each frame path a mod's Galaxy passes that no layout has (src/ui/frame-path-check.ts),
+// warns about each call in a Mission's map script to a native or library function with the wrong number of arguments, or to one nothing defines (src/triggers/native-calls.ts),
 // and reads and names its Screenplay as a compile would, then checks each of its mods. Problems are collected, not thrown, each with its Mission and where it is, so one
 // run reports them all. The `check-workspace` CLI and the `check_workspace` MCP tool share it.
 
@@ -42,6 +43,9 @@ import { modFile, type ModScript, modScriptProblems, nameModScreenplay } from ".
 import { loadTriggerScenes, timedTriggerScene, triggerSceneMusicChecks, triggerSceneProblems, triggerSceneTimingProblems } from "../cutscene/trigger-scene.js";
 import { triggerSceneChecks } from "../cutscene/trigger-scene-checks.js";
 import { readAuthoredTriggers } from "../triggers/blueprint-triggers.js";
+import { nativeCallFindings } from "../triggers/native-calls.js";
+import { librariesInReach } from "../mods/library-reach.js";
+import { DEFAULT_DEPENDENCIES } from "../map/write-document-info-xml.js";
 import { modLineLengths, playedCutscenes, readModCinematics, readModSetCutscenes } from "../mods/mod-cinematics.js";
 import { dependedAssetMods } from "../mods/sound-sets.js";
 import { campaignModPackages, MOD_PACKAGE_EXTENSION, ModBlueprintError, modDir, readModBlueprint, readWorkspaceModWithBlueprint, sameModName, type WorkspaceMod } from "../mods/workspace-mods.js";
@@ -294,6 +298,18 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
         }
       } catch (error) {
         problems.push({ mission, file: relative(mapDir), message: messageOf(error) });
+      }
+      // Its map script's calls, against the functions in reach of the map (#170), as its compile checks them.
+      const mapScript = path.join(mapDir, "MapScript.galaxy");
+      if (existsSync(mapScript)) {
+        try {
+          const libraries = await librariesInReach(workspace, result.blueprint.dependencies ?? DEFAULT_DEPENDENCIES);
+          for (const finding of nativeCallFindings(await readFile(mapScript, "utf8"), libraries)) {
+            problems.push({ mission, file: relative(mapScript), path: `line ${finding.line}`, message: finding.source ? `In ${finding.source}: ${finding.message}` : finding.message, severity: "warning" });
+          }
+        } catch (error) {
+          problems.push({ mission, file: relative(mapScript), message: `The map script's calls weren't checked: ${messageOf(error)}`, severity: "warning" });
+        }
       }
     }
     // Its effectStarts cues' effects, against the data the checks can read.

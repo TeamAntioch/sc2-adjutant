@@ -14,6 +14,7 @@ import { compileMission } from "../../src/map/compile-mission.js";
 import { importMap } from "../../src/map/import-map.js";
 import { writeBlueprintTriggerShowingChange } from "../../src/map/outline-diff.js";
 import { writeBlueprintTrigger } from "../../src/map/write-blueprint-trigger.js";
+import { checkWorkspace } from "../../src/plugins/check-workspace.js";
 import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";
 import type { AuthoringCall, AuthoringTrigger } from "../../src/triggers/author-trigger.js";
 
@@ -125,6 +126,22 @@ describe("writeBlueprintTrigger", () => {
     expect(ping).toContain("    TriggerAddEventTimePeriodic(gt_Ping, 2.5, c_timeGame);\n");
     const key = /StringExternal\("(Param\/Value\/[0-9A-F]{8})"\)/.exec(ping)![1]!;
     expect(await readFile(path.join(mission.mapDir, "enUS.SC2Data", "LocalizedData", "GameStrings.txt"), "utf8")).toContain(`${key}=Ping!`);
+  });
+
+  it("compiles a trigger whose custom script gives a native the wrong number of arguments, warning on compile and in the check (#170)", async () => {
+    const mission = await harbour();
+    await writeBlueprintTrigger(mission.workspace, mission.blueprintPath, { name: "Cursor", events: [{ function: "Map Initialization" }], actions: [{ customScript: "UISetCursorVisible(PlayerGroupAll());" }] });
+
+    const { warnings } = await compileMission(mission.workspace, mission.blueprintPath, undefined, { savedAt });
+
+    const script = (await readFile(path.join(mission.mapDir, "MapScript.galaxy"), "utf8")).split(/\r?\n/);
+    const line = script.findIndex((text) => text.includes("UISetCursorVisible(PlayerGroupAll());")) + 1;
+    const message = "UISetCursorVisible is given 1 argument but takes 2, so the game won't compile the map script and the map won't load: give it 2";
+    expect(warnings).toContain(`MapScript.galaxy line ${line} (the trigger Cursor): ${message}`);
+    const check = await checkWorkspace(mission.workspace.root);
+    expect(check.problems).toContainEqual({ mission: "harbour", file: "missions/harbour/Harbour.SC2Map/MapScript.galaxy", path: `line ${line}`, message: `In the trigger Cursor: ${message}`, severity: "warning" });
+    // The other warnings on the map's calls are none: the compile's own calls are all known, with their counts.
+    expect(warnings.filter((warning) => warning.startsWith("MapScript.galaxy"))).toHaveLength(1);
   });
 
   it("shows a rewrite in the Editor's form with its changed lines marked, and a new trigger with none", async () => {

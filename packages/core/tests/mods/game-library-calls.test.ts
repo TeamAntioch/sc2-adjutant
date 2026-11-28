@@ -10,6 +10,7 @@ import { GuiBodySchema, type GuiCall, type GuiValue, LibraryFunctionSchema } fro
 import { callGalaxy, type GameLibrary, libraryTemplateScope, type TemplateScope, UnrenderableGalaxyError } from "../../src/mods/library-galaxy.js";
 import { KeptGalaxyRenderer } from "../../src/triggers/kept-trigger-galaxy.js";
 import { CORE_PRIMITIVES } from "../../src/triggers/trigger-catalog.js";
+import { nativeCallFindings } from "../../src/triggers/native-calls.js";
 import { readTriggersFile } from "../../src/triggers/triggers-file.js";
 
 const data = JSON.parse(readFileSync(new URL("../../data/trigger-libraries.json", import.meta.url), "utf8")) as { readonly libraries: Readonly<Record<string, GameLibrary>> };
@@ -104,6 +105,28 @@ describe("a call to every function of the game's library data", () => {
 
   it("is written in a mod library's scope, but for the known refusals and events, which only a trigger binds", () => {
     expect(refusals(libraryScope())).toEqual({ ...KNOWN, "it calls the event Ntve/<id> (<event>) outside a trigger": 112 });
+  });
+});
+
+describe("the native-call check (#170) over a call to every function of the game's library data", () => {
+  it("finds every native and library function the engine writes given the number of arguments it takes", () => {
+    const wrong: string[] = [];
+    const scope = mapScope();
+    for (const [library, lib] of Object.entries(data.libraries)) {
+      for (const [id, fn] of Object.entries(lib.functions)) {
+        let galaxy: string;
+        try {
+          galaxy = callGalaxy(scope,callTo(library, id), { as: fn.flags.includes("action") ? "statement" : "expression" }).join("\n");
+        } catch (error) {
+          if (error instanceof UnrenderableGalaxyError) continue;
+          throw error;
+        }
+        // In a function of the map's, as the map script holds it.
+        for (const finding of nativeCallFindings(`void gf_Test () {\n    x = ${galaxy};\n}\n`)) if (finding.message.includes(" is given ")) wrong.push(`${library}/${id}: ${finding.message}`);
+      }
+    }
+    // Declare Next Town's template in the data is `AIDeclareTown(` alone, so that is all the engine writes for it.
+    expect(wrong).toEqual(["Ntve/CBDF8A17: AIDeclareTown is given 1 argument but takes 3, so the game won't compile the map script and the map won't load: give it 3"]);
   });
 });
 
