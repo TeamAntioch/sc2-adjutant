@@ -66,6 +66,9 @@ export const SECTIONS: Section[] = [
   },
 ];
 
+/** The changelog: in the page tree below the sections, and behind the version in the footer. */
+export const CHANGELOG: Page = { title: "Changelog", href: "/changelog/" };
+
 /** Links out, at the foot of the page tree and in the footer. The galleries stay on the mapping reference. */
 export const ELSEWHERE: Page[] = [
   { title: "Mapping Reference", href: MAPPING_REFERENCE_URL },

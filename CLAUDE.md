@@ -30,6 +30,10 @@ Product knowledge another author's assistant would need (Editor and Host behavio
 
 Every feature a mapper uses can be learnt from a tutorial. A change that adds one comes with a new tutorial under `site/tutorials/`, or a change to an existing one, in the same change. Its tool calls are checked against the server's tools by the site's reference script, `npm run reference` in `site/` (the checks are in `site/scripts/tutorials.ts`).
 
+## Changesets
+
+A pull request that changes a package adds a changeset under `.changeset/`, naming `sc2-adjutant-claude-plugin`: `minor` for a new tool, skill, command or Blueprint field, `patch` for a fix, with a summary mappers read in `CHANGELOG.md` and its pull request linked. A change no mapper would notice adds an empty one (`pnpm changeset --empty`). Don't edit `CHANGELOG.md` or a package's version by hand: the Version Packages pull request writes both. See `docs/releasing.md`.
+
 ## No Claude-written lines
 
 Never write dialogue, Screenplay lines or scene text for this repo, not even for a tutorial, example, test fixture or doc. Use public-domain text copied word for word, with its source named (tutorial 4 uses *Hamlet* from Project Gutenberg), or lines the author gives you. Where neither exists yet, leave a `TODO(author)` placeholder. Anything derived from the lines, such as line counts, timings and shot lists, waits for the real text.

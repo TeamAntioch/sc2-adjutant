@@ -1,42 +1,91 @@
 name: Publish
 
-# Publishes the public packages to npm (#853), from a `v*` tag, and nowhere else: never from a
-# laptop. A tag run refuses a tag whose version isn't every public package's and the plugin's, then
-# runs pnpm install, the build and the tests, then `npm publish --provenance --access public` for each
-# public package in dependency order, core first (scripts/publish-packages.mjs, in the order of
-# scripts/public-packages.mjs). It publishes through npm's trusted publishing (OIDC), with no token:
-# each package's npm settings name this repo and this workflow as its publisher.
+# Releases sc2-adjutant from main (docs/releasing.md), and nowhere else: never from a laptop.
 #
-# On a pull request it runs `npm publish --dry-run` for each one instead, which publishes nothing
+# Each pull request that changes a package adds a changeset (.changeset/). On a push to main:
+#
+#   - When the packages' version is already on npm, the changesets action opens or updates the
+#     Version Packages pull request, which runs `pnpm run version-packages`
+#     (scripts/version-packages.mjs): one new version for the public packages and the plugin, its
+#     section in CHANGELOG.md, and the changesets deleted. A pull request made with this workflow's
+#     token starts no other workflow, so the job then starts CI on its branch by hand
+#     (workflow_dispatch is the one event that token can start), which gives it main's required checks.
+#   - When it isn't, the Version Packages pull request has just merged, and the plugin has reached
+#     mappers with it. The job runs the build and the tests, then `npm publish --provenance --access
+#     public` for each public package in dependency order, core first (scripts/publish-packages.mjs,
+#     in the order of scripts/public-packages.mjs), then tags the commit v<version>. It publishes
+#     through npm's trusted publishing (OIDC), with no token: each package's npm settings name this
+#     repo and this workflow as its publisher. A package already on npm is skipped, so a run that
+#     failed part way can be re-run.
+#
+# Every Monday morning (and by hand: `gh workflow run publish.yml`), it merges the Version Packages
+# pull request, then publishes as above in the same run: a merge made with this workflow's token
+# starts no workflow, so the push it makes wouldn't. No pull request: nothing to do. One whose
+# checks haven't passed: the run fails, so a stuck release shows.
+#
+# On a pull request it runs `npm publish --dry-run` for each package instead, which publishes nothing
 # and needs no token, so a bad name, a private package or a missing `files` entry fails before a
-# release. The CI workflow runs the tests for pull requests.
+# release. The CI workflow runs the tests for pull requests, and checks for a changeset.
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   pull_request:
+  schedule:
+    # Mondays at 15:00 UTC: 9:00 in Central time (10:00 in summer).
+    - cron: "0 15 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
+  # A scheduled run is on main's ref too, so it waits for a push's run, and the other way round.
   group: publish-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   publish:
-    name: ${{ github.event_name == 'pull_request' && 'npm publish --dry-run' || 'npm publish' }}
+    name: ${{ github.event_name == 'pull_request' && 'npm publish --dry-run' || 'Release' }}
     # Actions minutes are free only for a public repo: while this one is private, every run is
     # skipped. Only the public repo publishes, never a fork or this private one.
     if: ${{ !github.event.repository.private && github.repository == 'TeamAntioch/sc2-adjutant' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
+      # The Version Packages pull request's branch, and the release's tag.
+      contents: write
+      pull-requests: write
+      # Starting CI on the Version Packages pull request's branch.
+      actions: write
       # npm publishes with the workflow's OIDC token, which also signs the provenance statement.
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The changesets action reads the history since main's last release.
+          fetch-depth: 0
+      - name: Merge the Version Packages pull request
+        id: merge
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh pr list --head changeset-release/main --base main --state open --json number,mergeStateStatus --jq '.[0] // empty')
+          if [ -z "$pr" ]; then
+            echo "No Version Packages pull request: nothing to release."
+            exit 0
+          fi
+          number=$(jq -r .number <<<"$pr")
+          state=$(jq -r .mergeStateStatus <<<"$pr")
+          if [ "$state" != CLEAN ]; then
+            echo "::error::Version Packages (#$number) can't merge: its merge state is $state (checks failing or still running, or a conflict)."
+            exit 1
+          fi
+          gh pr merge "$number" --merge
+          git fetch origin main
+          git checkout --detach origin/main
+          echo "Merged #$number."
       # pnpm at the version package.json's packageManager names, before setup-node, whose pnpm cache needs it.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -44,30 +93,63 @@ jobs:
           node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
-      - name: Refuse a tag whose version isn't the packages'
-        if: github.event_name == 'push'
-        run: node scripts/publish-packages.mjs check --tag "$GITHUB_REF_NAME"
       - name: Check the packages and the plugin are at one version
-        if: github.event_name == 'pull_request'
         run: node scripts/publish-packages.mjs check
-      # A compile turns placeholder voices into Ogg Vorbis with ffmpeg, as on an author's machine.
-      - name: Install ffmpeg
-        if: github.event_name == 'push'
-        timeout-minutes: 15
-        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - run: npm install -g npm@^11.5.1
       # pnpm install builds every package (the root's prepare script).
       - run: pnpm install --frozen-lockfile
       - name: Check the pinned, published catalog packages are what's installed
         run: node scripts/check-catalog-moved.mjs --installed
-      - run: pnpm run build
-      - run: pnpm test
-        if: github.event_name == 'push'
-        timeout-minutes: 30
+
       - name: npm publish --dry-run, each public package
         if: github.event_name == 'pull_request'
-        run: node scripts/publish-packages.mjs publish --dry-run
+        run: |
+          pnpm run build
+          node scripts/publish-packages.mjs publish --dry-run
+
+      - name: Is core's version on npm yet?
+        id: pending
+        if: github.event_name != 'pull_request'
+        run: node scripts/publish-packages.mjs pending
+
+      - name: Open or update the Version Packages pull request
+        id: changesets
+        if: github.event_name == 'push' && steps.pending.outputs.publish == 'false'
+        uses: changesets/action@v2
+        with:
+          version-script: pnpm run version-packages
+          commit-message: Version Packages
+          pr-title: Version Packages
+          create-github-releases: false
+          push-git-tags: false
+      - name: Run CI on the Version Packages pull request
+        if: steps.changesets.outputs.pr-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --ref changeset-release/main
+
+      # A compile turns placeholder voices into Ogg Vorbis with ffmpeg, as on an author's machine.
+      - name: Install ffmpeg
+        if: steps.pending.outputs.publish == 'true'
+        timeout-minutes: 15
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: Build and test
+        if: steps.pending.outputs.publish == 'true'
+        timeout-minutes: 30
+        run: |
+          pnpm run build
+          pnpm test
       - name: npm publish, each public package
-        if: github.event_name == 'push'
+        if: steps.pending.outputs.publish == 'true'
         run: node scripts/publish-packages.mjs publish
+      - name: Tag the release
+        if: steps.pending.outputs.publish == 'true'
+        env:
+          TAG: v${{ steps.pending.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG is tagged already."
+          else
+            git tag "$TAG" && git push origin "$TAG"
+          fi

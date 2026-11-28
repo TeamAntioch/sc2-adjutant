@@ -13,7 +13,7 @@ import "./globals.css";
 import { SearchSlot } from "@/components/search-slot";
 import { Tabs } from "@/components/tabs";
 import { OS_SCRIPT } from "@/lib/os";
-import { CORE_VERSION, ELSEWHERE } from "@/lib/site";
+import { CHANGELOG, CORE_VERSION, ELSEWHERE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: { default: "sc2-adjutant", template: "%s · sc2-adjutant" },
@@ -38,7 +38,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </header>
         <div className="flex-1">{children}</div>
         <footer className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-sky-400/20 px-4 py-3 font-mono text-[11px] text-slate-500 sm:px-5">
-          <span>{`Built from sc2-adjutant ${CORE_VERSION}`}</span>
+          <Link href={CHANGELOG.href} className="hover:text-cyan-300">{`Built from sc2-adjutant ${CORE_VERSION}`}</Link>
           <span className="flex-1" />
           {ELSEWHERE.map((link) => (
             <a key={link.href} href={link.href} className="hover:text-cyan-300">

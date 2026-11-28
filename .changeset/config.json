@@ -1,0 +1,24 @@
+{
+  "$schema": "../node_modules/@changesets/config/schema.json",
+  "baseBranch": "main",
+  "access": "public",
+  "fixed": [
+    [
+      "@team-antioch/sc2-adjutant",
+      "@team-antioch/sc2-adjutant-host-macos",
+      "@team-antioch/sc2-adjutant-host-windows",
+      "@team-antioch/sc2-adjutant-style-antioch",
+      "@team-antioch/sc2-adjutant-anim-testbed",
+      "@team-antioch/sc2-adjutant-height-tuner",
+      "@team-antioch/sc2-adjutant-doodad-finder",
+      "@team-antioch/sc2-adjutant-set-finder",
+      "sc2-adjutant-claude-plugin"
+    ]
+  ],
+  "privatePackages": { "version": true, "tag": false },
+  "ignore": ["sc2-adjutant-site"],
+  "changelog": false,
+  "format": false,
+  "commit": false,
+  "updateInternalDependencies": "patch"
+}

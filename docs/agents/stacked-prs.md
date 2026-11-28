@@ -24,6 +24,8 @@ Core's golden test (`packages/core/tests/golden/reference-missions.test.ts`) com
 
 ## Review and merge
 
+Each layer adds its own changeset (`docs/releasing.md`). Changeset files have unique names, so layers don't conflict over them.
+
 Each layer is code-reviewed against the layer below before it's submitted, and its PR body follows the `pr` skill with `Closes #<ticket>`.
 
 The author reviews and merges, bottom-up, with `gh stack merge` or on GitHub. Agents open, update and sync stacks; merging is the author's. After a merge, `gh stack sync --prune` rebases what's left, and any ticket whose PR merged but stayed open is closed by hand, since a closing keyword fires only on a PR whose base is `main` when it merges.
