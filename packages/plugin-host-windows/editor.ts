@@ -1,7 +1,8 @@
 // The Editor capabilities on Windows: opening Map Packages in the Galaxy Editor, telling whether the
-// Editor has one open, running Test Document through the Editor's menu, and saving a copy of a map
-// there (the MapScript drift test). The capture tour (capture-tour.ts) drives the Editor with the
-// same operations, exported here.
+// Editor has one open, closing the author's clean map for a compile to rewrite (editor.refresh),
+// running Test Document through the Editor's menu, and saving a copy of a map there (the MapScript
+// drift test). The capture tour (capture-tour.ts) drives the Editor with the same operations,
+// exported here.
 //
 // Editor facts it relies on (docs/windows-host.md has the rest):
 // - Use the 32-bit Support\SC2Editor.exe: Support64\SC2Editor_x64.exe hangs at startup under ARM
@@ -31,6 +32,7 @@ import {
   type MenuCommands,
   parseButtons,
   parseWindows,
+  refreshPlan,
   savePromptFor,
 } from "./editor-windows.ts";
 import { editorMenus, firstAnswer, gamePids, tolerantCheck } from "./game.ts";
@@ -255,6 +257,43 @@ export async function saveInEditor(request: { readonly mapPath: string; readonly
       });
     }
   }
+}
+
+/**
+ * Closes the author's own map with File > Close so a compile can rewrite its package, and the
+ * caller open it again (#169, the macOS adapter's editor.refresh on Windows). It never saves and
+ * never discards: it reads the Editor's windows first and refuses, closing nothing, when a document
+ * that may be the map shows unsaved changes (`*`), or it can't tell the map from another copy or
+ * read the Editor at all (refreshPlan). It then makes the map the active document (the title holds
+ * its longer path and its `*`), reads again, and posts Close. A prompt that comes up is never
+ * answered: the map stays open and the author answers it. A map the Editor doesn't have open is left alone.
+ * Needs an Editor check: nothing here has been run against the real Windows Editor.
+ */
+export async function refreshEditor(request: { readonly mapPath: string }, context: HostContext): Promise<void> {
+  const mapPath = path.resolve(request.mapPath);
+  const name = path.basename(mapPath);
+  const editor = await editorHelper(context);
+  const plan = async (): Promise<boolean> => {
+    const found = refreshPlan(await readEditor(editor), mapPath);
+    if (found.step === "refuse") throw new Error(found.reason);
+    return found.step === "close";
+  };
+  if (!(await plan())) return;
+  const window = await activate(mapPath, editor);
+  // Read again with the map in front: a Window menu item may not show the `*` that its title does.
+  if (!(await plan())) return;
+  await choose(editor, window, "close");
+  const late = deadline(CLOSE_SECONDS);
+  while (!late()) {
+    await sleep(1);
+    const state = await readEditor(editor);
+    if (documentsOf(state, mapPath).length === 0) return;
+    // refreshPlan refused any dialog already open, so a prompt now is the Close's.
+    if (state.prompts.length > 0) {
+      throw new Error(`posted File > Close, but the Editor is asking: ${await promptText(editor, state.prompts)}; ${name} is still open, so answer it there yourself (No keeps what is on disk and drops the Editor's changes), then ask again`);
+    }
+  }
+  throw new Error(`posted File > Close, but the Editor still has ${name} open after ${CLOSE_SECONDS} s; close it there without saving, then ask again`);
 }
 
 /**

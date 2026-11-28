@@ -45,6 +45,8 @@ export type EditorDocument = {
   readonly active: boolean;
   /** Its Window menu item, which makes it the active document. */
   readonly menuId?: number;
+  /** The path it shows ends in `*`, the Editor's mark for unsaved changes. */
+  readonly unsaved: boolean;
 };
 
 export type EditorState = {
@@ -123,23 +125,29 @@ export const GAME_PROCESSES = ["SC2", "SC2_x64"] as const;
 /** The Editor's processes: `SC2Editor`, or `SC2Editor_x64` for the 64-bit build. */
 export const isEditorProcess = (name: string): boolean => /^SC2Editor(_x64)?$/i.test(name);
 
-/** An elided document path as the Editor shows it, without the unsaved mark or trailing slash. */
-const cleanPath = (shown: string): string => shown.replace(/\*$/, "").replace(/\/$/, "");
+/** A document path as the Editor shows it: elided, without the unsaved mark or trailing slash, and whether it had the mark. */
+const shownPath = (shown: string): { readonly path: string; readonly unsaved: boolean } => ({
+  path: shown.replace(/\*$/, "").replace(/\/$/, ""),
+  unsaved: shown.endsWith("*"),
+});
 
-/** The active document's elided path in a main window's title; undefined with none open. */
-export function titleDocument(title: string): string | undefined {
+/** The active document as a main window's title shows it; undefined with none open. */
+function titleShows(title: string): { readonly path: string; readonly unsaved: boolean } | undefined {
   // The module's name comes first and has no bracket; the path may.
   const match = /^[^[]* - \[(.+)\] - StarCraft II Editor$/.exec(title);
-  return match ? cleanPath(match[1]!) : undefined;
+  return match ? shownPath(match[1]!) : undefined;
 }
+
+/** The active document's elided path in a main window's title; undefined with none open. */
+export const titleDocument = (title: string): string | undefined => titleShows(title)?.path;
 
 /**
  * A document a Window menu item names (`&1 C:/.../Spike.SC2Map/`); undefined for its other items.
  * A menu label writes a literal `&` as `&&`.
  */
-function menuDocument(text: string): string | undefined {
+function menuDocument(text: string): { readonly path: string; readonly unsaved: boolean } | undefined {
   const match = /^&?\d+&?\d* (.+)$/.exec(text);
-  return match && /[/\\]/.test(match[1]!) ? cleanPath(match[1]!.replaceAll("&&", "&")) : undefined;
+  return match && /[/\\]/.test(match[1]!) ? shownPath(match[1]!.replaceAll("&&", "&")) : undefined;
 }
 
 /** A path as the Editor writes it, for comparing: forward slashes, no trailing slash, lower case. */
@@ -174,12 +182,12 @@ export function editorState(windows: readonly TopWindow[], menus: ReadonlyMap<st
   const visible = editor.filter((window) => window.visible);
   const mainWindows = visible.filter((window) => window.hasMenu && menuCommands(menus.get(window.hwnd) ?? []).testDocument !== undefined);
   const documents = mainWindows.flatMap((window): EditorDocument[] => {
-    const active = titleDocument(window.title);
+    const active = titleShows(window.title);
     const listed = (menus.get(window.hwnd) ?? []).flatMap((item) => {
       const shown = plainLabel(item.menu) === "Window" ? menuDocument(item.label) : undefined;
-      return shown ? [{ window: window.hwnd, path: shown, active: false, menuId: item.id }] : [];
+      return shown ? [{ window: window.hwnd, ...shown, active: false, menuId: item.id }] : [];
     });
-    return [...(active ? [{ window: window.hwnd, path: active, active: true }] : []), ...listed];
+    return [...(active ? [{ window: window.hwnd, ...active, active: true }] : []), ...listed];
   });
   return {
     running: editor.length > 0,
@@ -204,4 +212,49 @@ export function savePromptFor(prompt: DialogContents, mapPath: string): { readon
   const yes = button("Yes");
   const no = button("No");
   return asks && yes && no ? { yes, no } : undefined;
+}
+
+/**
+ * What editor.refresh may do with one map, read from the Editor's windows (#169).
+ * - `none`: no document can stand for it, so there is nothing to close.
+ * - `close`: one document can, and nothing shows that it has unsaved changes.
+ * - `refuse`: closing it could cost the author work, or close the wrong document; `reason` says why.
+ */
+export type RefreshPlan = { readonly step: "none" } | { readonly step: "close" } | { readonly step: "refuse"; readonly reason: string };
+
+/** A path's last part, whichever slashes it is written with. */
+const baseName = (file: string): string => file.replaceAll("\\", "/").replace(/\/+$/, "").split("/").pop()!;
+
+/**
+ * Whether the Editor's open documents let editor.refresh close this map. It closes one only when
+ * nothing of the author's can be lost, so it refuses when the Editor's documents can't be read;
+ * when a document that may be this map shows `*` (in the title or the Window menu); while a map
+ * loads or a dialog is open, since a Close posted then may do nothing or stack a prompt behind the
+ * dialog; and when the Window menu lists more than one document that may be this map, since its
+ * shorter paths can't tell this package from another worktree's copy of it.
+ */
+export function refreshPlan(state: EditorState, mapPath: string): RefreshPlan {
+  const name = baseName(mapPath);
+  if (state.unreadable) {
+    return {
+      step: "refuse",
+      reason: `the Editor is running, but its main window's menus couldn't be read (the adapter reads them in English), so it can't tell whether ${name} is open or has unsaved changes: not closed; close it in the Editor yourself`,
+    };
+  }
+  const ours = documentsOf(state, mapPath);
+  if (ours.length === 0) return { step: "none" };
+  if (ours.some((document) => document.unsaved)) {
+    return { step: "refuse", reason: `the Editor shows unsaved changes in ${name} (its path ends in *): not closed, so nothing of yours is lost; save or discard them in the Editor, then ask again` };
+  }
+  if (state.loading) return { step: "refuse", reason: `the Editor is still loading a map: ${name} not closed; ask again once it has loaded` };
+  if (state.prompts.length > 0) {
+    const titles = state.prompts.map((prompt) => `"${prompt.title}"`).join(", ");
+    return { step: "refuse", reason: `the Editor is showing a dialog (${titles}): ${name} not closed, since a Close posted under it could stack a prompt behind it; answer it in the Editor, then ask again` };
+  }
+  const listed = ours.filter((document) => document.menuId !== undefined);
+  if (listed.length > 1) {
+    const paths = listed.map((document) => document.path).join(", ");
+    return { step: "refuse", reason: `the Editor's Window menu lists ${listed.length} documents whose shortened paths may be ${name} (${paths}), and it can't tell which is this one: not closed; close it in the Editor yourself` };
+  }
+  return { step: "close" };
 }
