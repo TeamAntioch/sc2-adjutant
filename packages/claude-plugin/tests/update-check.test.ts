@@ -118,15 +118,17 @@ describe("the latest release", () => {
 describe("where an install stands", () => {
   it("names the commands for a plugin from the marketplace and a Workspace's core, at the release, not npm update", async () => {
     const root = await workspace("0.1.0");
-    const status = updateStatus({ pluginRoot: PLUGIN, workspace: root, core: { folder: path.join(root, "node_modules", CORE_PACKAGE), from: "the Workspace's node_modules", version: "0.1.0" }, latest: "0.2.0" });
+    // Newer than this checkout's plugin whatever release it is at, so a version bump can't catch it up.
+    const latest = nextMinor(OURS);
+    const status = updateStatus({ pluginRoot: PLUGIN, workspace: root, core: { folder: path.join(root, "node_modules", CORE_PACKAGE), from: "the Workspace's node_modules", version: "0.1.0" }, latest });
     expect(status.upToDate).toBe(false);
     expect(status.core).toMatchObject({ version: "0.1.0", behind: true });
     expect(status.packages).toEqual({ [CORE_PACKAGE]: "^0.1.0", [HOST]: "^0.1.0" });
-    expect(status.commands.workspace).toBe(`npm install ${CORE_PACKAGE}@0.2.0 ${HOST}@0.2.0`);
+    expect(status.commands.workspace).toBe(`npm install ${CORE_PACKAGE}@${latest} ${HOST}@${latest}`);
     // The plugin here is in this checkout, so its update is the author's git pull, not a command.
     expect(status.plugin).toMatchObject({ install: "checkout", behind: true });
     expect(status.commands.plugin).toBeUndefined();
-    expect(updateNotice(status)).toBe(`sc2-adjutant 0.2.0 is out (the plugin is ${OURS}, core is 0.1.0). Run /sc2-adjutant:update to update.`);
+    expect(updateNotice(status)).toBe(`sc2-adjutant ${latest} is out (the plugin is ${OURS}, core is 0.1.0). Run /sc2-adjutant:update to update.`);
   });
 
   it("is up to date when nothing is older than the release, a newer plugin included", () => {
