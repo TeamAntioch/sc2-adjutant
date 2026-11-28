@@ -18,16 +18,23 @@ runs:
         node-version: 24
         cache: pnpm
     # A compile turns placeholder voices into Ogg Vorbis with ffmpeg, as on an author's machine.
-    # Windows takes BtbN's 9.0 build (the one ffmpegInstallHint names) straight from GitHub's
-    # releases: Chocolatey's feed answered 503 often enough to fail the job before any test ran.
+    # Windows takes BtbN's newest 9.x build straight from GitHub's releases: Chocolatey's feed
+    # answered 503 often enough to fail the job before any test ran. The name is looked up in the
+    # latest release each run, since BtbN replaces the 9.0 build with 9.1 and so on (a fixed
+    # ffmpeg-n9.0-latest name went 404 on 2026-11-28).
     - name: Install ffmpeg
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         case "$RUNNER_OS" in
           Linux) sudo apt-get update -q && sudo apt-get install -y -q ffmpeg ;;
           macOS) brew install ffmpeg ;;
           Windows)
-            build=ffmpeg-n9.0-latest-win64-gpl-9.0
+            build=$(gh release view latest --repo BtbN/FFmpeg-Builds --json assets --jq '.assets[].name' | grep -E '^ffmpeg-n9\.[0-9]+-latest-win64-gpl-9\.[0-9]+\.zip$' | sort -V | tail -n 1)
+            build=${build%.zip}
+            test -n "$build" || { echo "No ffmpeg 9.x win64 build in BtbN's latest release"; exit 1; }
+            echo "ffmpeg build: $build"
             curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/ffmpeg.zip" "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$build.zip"
             unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP"
             echo "$RUNNER_TEMP/$build/bin" >> "$GITHUB_PATH"
