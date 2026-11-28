@@ -199,6 +199,7 @@ Sources:
 ### VoVanRusLvSC2/SC2Editor-MCP-Codex
 
 - **What:** an MCP server for the StarCraft II Editor, compared with ours in issue #735 (commit `4b230ed`). Windows-centred. Only the tickets' descriptions of it were used, none of its code or text.
+- **Renamed:** VoVanRusLvSC2/SC2EditorMCP. Compared again on 2026-11-28 (commit `a754abb`), from its documentation and source layout; the five tickets that came of it (#166-#170) were built from their own descriptions.
 - **Language / licence:** its licence covers its code and documentation (per #738): read it, don't copy it; re-implement from the idea.
 - **Use:**
   - A source of rules about how the Editor loads Triggers and Galaxy, unverified on the Mac. Seven of them (issue #738) are checked in `editor-trigger-rules.md`; cite it as the source of the rule list.
@@ -216,6 +217,7 @@ Sources:
   - The idea of placement statistics for the Style Pack (issue #747): doodad density per tileset and vegetation-to-texture pairs, computed here from our own maps by `npm run placement-stats` and recorded in `placement-stats.md`. The ticket's own wording was the only source; none of their numbers, code or text was used.
   - The idea of cross-checking our cutscene support against Blizzard's Cutscene Editor manual and listing what we cover, check or ignore (issue #750), built from the Editor's own files instead, since the manual was not read: `cutscene-coverage.md` with `npm run cutscene-census`. Idea only; none of their code or text was used, and their Heroes-file format claims were not used. Needs a read of the manual to finish the comparison; gaps are not filed as tickets.
   - The idea of checking MapInfo's player table and option bits against Blizzard's melee maps (issue #746), recorded in `mapinfo-checks.md`: our melee writer matches the ladder maps, and the sc2-file-format-docs layout is cited as the layout's source. Idea only; none of their code or text was used.
+  - Compile-time feedback on the generated Galaxy (#170). That project gets compiler errors from the Editor itself; ours is a static native-call check instead (`packages/core/src/triggers/native-calls.ts`, [galaxy-natives.md](./galaxy-natives.md#the-native-call-check)). Every compile that writes triggers, and `check_workspace`, checks each call in a `MapScript.galaxy` against the trigger library data and the libraries in reach: a known function, with the right number of arguments. Idea only; none of its code or text was used.
 
 ### Blizzard/s2client-proto
 
