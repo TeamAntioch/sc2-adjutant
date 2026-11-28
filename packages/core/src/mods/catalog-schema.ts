@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { type FieldStruct, type FieldValue, isCommentItem, isCommentKey } from "../domain/catalog-fields.js";
 import { GAME_DATA_DIR } from "../domain/mod-blueprint.js";
+import { enumNames, NUMBER } from "./catalog-enums.js";
 import { type GenericEntry, genericEntryKey } from "./generic-entries.js";
 
 /** A field's shape: its attributes, each with its kind of value, and its nested fields; any when only its name is known. */
@@ -18,9 +19,8 @@ export type FieldShape = { readonly attributes?: Readonly<Record<string, ValueKi
 
 /**
  * number, asset (a file path), link:<Catalog> (an entry id), enum:<Enum> (a name, or a list of
- * names, of that enum, whose whole list the game's headers give), names:<Enum>+<Enum>… (names of
- * any of those enums, when the field could be any of them or its enum's list is the Editor's
- * alone), string (anything else), any (seen only empty or as a token).
+ * names, of that enum, when it's sure and the game's headers list it), names:<Enum>+<Enum>… (names
+ * of any of those enums, when which one, or its list, isn't sure), string (anything else), any (seen only empty or as a token).
  */
 export type ValueKind = "number" | "asset" | "string" | "any" | `link:${string}` | `enum:${string}` | `names:${string}`;
 
@@ -30,6 +30,8 @@ export type CatalogSchema = {
   readonly classes: Readonly<Record<string, { readonly catalog: string; readonly fields: readonly string[] }>>;
   /** The names of each enum a kind names. */
   readonly enums: Readonly<Record<string, readonly string[]>>;
+  /** The names the Warcraft III co-op mods write in an enum's fields that the enum hasn't. */
+  readonly coopNames: Readonly<Record<string, readonly string[]>>;
 };
 
 const SCHEMA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/catalog-schema.json");
@@ -50,8 +52,6 @@ export function entryFile(entry: Pick<GenericEntry, "catalog" | "file">, schema 
   return entry.file ?? (own === undefined ? undefined : `${GAME_DATA_DIR}${own}`);
 }
 
-/** A number as the game reads one: an integer or a decimal, with an exponent or not. Shared with scripts/build-catalog-schema.mjs. */
-export const NUMBER = /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 /** A value standing for another until the game reads it: a ##token##, a $const, or empty. Shared with scripts/build-catalog-schema.mjs. */
 export const token = (value: string): boolean => value === "" || value.includes("##") || value.startsWith("$") || value.includes("{");
 
@@ -68,31 +68,34 @@ function wrongKind(kind: ValueKind, value: string | number): string | undefined 
 }
 
 /**
- * Checks `value` at `where` against an enum kind: each name it holds (one, or a list split at , and
- * ;, where - is a target filter's empty side) must be one of the enum's. A name the enum spells in
- * another case is warned of. Another name is refused for enum:<Enum>, whose list is whole, and
- * warned of for names:<Enum>+…, which may not be the field's enum or whole. A number passes, as an
+ * Checks `value` at `where` against an enum kind: each name it holds (one, or a list) must be one of
+ * the enum's. Another name is refused only for enum:<Enum>, and not when it differs only in case,
+ * is names of the enum with spaces between, or is one the Warcraft III co-op mods write in the
+ * enum's fields: those are warned of, as any other is for names:<Enum>+…. A number passes, as an
  * array's index by number, and so does a token.
  */
-function checkEnum(where: string, kind: ValueKind, value: string | number, enums: CatalogSchema["enums"], found: SchemaFindings): void {
+function checkEnum(where: string, kind: ValueKind, value: string | number, schema: CatalogSchema, found: SchemaFindings): void {
   const certain = kind.startsWith("enum:");
   if (!certain && !kind.startsWith("names:")) return;
   const text = String(value);
   if (token(text) || NUMBER.test(text)) return;
   const names = kind.slice(kind.indexOf(":") + 1).split("+");
-  const allowed = names.flatMap((name) => enums[name] ?? []);
-  if (allowed.length === 0) return;
+  const allowed = names.flatMap((name) => schema.enums[name] ?? []);
   const exact = new Set(allowed);
-  for (const name of text.split(/[,;]/).map((part) => part.trim())) {
-    if (name === "" || name === "-" || exact.has(name)) continue;
-    const spelt = allowed.find((other) => other.toLowerCase() === name.toLowerCase());
-    if (spelt) {
-      found.warnings.push(`${where} holds ${JSON.stringify(name)}, which ${list(names)} spells ${spelt}: write it as the game's data does`);
-      continue;
+  const spelling = new Map(allowed.map((name) => [name.toLowerCase(), name]));
+  for (const name of enumNames(text)) {
+    if (exact.has(name)) continue;
+    const held = `${where} holds ${JSON.stringify(name)}`;
+    const spelt = spelling.get(name.toLowerCase());
+    const parts = name.split(/\s+/).map((part) => spelling.get(part.toLowerCase()));
+    if (spelt !== undefined) found.warnings.push(`${held}, which ${list(names)} spells ${spelt}: write it as the game's data does`);
+    else if (parts.length > 1 && parts.every((part) => part !== undefined)) found.warnings.push(`${held}, names of ${list(names)} with spaces between: elsewhere the game's data writes ${parts.join(",")}`);
+    else {
+      const outside = `${held}, which isn't a name of ${list(names)} (nearest: ${closest(name, allowed).join(", ")})`;
+      if (!certain) found.warnings.push(`${outside}: the game's data writes ${names.length === 1 ? "its" : "their"} names here; if it isn't a typo, the field may take a name the schema lacks`);
+      else if (schema.coopNames[names[0]!]?.includes(name)) found.warnings.push(`${outside}: only the Warcraft III co-op mods write it`);
+      else found.problems.push(outside);
     }
-    const outside = `${where} holds ${JSON.stringify(name)}, which isn't a name of ${list(names)} (nearest: ${closest(name, allowed).join(", ")})`;
-    if (certain) found.problems.push(outside);
-    else found.warnings.push(`${outside}: the game's data writes ${names.length === 1 ? "its" : "their"} names here; if it isn't a typo, the schema's ${names.length === 1 ? "list" : "lists"} may lack it`);
   }
 }
 
@@ -148,31 +151,31 @@ export function schemaCheck(entry: GenericEntry, schema = catalogSchema()): Sche
       found.problems.push(`${name}: ${entry.class} has no field ${field}${nearest(field, cls.fields)}`);
       continue;
     }
-    checkValue(`${name}: ${field}`, value, catalog.fields[field] ?? { any: true }, schema.enums, found);
+    checkValue(`${name}: ${field}`, value, catalog.fields[field] ?? { any: true }, schema, found);
   }
   return found;
 }
 
 /** Checks `value` at `where` against `shape`, into `found`; a field given as a value is its value attribute. */
-function checkValue(where: string, value: FieldValue, shape: FieldShape, enums: CatalogSchema["enums"], found: SchemaFindings): void {
+function checkValue(where: string, value: FieldValue, shape: FieldShape, schema: CatalogSchema, found: SchemaFindings): void {
   if (shape.any) return;
   if (Array.isArray(value)) {
     for (const [index, item] of value.entries()) {
       if (isCommentItem(item)) found.problems.push(...commentProblems(`${where}[${index}]`, item.$comment));
-      else checkValue(`${where}[${index}]`, item, shape, enums, found);
+      else checkValue(`${where}[${index}]`, item, shape, schema, found);
     }
     return;
   }
   if (typeof value === "string" || typeof value === "number") {
     const kind = shape.attributes?.value ?? shape.fields?.value?.attributes?.value;
     if (kind === undefined) found.problems.push(`${where} is a structure (${describe(shape)}), not a value: give it as an object`);
-    else checkScalar(where, kind, value, enums, found);
+    else checkScalar(where, kind, value, schema, found);
     return;
   }
   for (const [key, member] of Object.entries(value as FieldStruct)) {
     if (key === "$text") {
       if (shape.text === undefined) found.problems.push(`${where} has no text`);
-      else if (typeof member === "string" || typeof member === "number") checkEnum(where, shape.text, member, enums, found);
+      else if (typeof member === "string" || typeof member === "number") checkEnum(where, shape.text, member, schema, found);
       continue;
     }
     if (isCommentKey(key)) {
@@ -183,7 +186,7 @@ function checkValue(where: string, value: FieldValue, shape: FieldShape, enums: 
     const asAttribute = shape.attributes?.[key] ?? shape.fields?.[key]?.attributes?.value ?? (shape.fields?.[key]?.any ? "any" : undefined) ?? ARRAY_ATTRIBUTES[key];
     if (typeof member === "string" || typeof member === "number") {
       if (asAttribute === undefined) found.problems.push(`${where} has no field ${key}${nearest(key, known(shape))}`);
-      else checkScalar(key === "value" ? where : `${where}.${key}`, asAttribute, member, enums, found);
+      else checkScalar(key === "value" ? where : `${where}.${key}`, asAttribute, member, schema, found);
       continue;
     }
     const nested = shape.fields?.[key] ?? (asAttribute === undefined ? undefined : { attributes: { value: asAttribute } });
@@ -191,15 +194,15 @@ function checkValue(where: string, value: FieldValue, shape: FieldShape, enums: 
       found.problems.push(`${where} has no field ${key}${nearest(key, known(shape))}`);
       continue;
     }
-    checkValue(`${where}.${key}`, member, nested, enums, found);
+    checkValue(`${where}.${key}`, member, nested, schema, found);
   }
 }
 
 /** Checks a scalar `value` at `where` against `kind`: of the kind, then, for an enum, one of its names. */
-function checkScalar(where: string, kind: ValueKind, value: string | number, enums: CatalogSchema["enums"], found: SchemaFindings): void {
+function checkScalar(where: string, kind: ValueKind, value: string | number, schema: CatalogSchema, found: SchemaFindings): void {
   const wrong = wrongKind(kind, value);
   if (wrong) found.problems.push(`${where} ${wrong}`);
-  else checkEnum(where, kind, value, enums, found);
+  else checkEnum(where, kind, value, schema, found);
 }
 
 /** The problems of a comment's text `value` at `where`: one XML lets a comment hold, with no -- and no - at its end. */
