@@ -149,7 +149,7 @@ A purpose-level piece of campaign presentation, such as a boss bar, a toast, a c
 _Avoid_: Widget, HUD element, frame tree
 
 **Data Schema**:
-The game's catalogs, the classes in each, each class's fields and the kind of value each field holds, read from the install's own catalogs (`docs/reference/catalog-schema.md`), that a Generic Entry is checked against.
+The game's catalogs, the classes in each, each class's fields and the kind of value each field holds (the names of an enum among them), read from the install's own catalogs (`docs/reference/catalog-schema.md`), that a Generic Entry is checked against.
 _Avoid_: XSD, catalog definition
 
 **Kept Reference**:

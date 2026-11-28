@@ -21,8 +21,11 @@
 // A field's shape is pooled over its catalog: one field name in one catalog is one structure. A
 // nested field also takes the fields the Editor's strings name for its structures, shape unknown:
 // S<X>, those naming most of its members, and the STRUCTURES table. Value kinds: number, asset (a file
-// path), link:<Catalog> (an entry id of that catalog), string (anything else: enum names,
-// vectors, text), any (seen only empty or as a token).
+// path), link:<Catalog> (an entry id of that catalog), enum:<Enum> (names of that enum, whose
+// whole list the headers give), names:<Enum>+… (names of one of several enums, or of one only the
+// Editor's strings list), string (anything else: vectors, text, names of no enum known), any (seen
+// only empty or as a token). The enums' names are the headers' E<Enum> sections and the Editor's
+// EDSTR_ENUMVAL_ strings.
 //
 // Usage: with a CASC extractor named in SC2_CASC_TOOL (tools/README.md),
 //   node packages/core/scripts/build-catalog-schema.mjs "/Applications/StarCraft II"
@@ -61,6 +64,24 @@ for (const file of (await readdir(headers)).sort()) {
   catalogs.set(name, new Set([...text.matchAll(/^const string c_classId\w+Name = "(\w+)";/gm)].map((match) => match[1])));
 }
 const catalogByFile = new Map([...catalogs.keys()].map((name) => [`${name.toLowerCase()}data.xml`, name]));
+
+// The game's enums, from the same headers: each `//  E<Name>` section lists its values' names
+// (const string c_<value>Name = "<name>"), generated from the definition, so each list is whole.
+const enums = new Map(); // enum → { names: Set, header: whether the headers list it }
+for (const file of (await readdir(headers)).sort()) {
+  let current;
+  for (const line of (await readFile(path.join(headers, file), "utf8")).split(/\r?\n/)) {
+    const section = /^\/\/\s+(E\w+)\s*$/.exec(line)?.[1];
+    if (section) {
+      current = section.startsWith("EClassId") ? undefined : section;
+      if (current && !enums.has(current)) enums.set(current, { names: new Set(), header: true });
+      continue;
+    }
+    const value = /^const string c_\w+Name = "(\w+)";/.exec(line)?.[1];
+    if (current && value) enums.get(current).names.add(value);
+  }
+}
+for (const [name, { names }] of enums) if (names.size === 0) enums.delete(name);
 
 // Every catalog file in the storage.
 async function* walk(dir) {
@@ -110,28 +131,38 @@ for (const { entries } of parsed) {
 
 // Observed fields: per class, its top-level field names; per catalog, each field's shape.
 const MAX_VALUES = 400;
-const newShape = () => ({ attributes: new Map(), children: new Map(), text: undefined });
+// names: each attribute's values outside the Warcraft III co-op mods, for telling its enum (below).
+const newShape = () => ({ attributes: new Map(), names: new Map(), children: new Map(), text: undefined, textNames: undefined });
 const shapes = new Map([...catalogs.keys()].map((name) => [name, new Map()]));
 const classFields = new Map();
 const unknownClasses = new Map();
 const note = (values, value) => {
   if (values.size < MAX_VALUES) values.add(value);
 };
-function observe(shape, node) {
+function observe(shape, node, war3) {
   for (const [key, value] of node.attributes) {
     if (!shape.attributes.has(key)) shape.attributes.set(key, new Set());
     note(shape.attributes.get(key), value);
+    if (war3) continue;
+    if (!shape.names.has(key)) shape.names.set(key, new Set());
+    note(shape.names.get(key), value);
   }
   if (node.text.trim() !== "") {
     shape.text ??= new Set();
     note(shape.text, node.text.trim());
+    if (!war3) note((shape.textNames ??= new Set()), node.text.trim());
   }
   for (const child of node.children) {
     if (!shape.children.has(child.name)) shape.children.set(child.name, newShape());
-    observe(shape.children.get(child.name), child);
+    observe(shape.children.get(child.name), child, war3);
   }
 }
-for (const { entries } of parsed) {
+// The Warcraft III co-op mods write names carried over from Warcraft III that no enum of the game
+// has (TargetFilters' ward, tree, debris; lower-case air, structure), so their values don't count
+// in telling a field's enum.
+const WAR3 = `${path.sep}mods${path.sep}warcoop${path.sep}`;
+for (const { file, entries } of parsed) {
+  const war3 = file.includes(WAR3);
   for (const entry of entries) {
     const name = classCatalog.get(entry.name);
     if (!name) {
@@ -143,7 +174,7 @@ for (const { entries } of parsed) {
     for (const field of entry.children) {
       classFields.get(entry.name).add(field.name);
       if (!fields.has(field.name)) fields.set(field.name, newShape());
-      observe(fields.get(field.name), field);
+      observe(fields.get(field.name), field, war3);
     }
   }
 }
@@ -156,6 +187,19 @@ for (const match of strings.matchAll(/^EDSTR_FIELDNAME_([CS][A-Za-z0-9]+)_(\w+)=
   declared.get(match[1]).add(match[2]);
 }
 
+// The Editor's enums: EDSTR_ENUMNAME_E<Name> names one, and EDSTR_ENUMVAL_e_<name><Value> each of
+// the values it shows (e_unitFlagUnselectable: EUnitFlag's Unselectable), read by the longest
+// enum prefix. They add to the headers' lists (the Editor's Unknown, which the headers leave out)
+// and give the enums the headers don't list, which aren't known to be whole.
+const editorEnums = [...strings.matchAll(/^EDSTR_ENUMNAME_(E\w+)=/gm)].map((match) => ({ name: match[1], prefix: `e_${match[1][1].toLowerCase()}${match[1].slice(2)}` }));
+editorEnums.sort((a, b) => b.prefix.length - a.prefix.length);
+for (const [, value] of strings.matchAll(/^EDSTR_ENUMVAL_(e_\w+)=/gm)) {
+  const owner = editorEnums.find(({ prefix }) => value.startsWith(prefix) && value.length > prefix.length);
+  if (!owner) continue;
+  if (!enums.has(owner.name)) enums.set(owner.name, { names: new Set(), header: false });
+  enums.get(owner.name).names.add(value.slice(owner.prefix.length));
+}
+
 /** The classes whose names `className` extends, nearest first: CAbilEffectTarget → CAbilEffect, CAbil. */
 const ancestors = (className) => {
   const words = className.slice(1).match(/[A-Z][a-z0-9]*|[A-Z]+(?![a-z])/g) ?? [];
@@ -166,7 +210,7 @@ const ancestors = (className) => {
 
 // Value kinds.
 const ASSET = /[\\/][^\\/]*\.(m3|m3a|m3h|dds|tga|png|jpg|ogg|wav|mp3|fxa|ttf|otf|sc2bank|sc2layout|sc2cutscene|sc2style|txt|xml|wem|bnk)$/i;
-function kind(values) {
+function kind(values, names = new Set()) {
   const real = [...values].filter((value) => !token(value));
   if (real.length === 0) return "any";
   if (real.every((value) => NUMBER.test(value))) return "number";
@@ -179,7 +223,25 @@ function kind(values) {
     }
     if (best) return `link:${best.name}`;
   }
-  return "string";
+  return enumKind([...names].filter((value) => !token(value))) ?? "string";
+}
+// Enum kinds. A value holds one name or a list of them, split at , and ; (TargetFilters'
+// "Ground,Visible;Self", with - for an empty side). The enums that could be a field's are those
+// holding every name Blizzard writes in it (outside the Warcraft III co-op mods), when at least two
+// of those names aren't numbers (EAnimProp's 00 to 99 aren't a vector's 56,48). When only one of
+// the game's enums could be, and the headers give its whole list, the field is that enum,
+// enum:<Name>, and the check refuses another name. Otherwise it's names:<Name>+<Name>…, the enums
+// that could be, and the check only warns of a name none of them has.
+const enumNames = (value) => value.split(/[,;]/).map((part) => part.trim()).filter((part) => part !== "" && part !== "-");
+const enumsUsed = new Set();
+function enumKind(real) {
+  const names = [...new Set(real.flatMap(enumNames))];
+  if (names.filter((name) => !NUMBER.test(name)).length < 2) return undefined;
+  const could = [...enums].filter(([, set]) => names.every((name) => set.names.has(name)));
+  if (could.length === 0) return undefined;
+  for (const [name] of could) enumsUsed.add(name);
+  if (could.length === 1 && could[0][1].header) return `enum:${could[0][0]}`;
+  return `names:${could.map(([name]) => name).sort().join("+")}`;
 }
 const sortedObject = (entries) => Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 // The Editor's structures, by name: S<Name> → its fields.
@@ -237,9 +299,9 @@ function addStructFields(name, shape, where) {
 function shapeJson(shape) {
   if (!shape) return { any: true };
   const out = {};
-  if (shape.attributes.size) out.attributes = sortedObject([...shape.attributes].map(([key, values]) => [key, kind(values)]));
+  if (shape.attributes.size) out.attributes = sortedObject([...shape.attributes].map(([key, values]) => [key, kind(values, shape.names.get(key))]));
   if (shape.children.size) out.fields = sortedObject([...shape.children].map(([key, child]) => [key, shapeJson(child)]));
-  if (shape.text) out.text = kind(shape.text);
+  if (shape.text) out.text = kind(shape.text, shape.textNames);
   return out;
 }
 
@@ -304,8 +366,10 @@ for (const name of [...catalogs.keys()].sort()) {
     fields: sortedObject([...fields].map(([field, shape]) => [field, shape ? shapeJson(shape) : { any: true }])),
   };
 }
+// The names of each enum a field's kind names, whole for enum:<Name>, as far as the Editor shows for names:<Name>.
+out.enums = sortedObject([...enumsUsed].map((name) => [name, [...enums.get(name).names].sort()]));
 
 await writeFile(OUTPUT, `${JSON.stringify(out)}\n`);
-console.log(`${OUTPUT}: ${Object.keys(out.catalogs).length} catalogs, ${Object.keys(classes).length} classes, from ${parsed.length} catalog files (build ${out.build})`);
+console.log(`${OUTPUT}: ${Object.keys(out.catalogs).length} catalogs, ${Object.keys(classes).length} classes, ${Object.keys(out.enums).length} enums, from ${parsed.length} catalog files (build ${out.build})`);
 const skipped = [...unknownClasses].sort((a, b) => b[1] - a[1]);
 if (skipped.length) console.log(`Root elements that aren't classes, skipped: ${skipped.map(([name, count]) => `${name} (${count})`).join(", ")}`);

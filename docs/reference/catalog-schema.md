@@ -11,6 +11,7 @@ The game ships no machine-readable schema. Its catalog definitions (Blizzard's o
 | Classes per catalog | `mods/core.sc2mod/base.sc2data/triggerlibs/gamedata/<Catalog>.galaxy`, the headers "generated from `<Catalog>.xml` using GalaxyHeader.xtc" | The catalogs (107) and the classes in each (`EClassId…`: 642). A catalog that lists none (ActorSupport, Error) takes the classes found in its own `<catalog>data.xml` files. |
 | Field names | `mods/core.sc2mod/enus.sc2data/localizeddata/editor/editorcatalogstrings.txt` | `EDSTR_FIELDNAME_<Class>_<Field>`: every field the Editor shows, used or not, under the class that declares it. `EDSTR_FIELDNAME_S<Struct>_<Field>` names the fields of nested structures. |
 | Field shapes and value kinds | Every GameData catalog file in the storage (3,780 files: every mod, campaign and map, the Warcraft III mods included) | For each field, the attributes and nested fields Blizzard writes it with, and the kind of value each attribute holds. |
+| Enums | The same headers' `//  E<Enum>` sections, and the Editor strings' `EDSTR_ENUMNAME_` and `EDSTR_ENUMVAL_` | Each enum's names: whole lists for the 124 the headers give (`EUnitFlag`, `ETargetFilter` …), and the names the Editor shows for the 705 it lists. See [Enum names](#enum-names). |
 
 How they combine:
 
@@ -23,7 +24,7 @@ How they combine:
   - **Its name:** `Modification` takes `SModification`'s.
   - **Its members:** the structures naming most of the members Blizzard writes it with, when that's at least two of them and at least half. A tie counts only when the tied structures are one family, named alike for two words or more. `CmdButtonArray`'s `DefaultButtonFace`, `Requirements` and `State` are `SAbilCmdButton`'s, so it takes `AutoQueueId`. `ImpactLocation`'s `Effect` and `Value` are each `SEffectWhich…` structure's, so it takes `History`. The Effect catalog's `Weapon` is `SEffectModifyWeapon`, so it takes `CooldownAmount`.
   - **A short table in the builder** (`STRUCTURES`), for fields neither of those tells. Blizzard writes only a `Value` in a validator's `Target` and in `RequireCasterUnit`. Those values are location names (`TargetUnitOrPoint`, `CasterPoint` …) and unit names (`Caster` …), so they are `SEffectWhichLocation` and `SEffectWhichUnit`, with their `Effect`. `CGameUI`'s `SoundData` holds `SSoundCategoryDefaults`' fields as well as `SSoundData`'s, since Blizzard writes `Volume`, `MixerPriority`, `DupeFadeOut` and others of them there.
-- **Value kinds**: `number`, `asset` (a file path such as `Assets\Units\…\X.m3`), `link:<Catalog>` (90% or more of at least three distinct values are entry ids of that catalog), `string` (enum names, vectors such as `0.1,0.2,0.3`, text), and `any` (seen only empty or as a token). A field the Editor names but no Blizzard entry writes is `{ "any": true }`: known, with its shape unchecked.
+- **Value kinds**: `number`, `asset` (a file path such as `Assets\Units\…\X.m3`), `link:<Catalog>` (90% or more of at least three distinct values are entry ids of that catalog), `enum:<Enum>` and `names:<Enum>+<Enum>…` (names of the game's enums, [below](#enum-names)), `string` (vectors such as `0.1,0.2,0.3`, text, and names of no enum the install lists), and `any` (seen only empty or as a token). A field the Editor names but no Blizzard entry writes is `{ "any": true }`: known, with its shape unchecked.
 
 ## What the check refuses
 
@@ -33,9 +34,37 @@ How they combine:
 - a class in the wrong catalog (`CWater is a class of the Water catalog, not Unit`);
 - an unknown field, at the top or nested (`CUnit has no field Wingspan`, `State has no field Depth`), with a case-insensitive "did you mean";
 - a value of the wrong kind: a non-number in a number field, or a link that holds whitespace or a path;
-- a value given where the field is a structure.
+- a value given where the field is a structure;
+- in an `enum:` field, a name the enum hasn't, with the three nearest it has (`FlagArray[0].index holds "Unselectible", which isn't a name of EUnitFlag (nearest: Unselectable, …)`).
+
+`schemaWarnings` gives what it doubts without refusing: a name outside a `names:` field's enums, and a name an enum spells in another case. `compile-mod`, and a Mission's compile of its Declared Content, list them with the compile's other warnings.
 
 A comment inside an entry is checked to be text XML lets a comment hold: a string with no `--` in it and no `-` at its end. Any field element may carry `index` and `removed`, as array entries do. A structure's scalar may be written either as an attribute or as a field of its own (`<Height value="…"/>`), since Blizzard writes both. Tokens pass every kind: `##id##`, `$const`, `{…}` and empty values.
+
+## Enum names
+
+Many fields hold a name from a closed set: a unit flag (`FlagArray index="Unselectable"`), a target filter (`TargetFilters value="Ground,Visible;Self,Missile"`), a damage kind. The schema used to record these as `string`, so a typo there passed the check and showed only in the Editor or the game (what either does with an unknown name isn't checked here). The schema therefore records, for such a field, which of the game's enums it takes, and the enum's names (`enums` in the JSON). Issue #167.
+
+**Where the names come from.** Two sources, both in the install:
+
+- **The headers.** Each `<Catalog>.galaxy` lists the enums its catalog's definition declares, as `//  EUnitFlag` and a `const string c_unitFlagUnselectableName = "Unselectable";` for each name. They're generated from Blizzard's own definitions, so each list is whole. 124 enums have one (four more, such as `EUnitCollide`, list only numbers, and are left out).
+- **The Editor's strings.** `EDSTR_ENUMNAME_E<Enum>` names 705 enums, and `EDSTR_ENUMVAL_e_<enum><Name>` each name it shows (`e_unitFlagUnselectable`), read by the longest enum prefix. They add `Unknown`, which the Editor shows and the headers leave out, to the headers' lists, and they give the enums the headers don't have (`ECooldownLocation`, `EAbilBuildFlag` …). Those lists aren't known to be whole: the Editor may not show every name the game takes.
+
+**Which enum a field takes.** Nothing in the install says, so the builder tells it from what Blizzard writes. A value holds one name, or a list of them split at `,` and `;` (`-` is a target filter's empty side). The enums that could be the field's are those holding every name written there, when at least two of those names aren't numbers (`EAnimProp`'s `00` to `99` would otherwise match a vector such as `56,48`). Then:
+
+- **`enum:<Enum>`**: only one enum could be, and the headers give its whole list. A name outside it is **refused**. 146 fields, such as `FlagArray`'s `index` (`EUnitFlag`), `TargetFilters` and the other filters (`ETargetFilter`), a damage response's `Kind` (`EDamageKind`) and a sound's `Category` (`ESoundCategory`).
+- **`names:<Enum>+<Enum>…`**: several enums could be (`PlaneArray`'s `index` is a name of `EHeightMap`, `EPlane` and `ETargetFilter`), or the one that could is the Editor's alone. A name none of them has is only **warned** of. 364 fields.
+- **`string`**: no enum holds every name, or fewer than two names that aren't numbers are written. No check. That includes fields of open sets (ids, bank names, animation names with spaces) and fields whose names come from several enums at once, which pooling over the catalog makes: the Abil catalog's `FlagArray` is a different enum in each ability class.
+
+A name that differs from the enum's only in case is warned of, never refused: whether the game reads names in any case isn't checked. A number passes an enum field, as an array's index by number may, and tokens pass as they do everywhere.
+
+**The Warcraft III co-op mods** (`mods/warcoop/…`) write names no enum of the game has, carried over from Warcraft III: `TargetFilters` with `ward`, `tree`, `debris`, `allies` and lower-case `air` and `structure`, and unit flags `peon` and `townhall`. Their values aren't counted in telling a field's enum, and their entries would fail the check: converting a mod copied from them leaves those entries Kept, naming each name.
+
+**Limits.**
+
+- A set seen in stock data can be short of what the game takes. That's why only a whole header list refuses. An Editor-only list may lack a name the game reads, so it warns, and the warning says the list may lack it.
+- Which enum a field takes is inferred. A wrong one is possible where the field's real enum isn't among the install's lists but another happens to hold every name Blizzard writes there. The `names:` tier keeps every enum that could be, to keep that rare, and none of Blizzard's own entries outside the Warcraft III co-op mods fails or warns: on 2026-11-28 (build 98310), the check over all 228,110 entries the schema takes, from every mod, campaign and map in the storage, refused none and warned of none outside them.
+- The check doesn't know which names a game build added or dropped: it is as current as the install the schema was read from.
 
 ## Comments and class defaults
 
@@ -81,4 +110,4 @@ pnpm --filter @team-antioch/sc2-adjutant run build
 node packages/core/scripts/build-catalog-schema.mjs "/Applications/StarCraft II"
 ```
 
-The JSON records the build it was read from (`build`, `B98310` now). Commit the regenerated file with the patch's other data changes, then run the mod tests and a `convert-entries` pass over a Workspace mod to see what moved.
+The JSON records the build it was read from (`build`, `B98310` now). Commit the regenerated file with the patch's other data changes, then run the mod tests and a `convert-entries` pass over a Workspace mod to see what moved. The builder prints how many enums the fields take; a field that moves from `enum:` to `names:` or `string`, or back, shows in the diff of its kind.

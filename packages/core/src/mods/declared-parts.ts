@@ -20,7 +20,7 @@ import { LOCALIZED_STRINGS_FILE, type Strings } from "../domain/entry-strings.js
 import { catalogEntries } from "../map/catalog-entries.js";
 import { stringLines } from "../map/package-elements.js";
 import { missingHotkeyWarnings, modHotkeyKeys } from "./button-hotkeys.js";
-import { CatalogSchemaError, catalogSchema, entryFile, schemaProblems } from "./catalog-schema.js";
+import { CatalogSchemaError, catalogSchema, entryFile, schemaCheck } from "./catalog-schema.js";
 import { entryAssetPaths, type FoundFile, genericEntryAssetWarnings } from "./custom-doodads.js";
 import { dataRuleWarnings } from "./data-rules.js";
 import { entryStringProblems } from "./entry-strings.js";
@@ -64,6 +64,7 @@ export async function genericEntries(
   const byFile = new Map<string, GenericEntry[]>();
   const strings: { from: string; entry: GenericEntry }[] = [];
   const problems: string[] = [];
+  const schemaWarnings: string[] = [];
   const seen = new Map<string, string>();
   const sources: { readonly from: string; readonly list: readonly GenericEntry[] }[] = [];
   for (const { source: from } of declared.entries) sources.push({ from, list: readGenericEntries((await source(from)).toString("utf8"), from) });
@@ -73,8 +74,10 @@ export async function genericEntries(
   for (const { from, entries } of shapes) sources.push({ from, list: entries });
   for (const { from, list } of sources) {
     for (const entry of list) {
-      const fits = [...schemaProblems(entry, schema), ...entryStringProblems(entry)];
+      const check = schemaCheck(entry, schema);
+      const fits = [...check.problems, ...entryStringProblems(entry)];
       problems.push(...fits.map((problem) => `${from}: ${problem}`));
+      schemaWarnings.push(...check.warnings.map((warning) => `${from}: ${warning}`));
       if (fits.length > 0) continue;
       if (entry.strings) strings.push({ from, entry });
       const file = entryFile(entry, schema)!;
@@ -91,7 +94,7 @@ export async function genericEntries(
   const written = sources.map(({ from, list }) => ({ from, entries: list }));
   // The files are looked for only when an entry names one.
   const assetWarnings = own.some((entry) => entryAssetPaths(entry).length > 0) ? await assetFiles().then(({ find, lookedIn }) => genericEntryAssetWarnings(own, find, lookedIn)) : [];
-  return { byFile, strings, warnings: [...dataRuleWarnings(written), ...missingHotkeyWarnings(written, modHotkeyKeys(written, declared.strings, keptHotkeys)), ...assetWarnings] };
+  return { byFile, strings, warnings: [...schemaWarnings, ...dataRuleWarnings(written), ...missingHotkeyWarnings(written, modHotkeyKeys(written, declared.strings, keptHotkeys)), ...assetWarnings] };
 }
 
 /**
