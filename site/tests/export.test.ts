@@ -3,6 +3,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { slugOf } from "../lib/slug";
+
 const OUT = new URL("../out/", import.meta.url);
 
 const TABS = [
@@ -92,6 +94,19 @@ describe("the static export", () => {
     const images = [...page("tutorials/height-tuning").matchAll(/<img [^>]*src="(\/height-tuning\/[^"]+)"/g)].map((m) => m[1]!);
     expect(images).toEqual(["/height-tuning/page.jpg", "/height-tuning/crush25.jpg", "/height-tuning/inverted25.jpg"]);
     for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
+  });
+
+  it("renders the repo's CHANGELOG.md as the Changelog page, linked from the page tree and the footer", () => {
+    const changelog = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
+    const latest = /^## (.+)$/m.exec(changelog)?.[1] ?? "";
+    const html = page("changelog");
+    expect(html).toContain('<h1>Changelog</h1>');
+    expect(html).toContain(`<h2 id="${slugOf(latest)}">${latest}</h2>`);
+    expect(html).toContain("<h3>Features</h3>");
+    const tree = /<nav aria-label="Pages".*?<\/nav>/s.exec(page("install"))?.[0] ?? "";
+    expect(tree).toContain('href="/changelog/"');
+    const footer = /<footer.*?<\/footer>/s.exec(page(""))?.[0] ?? "";
+    expect(footer).toContain('href="/changelog/"');
   });
 
   it("gives a hand-written page's headings ids, for on-this-page links", () => {

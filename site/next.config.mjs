@@ -6,7 +6,8 @@ import createMDX from "@next/mdx";
 // package.json for the version it shows.
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-const withMDX = createMDX({});
+// .md as well as .mdx, for the repo's CHANGELOG.md, which the Changelog page imports.
+const withMDX = createMDX({ extension: /\.mdx?$/ });
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

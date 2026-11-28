@@ -94,6 +94,28 @@ jobs:
             site/node_modules/.vite/vitest
           key: vitest-${{ runner.os }}-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # A pull request that changes a package says what changed in a changeset, which the next release's
+  # CHANGELOG.md section is written from (docs/releasing.md). A change no mapper would notice adds an
+  # empty one (`pnpm changeset --empty`). Against the pull request's base, so a stack's layer needs
+  # only its own. The Version Packages pull request consumes them, so it is the one that skips this.
+  changeset:
+    name: Changeset
+    if: ${{ !github.event.repository.private && github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # The changesets CLI only: no package needs building to read the changesets.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec changeset status --since=origin/${{ github.base_ref }}
+
   # Whether this run tests on macOS: every run but a pull request's, and a pull request that changes
   # the macOS Host, a package.json, pnpm's lockfile or workspace file, or anything under .github.
   macos-needed:
