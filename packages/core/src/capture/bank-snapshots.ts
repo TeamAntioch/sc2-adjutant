@@ -11,6 +11,8 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { COMBAT_BANK } from "../triggers/combat-test-triggers.js";
+
 /** The runs kept in the cache, newest first, once pruned. */
 export const KEPT_BANK_RUNS = 5;
 
@@ -60,14 +62,23 @@ const banksCache = (cacheDir: string): string => path.join(cacheDir, "banks");
 const runFolder = (cacheDir: string, id: string): string => path.join(banksCache(cacheDir), id);
 const recordFile = (cacheDir: string, id: string): string => path.join(runFolder(cacheDir, id), "run.json");
 
-/** The files under `root`, as paths relative to it with forward slashes. */
+/**
+ * Banks the tool's own test maps save, by file name: a combat test copy's results (ADR-0029). They
+ * aren't the author's, so no run compares, reports, restores or rolls them back, and no fixture
+ * holds them. Each copy's results carry a token of its own, so one left in the folder is never
+ * read as a later copy's.
+ */
+export const TOOL_BANKS: readonly string[] = [`${COMBAT_BANK}.SC2Bank`];
+const isToolBank = (file: string): boolean => TOOL_BANKS.some((bank) => bank.toLowerCase() === path.basename(file).toLowerCase());
+
+/** The files under `root`, as paths relative to it with forward slashes, the tool's own banks left out. */
 async function listFiles(root: string, relative = ""): Promise<string[]> {
   if (!existsSync(path.join(root, relative))) return [];
   const found: string[] = [];
   for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
     const child = relative ? `${relative}/${entry.name}` : entry.name;
     if (entry.isDirectory()) found.push(...(await listFiles(root, child)));
-    else if (entry.isFile()) found.push(child);
+    else if (entry.isFile() && !isToolBank(child)) found.push(child);
   }
   return found.sort();
 }

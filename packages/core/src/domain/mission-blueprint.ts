@@ -301,6 +301,53 @@ export const RouteTestSchema = z
   .strict();
 export type RouteTest = z.infer<typeof RouteTestSchema>;
 
+/** The most repeats one combat test runs, and the longest a fight may last, in game seconds. */
+export const MAX_COMBAT_REPEATS = 20;
+export const MAX_COMBAT_SECONDS = 600;
+
+/**
+ * One side of a combat test: whose units, what they are and where they appear. `at` is a Zone id
+ * (its point nearest its middle), a placed Anchor id (its position) or [x, y] in cells.
+ */
+const CombatSideSchema = z
+  .object({
+    /** The player who owns the side's units: a user or computer player of the map. */
+    player: z.number().int().min(1).max(14),
+    at: z.union([z.string().min(1), z.tuple([z.number().finite(), z.number().finite()])]),
+    /** Unit types (CUnit ids, the game's or the Campaign Mod's) and how many of each. */
+    units: z.array(z.object({ type: z.string().min(1), count: z.number().int().min(1).max(100).default(1) }).strict()).min(1),
+  })
+  .strict();
+export type CombatSide = z.infer<typeof CombatSideSchema>;
+
+/**
+ * One declared combat test (the Blueprint's `tests.combats`, issue #166): two sides spawned at
+ * their places, each ordered to attack-move to the other's, fought `repeats` times in a test copy
+ * of the map. A fight ends when a side has no unit alive or after `seconds` of game time. Its
+ * outcome is `a` (only side a has units left), `b`, `draw` (neither has) or `timeout` (both
+ * still have when time runs out). The test passes when at least `atLeast` repeats end as `expect`.
+ */
+export const CombatTestSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "A test id is lowercase letters, numbers, hyphens and underscores"),
+    a: CombatSideSchema,
+    b: CombatSideSchema,
+    expect: z.enum(["a", "b", "draw", "timeout"]),
+    repeats: z.number().int().min(1).max(MAX_COMBAT_REPEATS).default(1),
+    /** How long a fight may last before it ends as a timeout, in game seconds. */
+    seconds: z.number().positive().max(MAX_COMBAT_SECONDS).default(60),
+    /** How many repeats must end as `expect` for the test to pass; all of them when left out. */
+    atLeast: z.number().int().min(1).optional(),
+    /** Why the author expects it: shown with a failure. */
+    note: z.string().min(1).optional(),
+  })
+  .strict()
+  .superRefine((test, context) => {
+    if (test.a.player === test.b.player) context.addIssue({ code: "custom", message: `Both sides are player ${test.a.player}: a combat is between two players`, path: ["b", "player"] });
+    if (test.atLeast !== undefined && test.atLeast > test.repeats) context.addIssue({ code: "custom", message: `atLeast ${test.atLeast} is more than the ${test.repeats} repeat${test.repeats === 1 ? "" : "s"}`, path: ["atLeast"] });
+  });
+export type CombatTest = z.infer<typeof CombatTestSchema>;
+
 const AnchorKindSchema = z.enum(["unit", "point", "camera", "prop", "doodad"]);
 
 const AnchorSchema = z
@@ -2153,8 +2200,21 @@ const CoreBlueprintSchema = z
      * Declarative Mission tests (issue #741). `routes` are walks that should arrive or be blocked on
      * the terrain the compile would generate, checked without the game by `check_layout`'s
      * `route-tests` and by `test_mission` before it starts the game. A generated map's only.
+     * `combats` (#166) are fights between two sides, run in the game by `test_mission` with
+     * `combats` in a test copy of the map, never the Mission's own package, and read back by
+     * `combat_results` (ADR-0029).
      */
-    tests: z.object({ routes: z.array(RouteTestSchema).default([]) }).strict().optional(),
+    tests: z
+      .object({ routes: z.array(RouteTestSchema).default([]), combats: z.array(CombatTestSchema).default([]) })
+      .strict()
+      .superRefine((tests, context) => {
+        const seen = new Set<string>();
+        tests.combats.forEach((test, index) => {
+          if (seen.has(test.id)) context.addIssue({ code: "custom", message: `Two combat tests are ${test.id}`, path: ["combats", index, "id"] });
+          seen.add(test.id);
+        });
+      })
+      .optional(),
     /**
      * A bank fixture (issue #55): a folder of `.SC2Bank` files in the Workspace, as a path from this
      * Blueprint's folder. `test_mission` copies its banks into the game's Banks folder for the run and puts the author's back when the

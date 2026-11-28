@@ -6,7 +6,7 @@ Apply every check to the encounter record and, once built, to the map. Record ea
 
 - **T1 One line.** The intended problem fits in one sentence and names what makes it hard. (EN-1)
 - **T2 Built for a tool,** and the tool is needed on a first playthrough on Normal: name what happens without it. (EN-10)
-- **T3 Brute force is costly, not impossible.** The heroes alone can fight through, at a real cost; the encounter is still winnable with only the guaranteed heroes. (EN-10)
+- **T3 Brute force is costly, not impossible.** The heroes alone can fight through, at a real cost; the encounter is still winnable with only the guaranteed heroes. (EN-10) To measure a straight fight in the game rather than guess it, declare it as a Combat Test (the Blueprint's `tests.combats`: each side's units and place, the expected winner, a time limit and repeats), run it with `test_mission` with `combats`, and read it back with `combat_results`. It fights fresh units on the Mission's terrain with no AI, abilities on autocast only and none of the Mission's triggers, so it bounds the cost, not the play.
 - **T4 Teaching order.** A tool or role the encounter tests was met alone earlier in the mission or the campaign. (EN-1; `hero-mission-design` HM-3)
 - **T5 Combos last long enough.** Every stun, root, wind-up or channel the encounter relies on for a two-hero follow-up lasts long enough to switch heroes and act. (EN-9)
 

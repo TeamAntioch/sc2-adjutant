@@ -450,6 +450,7 @@ A Test Document runs the Mission's real triggers, and the game saves banks into 
 - **Report.** When the test game quits, the broker compares the folder with the snapshot and records each bank added, changed or removed. A bank is an XML file: `<Section name>` holds `<Key name>` holds `<Value int="5"/>`. For a changed `.SC2Bank` the report lists each section and key that was added, removed or changed, with the value before and after (`level: int="3" -> int="4"`). The `<Signature>` is ignored, so a bank that differs only in signature or formatting is listed as changed with that note. Another file in the folder is compared byte for byte. A run that changed nothing leaves nothing behind. The broker's hold decides when the game has quit: on a host with `game.list` it watches the game it saw start (a pid and start time new since the job began), and otherwise it asks `game.running`. When the Test Document started no game of its own (it never started, or had already quit), the changes are recorded at once.
 - **Where it shows.** The next `test_mission` reply starts with the changes the author hasn't answered, and the `bank_changes` tool reports them at any time. With the game still running it shows the changes so far and applies nothing. On a host with no `game.running` it can't tell when the game quit, so it shows the changes so far until the author gives a keep or rollback, which it takes as their word that the game has quit.
 - **Keep or roll back, per bank.** `bank_changes` takes `keep` and `rollback` (bank names as listed) or `keepAll` and `rollbackAll`. Roll back puts the snapshot's copy back (a bank the run added is deleted); keep leaves the bank as the game left it. Nothing is rolled back without the author's say: ask which first. A rollback restores the folder as it was just before that run, so changes made to that bank since, including by a later test game, go with it.
+- **The tool's own banks.** A bank a test copy of the tool's saves for the tool, a combat test's results (`SC2AdjutantCombats.SC2Bank`, ADR-0029), is left out of the comparison: it is never reported, restored or rolled back, and no fixture holds it.
 - **Pruning.** Only the newest five runs are kept in the cache. A run's copy is deleted once every one of its banks has been answered.
 
 ### Bank fixtures (issue #55)
@@ -481,7 +482,7 @@ Checked on a Mac with Test Document, while designing the animation testbed's tun
 
 ## Mission tests (issue #741)
 
-A Blueprint can carry `tests`, a manifest of what its Mission should do. Today it has one list, `routes`; combats are the follow-up below.
+A Blueprint can carry `tests`, a manifest of what its Mission should do. It has two lists: `routes`, walked on the terrain without the game, and `combats`, fought in the game ([Combat tests](#combat-tests-in-the-game-issue-166) below).
 
 ```json
 "tests": { "routes": [
@@ -501,17 +502,53 @@ The walk reuses the cells `route-open` reads (`blockedCells` in `packages/core/s
 
 What this does and doesn't prove: a failing `blocked` or a failing `arrive` caused by cliffs or paint is certain, since it reads the same terrain the compile writes. A passing `arrive` can still be stopped in the game by what the walk doesn't read (doodads' pathing, dug pools, unit collision, the 3-cell path-width rule). **Needs an in-game check:** that a walk this passes is walkable by a unit in the game, and that a `blocked` pair really stops one. Not run beside Kept ground.
 
-### Not built: combat tests and reading results back from the game
+### Combat tests in the game (issue #166)
 
-The ticket's "done when" (a manifest runs through Test Document and a pass or fail comes back without the author reporting it) isn't met for anything that needs the running game. What is known about the read-back channels, from the sections above and nothing newer:
+A Combat Test is a fight between two sides, declared in `tests.combats` and fought in the game ([ADR-0029](../adr/0029-combat-tests-in-a-test-copy-read-back-through-a-bank.md)). The manifest's shape was proposed with the ticket, not grilled with the author.
+
+```json
+"tests": { "combats": [
+  { "id": "squad-holds-the-gate",
+    "a": { "player": 1, "at": "yard", "units": [{ "type": "Marine", "count": 8 }, { "type": "Medivac" }] },
+    "b": { "player": 2, "at": "gate", "units": [{ "type": "Zealot", "count": 4 }] },
+    "expect": "a", "repeats": 5, "atLeast": 4, "seconds": 60,
+    "note": "TODO(author): why side a should hold" }
+] }
+```
+
+- **A side** is a `player` (1-14), a place `at` (a Zone id, its point nearest its middle; a placed Anchor id, its position; or `[x, y]` in cells) and `units`, each a unit type (a CUnit id, the game's or the Campaign Mod's) and a `count` (1 by default). The two sides are different players at different places. Each player must be one the map's MapInfo gives a user or a computer: player 1, or a player the Blueprint gives a unit.
+- **A fight** spawns both sides, each facing the other, and orders each to attack-move to the other's place. It ends when a side has no unit alive, or when `seconds` of game time (60 by default, at most 600) have passed. Its outcome is `a` (only side a has units left), `b`, `draw` (neither has) or `timeout` (both still have).
+- **The test** fights `repeats` times (1 by default, at most 20) and passes when at least `atLeast` of them (all, by default) end as `expect`.
+
+**Running one.** `test_mission` with `combats: true` compiles the Mission in place as usual, then copies the compiled package to `missions/<id>/output/combat-tests/<Name>.SC2Map` (git-ignored) with its triggers replaced: GUI triggers from core's catalog, written as the compile writes a Mission's, in Triggers, MapScript.galaxy and TriggerStrings.txt. The copy's imported trigger libraries go, as a capture copy's do. Test Document runs the copy, through the Editor Broker where the host has one, else by the author's steps. The Mission's own package never holds a combat. At map init the copy removes every unit on the map, the player's too, turns off the black mask and the fog, and then fights each combat in turn, panning the camera to it. Each repeat waits 2 seconds after the last one's units are removed. A Mission's route tests still run before the game starts.
+
+**Reading one back.** After each fight the copy saves `SC2AdjutantCombats.SC2Bank` (player 1's) with, in a section named after the combat's id, `run` (the copy's token), `done` (repeats finished), and for repeat n `a<n>` and `b<n>` (each side's units alive when it ended) and `t<n>` (its length in game seconds). `combat_results` reads the newest file of that name under the host's `game.banksDir`, during the game or after, and reports each combat as passed, failed, `running` (repeats still to fight could change it) or `not-run`, with each fight's survivors and length. Results under another token than the copy's manifest (`combat-tests.json`, beside it) are an earlier copy's and don't count.
+
+- **Refusals.** Without `game.banksDir`, or with no combats declared, `test_mission` refuses `combats` before compiling. A side it can't place (an unknown place, both at one place, off the map) or a player the map lacks is refused after the compile, and nothing is played.
+- **The bank is the tool's own.** The Banks snapshot (#54) leaves it out: no run reports, restores or rolls it back, and `save_bank_fixture` doesn't copy it. It stays in the Banks folder between runs; the token keeps one copy's results from being read as another's. A combat run ignores the Mission's `bankFixture`: the copy reads no bank.
+- **Why a bank.** Of the channels below, a bank is the one written at once (`BankSave`, verified 2026-11-26) where both Host Adapters can read it, per fight: straight in `Banks/` on the Mac, and in `<Documents>\StarCraft II\Banks\` on Windows, where the capture tour already reads its own bank ([windows-host.md](../../packages/plugin-host-windows/docs/windows-host.md)). `combat_results` looks anywhere under the folder, in case an account's folder holds it. The ClientAPI's `result` gives one verdict per game, and the logs are written at the quit.
+
+**Needs an in-game check** (none of this has been run in the game; the triggers, the copy and the read-back are tested against fixtures):
+
+- that the copy loads and its triggers run in Test Document: removing every unit at map init, then each fight's spawn, attack-move and end, on a Mission with Kept terrain too;
+- that the bank the copy saves mid-game is the file and form `combat_results` reads: `<Section name>`, `<Key name>`, `<Value int=…/>` and a `fixed` value's form;
+- that a dead unit still in a side's group is counted out by Unit Group Count's Alive, and that Remove Unit on it is harmless;
+- that both sides fight when the map's own alliances say otherwise (the copy sets them enemies with Set Alliance), and that a computer player with no AI still fights back;
+- that Mission Time runs at game speed through the fights (the time limit and `t<n>` use it);
+- whether unit types a Campaign Mod adds spawn in the copy, which keeps the package's dependencies.
+
+### Reading results back from the game: the channels
+
+What is known about the read-back channels, from the sections above and the run below. Combat tests read a bank (above); the rest are recorded for whatever reads the game next.
 
 | Channel | State on the Mac |
 |---|---|
-| ClientAPI `GET /game` on 6119 | **Mac, verified (2026-10-27):** answers during an Editor Test Document run, with the map's own player names and a rising `displayTime`. So "the map loaded and is running" can be read back. **Unknown:** whether `players[].result` leaves `Undecided` at victory or defeat. Without that it can't report an outcome, only liveness. |
-| In-map `TriggerDebugOutput` to a type file under `UserLogs/` | **Windows, documented (§3).** Unknown: where `UserLogs/` is on the Mac, and whether a Test Document run writes it. Needs a test variant of the map. |
+| ClientAPI `GET /game` on 6119 | **Mac, verified (2026-10-27):** answers during an Editor Test Document run, with the map's own player names and a rising `displayTime`. So "the map loaded and is running" can be read back. **Verified 2026-11-21** (below): `players[].result` changes from `Undecided` to `Victory` or `Defeat`. One verdict per game. |
+| A bank saved by the map | **Mac, verified (2026-11-26):** `BankSave` writes the file at once into the Banks folder, which both Host Adapters name (`game.banksDir`). What combat tests read. |
+| In-map `TriggerDebugOutput` to a type file under `UserLogs/` | **Windows, documented (§3).** `UserLogs/` on the Mac is found (below); whether a Test Document run writes a line there is unknown. |
 | SC2API | Not available on the Mac (§2). |
 
-The follow-up, once someone can run the game: (1) in one Editor Test Document run on a throwaway map, ending the game with a win and a loss, record what `/game` shows for `result`, and whether a `TriggerDebugOutput` line reaches a file and where; (2) pick the channel from that; (3) design the combat manifest (a spawn, an expected outcome, a time limit) with the author; (4) have `test_mission` poll the channel and return pass or fail. Needs an Editor check and an in-game check.
+The plan before #166 was: (1) in one Editor Test Document run on a throwaway map, ending the game with a win and a loss, record what `/game` shows for `result`, and whether a `TriggerDebugOutput` line reaches a file and where; (2) pick the channel from that; (3) design the combat manifest; (4) have `test_mission` return pass or fail. Step 1 is below; #166 picked a bank over `result`, since a bank gives a result per fight while the game runs.
 
 **Step 1 run, 2026-11-21 (Mac, Editor Test Document, a generated 128×128 map with a Zealot to kill and a hero to lose).** `npm run probe-game -- --seconds 300 --out <file.jsonl> --stop-when-decided` polls `/game` once a second and records only what changes. Tested against a scripted endpoint (`packages/core/tests/host/game-probe.test.ts`) and now run against the real game, once for each ending:
 
@@ -526,7 +563,7 @@ So the ClientAPI does report the end of a game: `result` changes from `Undecided
 
 `UserLogs/` is `~/Library/Application Support/Blizzard/StarCraft II/UserLogs/<map name>_<hash>/<log name>.txt`; an earlier test map already writes files there. **Still needs an in-game check:** whether a `TriggerDebugOutput` line reaches a file there. This map did not write one.
 
-What remains for #741: (3) design the combat manifest (a spawn, an expected outcome, a time limit) with the author, (4) have `test_mission` start the test and poll `/game` until `result` leaves `Undecided`, returning pass or fail, with a time limit and a reading of 404 and unreachable as "still loading". The start itself is only Test Document (⌘F9), which `editor.testDocument` already drives.
+Steps 3 and 4 are built (#166, [Combat tests](#combat-tests-in-the-game-issue-166) above), on a bank rather than `/game`. The combat manifest's shape still waits on the author's grilling. A reader of `/game`, should one be built, must treat a 404 and an unreachable endpoint as "still loading".
 
 ## Changing a Mod feature from a map (issue #103)
 

@@ -288,6 +288,8 @@ export const NTVE_PRESETS = {
   /** Camera Follow Unit Group's Clear Current Target Offset. */
   cameraFollowKeepOffset: preset("E67B9D6B", "false"),
   select: preset("00000108", "true"),
+  /** Set Alliance's setting (AllianceSetting, B0C65033): Enemy, so the two players' units fight. */
+  allianceEnemy: preset("737F8852", "libNtve_ge_AllianceSetting_Enemy"),
   /** Explore/Unexplore Area's State (Explored/Unexplored Option, 00000035). */
   explored: preset("00000104", "true"),
   unexplored: preset("00000105", "false"),
@@ -1620,6 +1622,61 @@ export const NTVE_FUNCTIONS = {
     id: "B6218C18",
     kind: "function",
     params: { opacity: { id: "64920830" }, duration: { id: "05A29E71" } },
+  },
+  // A combat test's copy of the map (ADR-0029): its sides' orders, the fight's clock, and its
+  // results saved to a bank. FunctionDef and ParamDef ids from NativeLib.TriggerLib, parameters in
+  // definition order.
+  unitGroupIssueOrder: {
+    library: "Ntve",
+    id: "00000108",
+    kind: "action",
+    params: { group: { id: "00000171" }, order: { id: "00000172" }, queue: { id: "00000173" } },
+  },
+  /** Set Alliance (libNtve_gf_SetAlliance): the two players' alliance with each other. */
+  setAlliance: {
+    library: "Ntve",
+    id: "C29FFDCD",
+    kind: "action",
+    params: { source: { id: "635DD99E" }, target: { id: "621C250C" }, alliance: { id: "F3D874FB" } },
+  },
+  /** Mission Time: the game time since the map started, in seconds. */
+  missionTime: {
+    library: "Ntve",
+    id: "5A832F2D",
+    kind: "function",
+    params: {},
+  },
+  /** Open Bank: the player's bank of that name, then read as Last Opened Bank. */
+  bankLoad: {
+    library: "Ntve",
+    id: "00000292",
+    kind: "action",
+    params: { name: { id: "00000498" }, player: { id: "00000499" } },
+  },
+  bankLastCreated: {
+    library: "Ntve",
+    id: "00000279",
+    kind: "function",
+    params: {},
+  },
+  bankSave: {
+    library: "Ntve",
+    id: "00000294",
+    kind: "action",
+    params: { bank: { id: "00000501" } },
+  },
+  /** Store Integer and Store Real: a value under a section and key of a bank. */
+  bankValueSetFromInt: {
+    library: "Ntve",
+    id: "00000299",
+    kind: "action",
+    params: { bank: { id: "00000556" }, section: { id: "00000557" }, key: { id: "00000558" }, value: { id: "00000569" } },
+  },
+  bankValueSetFromFixed: {
+    library: "Ntve",
+    id: "00000297",
+    kind: "action",
+    params: { bank: { id: "00000559" }, section: { id: "00000560" }, key: { id: "00000561" }, value: { id: "00000570" } },
   },
 } as const satisfies Record<string, FunctionDef>;
 

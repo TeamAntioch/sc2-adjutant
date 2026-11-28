@@ -208,6 +208,10 @@ _Avoid_: Screenshot area, view, capture rect; "shot" for a cutscene's camera sho
 The author judging versions of a map from the same Shots, captured on each version and laid side by side on a page published as an artifact, where they pick the best version per Shot, tag it and leave notes. A **set** fixes the Shots (`shots_for_zones` gives one per Zone); each **round** of it is one page (`build_still_review`), and its feedback (`record_still_feedback`) is shown beside each Shot in the next round. Every frame is checked against a reference capture first, so a frame of the wrong place (captured late, after the camera moved on) is left off the page and retaken.
 _Avoid_: Screenshot comparison, A/B page
 
+**Combat Test**:
+A fight a Mission Blueprint declares in `tests.combats`: two sides, each a player's units at a place, fought a number of times in the game, each fight ending when one side has no unit left or a time limit passes, and passing when enough fights end as the author expects. It runs in a test copy of the Map Package whose triggers are the fights', never in the Mission's own package, and its results come back through a bank the copy saves (ADR-0029). It is not a route test, which walks the terrain without the game, nor an encounter, which is the Mission's own fight.
+_Avoid_: Battle sim, unit test, matchup
+
 **Generating Zone**:
 A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground. A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.
 _Avoid_: Generated block, new section, regenerated area

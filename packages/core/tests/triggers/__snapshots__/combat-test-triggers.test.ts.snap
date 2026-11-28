@@ -1,0 +1,246 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`combat test triggers > writes the whole script as the template engine does 1`] = `
+"//==================================================================================================
+// 
+// Generated Map Script
+// 
+// Name:   Combat Test
+// 
+//==================================================================================================
+include "TriggerLibs/NativeLib"
+
+//--------------------------------------------------------------------------------------------------
+// Library Initialization
+//--------------------------------------------------------------------------------------------------
+void InitLibs () {
+    libNtve_InitLib();
+}
+
+//--------------------------------------------------------------------------------------------------
+// Global Variables
+//--------------------------------------------------------------------------------------------------
+unitgroup gv_combatSideA;
+unitgroup gv_combatSideB;
+fixed gv_combatStarted;
+
+void InitGlobals () {
+    gv_combatSideA = UnitGroupEmpty();
+    gv_combatSideB = UnitGroupEmpty();
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger Variables
+//--------------------------------------------------------------------------------------------------
+trigger gt_CombatTests;
+trigger gt_CombatTest1marineszealots;
+trigger gt_CombatTest2second;
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: Combat Tests
+//--------------------------------------------------------------------------------------------------
+bool gt_CombatTests_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    unitgroup autoB010ED89_g;
+    int autoB010ED89_u;
+    unit autoB010ED89_var;
+    unitgroup auto410D6EBA_g;
+    int auto410D6EBA_u;
+    unit auto410D6EBA_var;
+    unitgroup auto400D6D27_g;
+    int auto400D6D27_u;
+    unit auto400D6D27_var;
+    unitgroup autoA83BA337_g;
+    int autoA83BA337_u;
+    unit autoA83BA337_var;
+    unitgroup autoA93BA4CA_g;
+    int autoA93BA4CA_u;
+    unit autoA93BA4CA_var;
+    unitgroup auto3F8D1D00_g;
+    int auto3F8D1D00_u;
+    unit auto3F8D1D00_var;
+    unitgroup auto428D21B9_g;
+    int auto428D21B9_u;
+    unit auto428D21B9_var;
+
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    autoB010ED89_g = UnitGroup(null, c_playerAny, RegionEntireMap(), UnitFilter(0, 0, 0, 0), 0);
+    autoB010ED89_u = UnitGroupCount(autoB010ED89_g, c_unitCountAll);
+    for (;; autoB010ED89_u -= 1) {
+        autoB010ED89_var = UnitGroupUnitFromEnd(autoB010ED89_g, autoB010ED89_u);
+        if (autoB010ED89_var == null) { break; }
+        UnitRemove(autoB010ED89_var);
+    }
+    VisEnable(c_visTypeMask, false);
+    VisEnable(c_visTypeFog, false);
+    BankLoad("SC2AdjutantCombats", 1);
+    Wait(1.0, c_timeGame);
+    libNtve_gf_SetAlliance(1, 2, libNtve_ge_AllianceSetting_Enemy);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "run", 123456);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 0);
+    BankSave(BankLastCreated());
+    CameraPan(1, Point(50.0, 40.0), 0.0, -1, 10.0, false);
+    TriggerExecute(gt_CombatTest1marineszealots, true, true);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a1", UnitGroupCount(gv_combatSideA, c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "b1", UnitGroupCount(gv_combatSideB, c_unitCountAlive));
+    BankValueSetFromFixed(BankLastCreated(), "marines-zealots", "t1", (GameGetMissionTime() - gv_combatStarted));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 1);
+    BankSave(BankLastCreated());
+    auto410D6EBA_g = gv_combatSideA;
+    auto410D6EBA_u = UnitGroupCount(auto410D6EBA_g, c_unitCountAll);
+    for (;; auto410D6EBA_u -= 1) {
+        auto410D6EBA_var = UnitGroupUnitFromEnd(auto410D6EBA_g, auto410D6EBA_u);
+        if (auto410D6EBA_var == null) { break; }
+        UnitRemove(auto410D6EBA_var);
+    }
+    auto400D6D27_g = gv_combatSideB;
+    auto400D6D27_u = UnitGroupCount(auto400D6D27_g, c_unitCountAll);
+    for (;; auto400D6D27_u -= 1) {
+        auto400D6D27_var = UnitGroupUnitFromEnd(auto400D6D27_g, auto400D6D27_u);
+        if (auto400D6D27_var == null) { break; }
+        UnitRemove(auto400D6D27_var);
+    }
+    Wait(2.0, c_timeGame);
+    TriggerExecute(gt_CombatTest1marineszealots, true, true);
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "a2", UnitGroupCount(gv_combatSideA, c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "b2", UnitGroupCount(gv_combatSideB, c_unitCountAlive));
+    BankValueSetFromFixed(BankLastCreated(), "marines-zealots", "t2", (GameGetMissionTime() - gv_combatStarted));
+    BankValueSetFromInt(BankLastCreated(), "marines-zealots", "done", 2);
+    BankSave(BankLastCreated());
+    autoA83BA337_g = gv_combatSideA;
+    autoA83BA337_u = UnitGroupCount(autoA83BA337_g, c_unitCountAll);
+    for (;; autoA83BA337_u -= 1) {
+        autoA83BA337_var = UnitGroupUnitFromEnd(autoA83BA337_g, autoA83BA337_u);
+        if (autoA83BA337_var == null) { break; }
+        UnitRemove(autoA83BA337_var);
+    }
+    autoA93BA4CA_g = gv_combatSideB;
+    autoA93BA4CA_u = UnitGroupCount(autoA93BA4CA_g, c_unitCountAll);
+    for (;; autoA93BA4CA_u -= 1) {
+        autoA93BA4CA_var = UnitGroupUnitFromEnd(autoA93BA4CA_g, autoA93BA4CA_u);
+        if (autoA93BA4CA_var == null) { break; }
+        UnitRemove(autoA93BA4CA_var);
+    }
+    Wait(2.0, c_timeGame);
+    libNtve_gf_SetAlliance(1, 2, libNtve_ge_AllianceSetting_Enemy);
+    BankValueSetFromInt(BankLastCreated(), "second", "run", 123456);
+    BankValueSetFromInt(BankLastCreated(), "second", "done", 0);
+    BankSave(BankLastCreated());
+    CameraPan(1, Point(50.0, 40.0), 0.0, -1, 10.0, false);
+    TriggerExecute(gt_CombatTest2second, true, true);
+    BankValueSetFromInt(BankLastCreated(), "second", "a1", UnitGroupCount(gv_combatSideA, c_unitCountAlive));
+    BankValueSetFromInt(BankLastCreated(), "second", "b1", UnitGroupCount(gv_combatSideB, c_unitCountAlive));
+    BankValueSetFromFixed(BankLastCreated(), "second", "t1", (GameGetMissionTime() - gv_combatStarted));
+    BankValueSetFromInt(BankLastCreated(), "second", "done", 1);
+    BankSave(BankLastCreated());
+    auto3F8D1D00_g = gv_combatSideA;
+    auto3F8D1D00_u = UnitGroupCount(auto3F8D1D00_g, c_unitCountAll);
+    for (;; auto3F8D1D00_u -= 1) {
+        auto3F8D1D00_var = UnitGroupUnitFromEnd(auto3F8D1D00_g, auto3F8D1D00_u);
+        if (auto3F8D1D00_var == null) { break; }
+        UnitRemove(auto3F8D1D00_var);
+    }
+    auto428D21B9_g = gv_combatSideB;
+    auto428D21B9_u = UnitGroupCount(auto428D21B9_g, c_unitCountAll);
+    for (;; auto428D21B9_u -= 1) {
+        auto428D21B9_var = UnitGroupUnitFromEnd(auto428D21B9_g, auto428D21B9_u);
+        if (auto428D21B9_var == null) { break; }
+        UnitRemove(auto428D21B9_var);
+    }
+    Wait(2.0, c_timeGame);
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void gt_CombatTests_Init () {
+    gt_CombatTests = TriggerCreate("gt_CombatTests_Func");
+    TriggerAddEventMapInit(gt_CombatTests);
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: Combat Test 1 marines-zealots
+//--------------------------------------------------------------------------------------------------
+bool gt_CombatTest1marineszealots_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    UnitGroupClear(gv_combatSideA);
+    UnitGroupClear(gv_combatSideB);
+    UnitCreate(8, "Marine", 0, 1, Point(40.0, 40.0), 0.0);
+    UnitGroupAddUnitGroup(gv_combatSideA, UnitLastCreatedGroup());
+    UnitCreate(1, "Medivac", 0, 1, Point(40.0, 40.0), 0.0);
+    UnitGroupAddUnitGroup(gv_combatSideA, UnitLastCreatedGroup());
+    UnitCreate(4, "Zealot", 0, 2, Point(60.0, 40.0), 180.0);
+    UnitGroupAddUnitGroup(gv_combatSideB, UnitLastCreatedGroup());
+    UnitGroupIssueOrder(gv_combatSideA, OrderTargetingPoint(AbilityCommand("attack", 0), Point(60.0, 40.0)), c_orderQueueReplace);
+    UnitGroupIssueOrder(gv_combatSideB, OrderTargetingPoint(AbilityCommand("attack", 0), Point(40.0, 40.0)), c_orderQueueReplace);
+    gv_combatStarted = GameGetMissionTime();
+    while ((UnitGroupCount(gv_combatSideA, c_unitCountAlive) >= 1) && (UnitGroupCount(gv_combatSideB, c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {
+        Wait(0.25, c_timeGame);
+    }
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void gt_CombatTest1marineszealots_Init () {
+    gt_CombatTest1marineszealots = TriggerCreate("gt_CombatTest1marineszealots_Func");
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: Combat Test 2 second
+//--------------------------------------------------------------------------------------------------
+bool gt_CombatTest2second_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    UnitGroupClear(gv_combatSideA);
+    UnitGroupClear(gv_combatSideB);
+    UnitCreate(8, "Marine", 0, 1, Point(40.0, 40.0), 0.0);
+    UnitGroupAddUnitGroup(gv_combatSideA, UnitLastCreatedGroup());
+    UnitCreate(1, "Medivac", 0, 1, Point(40.0, 40.0), 0.0);
+    UnitGroupAddUnitGroup(gv_combatSideA, UnitLastCreatedGroup());
+    UnitCreate(4, "Zealot", 0, 2, Point(60.0, 40.0), 180.0);
+    UnitGroupAddUnitGroup(gv_combatSideB, UnitLastCreatedGroup());
+    UnitGroupIssueOrder(gv_combatSideA, OrderTargetingPoint(AbilityCommand("attack", 0), Point(60.0, 40.0)), c_orderQueueReplace);
+    UnitGroupIssueOrder(gv_combatSideB, OrderTargetingPoint(AbilityCommand("attack", 0), Point(40.0, 40.0)), c_orderQueueReplace);
+    gv_combatStarted = GameGetMissionTime();
+    while ((UnitGroupCount(gv_combatSideA, c_unitCountAlive) >= 1) && (UnitGroupCount(gv_combatSideB, c_unitCountAlive) >= 1) && (GameGetMissionTime() <= (gv_combatStarted + 45.0))) {
+        Wait(0.25, c_timeGame);
+    }
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void gt_CombatTest2second_Init () {
+    gt_CombatTest2second = TriggerCreate("gt_CombatTest2second_Func");
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger Initialization
+//--------------------------------------------------------------------------------------------------
+void InitTriggers () {
+    gt_CombatTests_Init();
+    gt_CombatTest1marineszealots_Init();
+    gt_CombatTest2second_Init();
+}
+
+//--------------------------------------------------------------------------------------------------
+// Map Initialization
+//--------------------------------------------------------------------------------------------------
+void InitMap () {
+    InitLibs();
+    InitGlobals();
+    InitTriggers();
+}
+"
+`;
