@@ -6057,7 +6057,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": false,
       "readOnlyHint": false,
     },
-    "description": "Makes a Mission from a Map Package built outside the Workspace (Import, ADR-0010). Copies the package byte for byte to <missions>/<mission>/<Name>.SC2Map, never writing to the source, and writes a minimal Blueprint read from it (id, title, Campaign, setting, map size, tileset, dependencies, and the Screenplay reference when the Campaign's Screenplay Source knows the package's conversation, which is then pulled) and an empty compile record: everything in the package starts as Kept Content. The Blueprint has no Zones or Beats, so the layout checks skip and a compile leaves the terrain, map info and triggers as they are. The Editor's default map name is replaced with the title.",
+    "description": "Makes a Mission from a Map Package built outside the Workspace (Import, ADR-0010). Copies the package byte for byte to <missions>/<mission>/<Name>.SC2Map, never writing to the source; a packed .SC2Map (an MPQ archive file, as most shared maps are) is unpacked there, each file byte for byte, and checked by name and size against the archive's list, while an encrypted or protected archive, one without a (listfile) or one compressed other than with zlib or bzip2 is refused. It also writes a minimal Blueprint read from it (id, title, Campaign, setting, map size, tileset, dependencies, and the Screenplay reference when the Campaign's Screenplay Source knows the package's conversation, which is then pulled) and an empty compile record: everything in the package starts as Kept Content. The Blueprint has no Zones or Beats, so the layout checks skip and a compile leaves the terrain, map info and triggers as they are. The Editor's default map name is replaced with the title.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -6075,7 +6075,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
           "type": "string",
         },
         "source": {
-          "description": "The unpacked .SC2Map folder to import: absolute, or relative to the Workspace root. Only read",
+          "description": "The .SC2Map to import, packed (a file) or unpacked (a folder): absolute, or relative to the Workspace root. Only read",
           "minLength": 1,
           "type": "string",
         },
@@ -6121,7 +6121,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": false,
       "readOnlyHint": false,
     },
-    "description": "Makes a Workspace mod from a mod built outside the Workspace (Import, ADR-0011). Copies the unpacked .SC2Mod byte for byte to mods/<mod>/<Name>.SC2Mod, keeping its name, never writing to the source, and writes a minimal Mod Blueprint (id, kind and the dependencies its DocumentInfo lists) and an empty compile record: everything in the package starts as Kept Content, and the first compile changes nothing. The Workspace config's mods names it. The kind is campaign (a Campaign Mod: game data, triggers, cutscenes, UI) when the package has game data or triggers, else asset (an Asset Mod: art and audio files only), unless given. An Asset Mod's binaries (models, textures, audio, fonts) are tracked by Git LFS: the Workspace's .gitattributes gains the patterns it lacks.",
+    "description": "Makes a Workspace mod from a mod built outside the Workspace (Import, ADR-0011). Copies the .SC2Mod byte for byte to mods/<mod>/<Name>.SC2Mod, keeping its name, never writing to the source; a packed one (an MPQ archive file) is unpacked there, each file byte for byte, and checked by name and size against the archive's list, while an encrypted or protected archive, one without a (listfile) or one compressed other than with zlib or bzip2 is refused. It writes a minimal Mod Blueprint (id, kind and the dependencies its DocumentInfo lists) and an empty compile record: everything in the package starts as Kept Content, and the first compile changes nothing. The Workspace config's mods names it. The kind is campaign (a Campaign Mod: game data, triggers, cutscenes, UI) when the package has game data or triggers, else asset (an Asset Mod: art and audio files only), unless given. An Asset Mod's binaries (models, textures, audio, fonts) are tracked by Git LFS: the Workspace's .gitattributes gains the patterns it lacks.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -6142,7 +6142,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
           "type": "string",
         },
         "source": {
-          "description": "The unpacked .SC2Mod folder to import: absolute, or relative to the Workspace root. Only read",
+          "description": "The .SC2Mod to import, packed (a file) or unpacked (a folder): absolute, or relative to the Workspace root. Only read",
           "minLength": 1,
           "type": "string",
         },
@@ -17519,7 +17519,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "destructiveHint": false,
       "readOnlyHint": false,
     },
-    "description": "Makes a Mission from a Map Package built outside the Workspace (Import, ADR-0010). Copies the package byte for byte to <missions>/<mission>/<Name>.SC2Map, never writing to the source, and writes a minimal Blueprint read from it (id, title, Campaign, setting, map size, tileset, dependencies, and the Screenplay reference when the Campaign's Screenplay Source knows the package's conversation, which is then pulled) and an empty compile record: everything in the package starts as Kept Content. The Blueprint has no Zones or Beats, so the layout checks skip and a compile leaves the terrain, map info and triggers as they are. The Editor's default map name is replaced with the title.",
+    "description": "Makes a Mission from a Map Package built outside the Workspace (Import, ADR-0010). Copies the package byte for byte to <missions>/<mission>/<Name>.SC2Map, never writing to the source; a packed .SC2Map (an MPQ archive file, as most shared maps are) is unpacked there, each file byte for byte, and checked by name and size against the archive's list, while an encrypted or protected archive, one without a (listfile) or one compressed other than with zlib or bzip2 is refused. It also writes a minimal Blueprint read from it (id, title, Campaign, setting, map size, tileset, dependencies, and the Screenplay reference when the Campaign's Screenplay Source knows the package's conversation, which is then pulled) and an empty compile record: everything in the package starts as Kept Content. The Blueprint has no Zones or Beats, so the layout checks skip and a compile leaves the terrain, map info and triggers as they are. The Editor's default map name is replaced with the title.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -17537,7 +17537,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
           "type": "string",
         },
         "source": {
-          "description": "The unpacked .SC2Map folder to import: absolute, or relative to the Workspace root. Only read",
+          "description": "The .SC2Map to import, packed (a file) or unpacked (a folder): absolute, or relative to the Workspace root. Only read",
           "minLength": 1,
           "type": "string",
         },
@@ -17583,7 +17583,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "destructiveHint": false,
       "readOnlyHint": false,
     },
-    "description": "Makes a Workspace mod from a mod built outside the Workspace (Import, ADR-0011). Copies the unpacked .SC2Mod byte for byte to mods/<mod>/<Name>.SC2Mod, keeping its name, never writing to the source, and writes a minimal Mod Blueprint (id, kind and the dependencies its DocumentInfo lists) and an empty compile record: everything in the package starts as Kept Content, and the first compile changes nothing. The Workspace config's mods names it. The kind is campaign (a Campaign Mod: game data, triggers, cutscenes, UI) when the package has game data or triggers, else asset (an Asset Mod: art and audio files only), unless given. An Asset Mod's binaries (models, textures, audio, fonts) are tracked by Git LFS: the Workspace's .gitattributes gains the patterns it lacks.",
+    "description": "Makes a Workspace mod from a mod built outside the Workspace (Import, ADR-0011). Copies the .SC2Mod byte for byte to mods/<mod>/<Name>.SC2Mod, keeping its name, never writing to the source; a packed one (an MPQ archive file) is unpacked there, each file byte for byte, and checked by name and size against the archive's list, while an encrypted or protected archive, one without a (listfile) or one compressed other than with zlib or bzip2 is refused. It writes a minimal Mod Blueprint (id, kind and the dependencies its DocumentInfo lists) and an empty compile record: everything in the package starts as Kept Content, and the first compile changes nothing. The Workspace config's mods names it. The kind is campaign (a Campaign Mod: game data, triggers, cutscenes, UI) when the package has game data or triggers, else asset (an Asset Mod: art and audio files only), unless given. An Asset Mod's binaries (models, textures, audio, fonts) are tracked by Git LFS: the Workspace's .gitattributes gains the patterns it lacks.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -17604,7 +17604,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
           "type": "string",
         },
         "source": {
-          "description": "The unpacked .SC2Mod folder to import: absolute, or relative to the Workspace root. Only read",
+          "description": "The .SC2Mod to import, packed (a file) or unpacked (a folder): absolute, or relative to the Workspace root. Only read",
           "minLength": 1,
           "type": "string",
         },
