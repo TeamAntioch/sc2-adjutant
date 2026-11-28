@@ -35,7 +35,7 @@ import { zonesForSync } from "../map/zones-beside-kept.js";
 import type { ZoneGround } from "../kept-terrain/generating-zones.js";
 import { vertexHeightAt } from "../study/terrain-grid.js";
 import { containsPoint } from "../terrain/rasterize.js";
-import type { SyncGround } from "./sync-shared.js";
+import { generatedGround, type SyncGround, syncTerrains } from "./sync-shared.js";
 import { syncRegions } from "./sync-regions.js";
 import { type EditorTerrainFiles, syncTerrain } from "./sync-terrain.js";
 import { syncHiddenCells } from "./sync-hidden-cells.js";
@@ -316,7 +316,7 @@ async function runSync(workspace: Workspace, blueprintPath: string, sync: (raw: 
 
 function syncAll(
   raw: Record<string, unknown>,
-  { state, refusal, ground, hiddenFlags }: SyncInputs,
+  { state, refusal, ground: besideKept, hiddenFlags }: SyncInputs,
   workspace: Pick<Workspace, "registry" | "catalog">,
 ): Omit<SyncResult, "edit"> & { readonly blueprint: Record<string, unknown>; readonly record?: CompileRecord } {
   const { objects, editorRegions, recordedRegions, kept, untouchedRegions: untouched, adopted, fog, terrain } = state;
@@ -325,16 +325,19 @@ function syncAll(
   // the ground is the package's (keptGround). Parsed and expanded against the Workspace's own
   // Plugins, and the Mission's catalog (missionWorkspace).
   const schema = missionBlueprintSchema(workspace.registry, workspace.catalog);
-  const terrainSync = keptTerrain(raw) ? undefined : syncTerrain(raw, (blueprint) => schema.parse(blueprint), terrain.files, terrain.record);
+  // A generated map's ground is rasterized once for all the steps that read it (syncTerrains), not once in each.
+  const terrains = syncTerrains();
+  const ground = besideKept ?? ((blueprint: MissionBlueprint) => generatedGround(blueprint, terrains));
+  const terrainSync = keptTerrain(raw) ? undefined : syncTerrain(raw, (blueprint) => schema.parse(blueprint), terrain.files, terrain.record, terrains);
   const start = terrainSync?.blueprint ?? raw;
   const recorded = state.record ? recordedIds(state.record, "object") : new Set<number>();
-  const doodads = refusal ? undefined : syncDoodads(start, objects, workspace, kept, { ...(ground ? { ground } : {}), adopted, recorded });
+  const doodads = refusal ? undefined : syncDoodads(start, objects, workspace, kept, { ground, adopted, recorded });
   const anchors = refusal ? undefined : syncAnchors(doodads!.blueprint, objects, workspace, kept);
   const regions = !refusal && editorRegions ? syncRegions(anchors!.blueprint, editorRegions, workspace, recordedRegions, kept, untouched, ground) : undefined;
   const unexplored = syncUnexploredAreas((regions?.blueprint ?? anchors?.blueprint ?? start) as Record<string, unknown>, fog);
   const hidden = hiddenFlags ? syncHiddenCells(unexplored.blueprint, hiddenFlags) : { blueprint: unexplored.blueprint, changed: [] };
   // Worked out on the Blueprint as compiled (raw), before the steps above moved anything (sync-pathing.ts).
-  const pathing = keptTerrain(raw) ? { blueprint: hidden.blueprint, changed: [], notes: [] } : syncPathing(raw, hidden.blueprint, (blueprint) => schema.parse(blueprint), state.pathing, terrain.record);
+  const pathing = keptTerrain(raw) ? { blueprint: hidden.blueprint, changed: [], notes: [] } : syncPathing(raw, hidden.blueprint, (blueprint) => schema.parse(blueprint), state.pathing, terrain.record, terrains);
   const blueprint = pathing.blueprint;
 
   const all: [string, string[]][] = [

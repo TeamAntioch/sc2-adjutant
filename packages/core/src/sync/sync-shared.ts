@@ -3,7 +3,7 @@
 
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { expandDressing, type PlacedDoodad, type PlacedSetPiece } from "../dressing/expand-dressing.js";
-import { containsPoint, rasterizeTerrain, terrainHeightAt } from "../terrain/rasterize.js";
+import { containsPoint, rasterizeTerrain, type TerrainRasterizationResult, terrainHeightAt } from "../terrain/rasterize.js";
 
 /** Changes below these are the Editor's rounding, not an edit. */
 export const POSITION_TOLERANCE = 0.01;
@@ -63,9 +63,42 @@ export type SyncGround = {
   readonly dressing: (blueprint: MissionBlueprint) => { readonly doodads: readonly PlacedDoodad[]; readonly setPieces: readonly PlacedSetPiece[] };
 };
 
-/** A generated map's ground: the Blueprint's terrain, rasterized once, and its dressing on it. */
-export function generatedGround(blueprint: MissionBlueprint): SyncGround {
-  const terrain = rasterizeTerrain(blueprint);
+/** The terrain a Blueprint rasterizes to, with no options: no symmetry (a Mission's map has none) and no limit on cliff sets. */
+export type SyncTerrains = (blueprint: MissionBlueprint) => TerrainRasterizationResult;
+
+/**
+ * One sync's terrains: each ground its steps ask for is rasterized once, and a step asking for the
+ * same ground again gets the same result. Rasterizing is most of a sync's time, and its steps each
+ * parse the Blueprint for themselves, mostly to the same ground. Made anew for every sync and handed
+ * to its steps, so nothing outlives it; the steps only read a terrain, as the next one reads it too.
+ * Every Blueprint asked for is to come from the one schema (the catalog and Plugins bound to it
+ * aren't in the key).
+ */
+export function syncTerrains(): SyncTerrains {
+  const made = new Map<string, TerrainRasterizationResult>();
+  return (blueprint) => {
+    const key = groundKey(blueprint);
+    const terrain = made.get(key) ?? rasterizeTerrain(blueprint);
+    made.set(key, terrain);
+    return terrain;
+  };
+}
+
+/**
+ * What a Blueprint's ground is rasterized from, so two with the same key rasterize to the same
+ * ground: all of it but what doodad sync writes (Anchors, set-piece placements, the dressing's
+ * edits), which the ground doesn't read but for the built edges' style (rasterize.ts).
+ */
+function groundKey({ anchors: _a, placements: _p, dressing, ...rest }: MissionBlueprint): string {
+  return JSON.stringify({ ...rest, edges: dressing?.edges?.built });
+}
+
+/**
+ * A generated map's ground: the Blueprint's terrain, rasterized once, and its dressing on it.
+ * `terrainOf` is the sync's terrains, when the ground is one step's of several.
+ */
+export function generatedGround(blueprint: MissionBlueprint, terrainOf: SyncTerrains = rasterizeTerrain): SyncGround {
+  const terrain = terrainOf(blueprint);
   const width = blueprint.mapSize.width;
   return { groundAt: (x, y) => terrainHeightAt(terrain, width, x, y), dressing: (next) => expandDressing(next, terrain) };
 }

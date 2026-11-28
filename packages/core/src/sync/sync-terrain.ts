@@ -15,11 +15,11 @@ import { HEIGHT_EDIT_TOLERANCE, onRamp, terrainQuantization } from "../map/terra
 import { getStockWater, poolRects, poolWaterId, readT3Water, waterHeights } from "../map/write-water.js";
 import { readT3HeightMap } from "../terrain/read-t3-height-map.js";
 import { readT3TextureMasks } from "../terrain/read-t3-texture-masks.js";
-import { rasterizeTerrain, type TerrainRasterizationResult } from "../terrain/rasterize.js";
+import type { TerrainRasterizationResult } from "../terrain/rasterize.js";
 import { heightQuantization, writeT3HeightMap } from "../terrain/write-t3-height-map.js";
 import { writeT3SyncCliffLevel } from "../terrain/write-t3-sync-cliff-level.js";
 import { writeT3TextureMasks } from "../terrain/write-t3-texture-masks.js";
-import { clone, freshId, POSITION_TOLERANCE, round, slugOf, zoneAt } from "./sync-shared.js";
+import { clone, freshId, POSITION_TOLERANCE, round, slugOf, type SyncTerrains, zoneAt } from "./sync-shared.js";
 
 /** The package's terrain files sync reads, as bytes (WaterData.xml as text); each undefined when the package lacks it. */
 export type EditorTerrainFiles = {
@@ -49,13 +49,15 @@ type RawPool = Record<string, unknown> & { id: string; type: string; height: num
  * The Blueprint (as written) with the Editor's terrain synced in. `parse` validates a Blueprint as
  * written; `record` is the Mission's compile record, when the package is its own: then a terrain
  * file that still has the compile's fingerprint wasn't saved by the Editor, and one the record
- * doesn't list (kept from the compile, or never written) is the package's, left alone.
+ * doesn't list (kept from the compile, or never written) is the package's, left alone. `terrains`
+ * is the sync's (sync-shared.ts), so the ground rasterized here serves the steps after it.
  */
 export function syncTerrain(
   raw: Record<string, unknown>,
   parse: (raw: Record<string, unknown>) => MissionBlueprint,
   files: EditorTerrainFiles,
   record: CompileRecord | undefined,
+  terrains: SyncTerrains,
 ): { blueprint: Record<string, unknown>; report: TerrainSyncReport } {
   const blueprint = parse(raw);
   const report: TerrainSyncReport = { heightsChanged: [], waterAdded: [], waterChanged: [], waterRemoved: [], notSynced: [] };
@@ -73,7 +75,7 @@ export function syncTerrain(
   // which the Editor's ground still has, so the heights are compared with the Blueprint's after it.
   let out = edited("t3Water", files.water) ? syncWater(raw, blueprint, files.water, files.waterData, report) : raw;
   if (out !== raw || edited("t3HeightMap", files.heightMap) || edited("t3TextureMasks", files.textureMasks)) {
-    out = syncGround(out, blueprint, out === raw ? blueprint : parse(out), files, recorded, report);
+    out = syncGround(out, blueprint, out === raw ? blueprint : parse(out), files, recorded, report, terrains);
   }
   return { blueprint: out, report };
 }
@@ -94,10 +96,11 @@ function syncGround(
   files: EditorTerrainFiles,
   recorded: (file: string) => string | undefined | null,
   report: TerrainSyncReport,
+  terrains: SyncTerrains,
 ): Record<string, unknown> {
   const { width, height } = synced.mapSize;
-  const before = rasterizeTerrain(stored);
-  const terrain = synced === stored ? before : rasterizeTerrain(synced);
+  const before = terrains(stored);
+  const terrain = synced === stored ? before : terrains(synced);
   // Whether a generated file is still what the compile wrote, so a difference from it is the Editor's.
   const asCompiled = (file: string, make: () => Uint8Array): boolean => {
     const print = recorded(file);
