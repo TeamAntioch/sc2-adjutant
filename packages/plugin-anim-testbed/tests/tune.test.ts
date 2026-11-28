@@ -10,7 +10,7 @@ const SPEC = `{
   "units": [
     { "key": "marine", "unit": "Marine",
       "animations": { "attack": { "play": "AnimPlay Attack Attack NonLooping", "strike": 0.1 } },
-      "moments": {
+      "sequences": {
         "attack": { "variations": [
           { "note": "the burst", "elements": [
             { "anim": "attack" },
@@ -27,7 +27,7 @@ const SPEC = `{
 }
 `;
 
-const key = (kind: string, id: string, occurrence = 1, variation = 1): ElementKey => ({ unit: "marine", moment: "attack", variation, kind, id, occurrence });
+const key = (kind: string, id: string, occurrence = 1, variation = 1): ElementKey => ({ unit: "marine", sequence: "attack", variation, kind, id, occurrence });
 const tuned = (at: number, stop = -1, muted = false): Tuned => ({ at, stop, muted });
 const tuning = (k: ElementKey, now: Tuned, built: Tuned, section = "s"): Tuning => ({ section, key: k, now, built });
 
@@ -46,7 +46,7 @@ const BANK = `<?xml version="1.0" encoding="utf-8"?>\r
         <Key name="kind">\r
             <Value string="sound"/>\r
         </Key>\r
-        <Key name="moment">\r
+        <Key name="sequence">\r
             <Value string="attack"/>\r
         </Key>\r
         <Key name="muted">\r
@@ -91,6 +91,11 @@ describe("the tuning bank", () => {
     expect(new Set([a, b, c]).size).toBe(3);
     expect(d).toBe(`${a}_2`);
     expect(sectionNames([key("sound", "X")])[0]).toBe(a);
+  });
+
+  it("reads a bank saved before the rename, which names the action sequence moment", () => {
+    expect(readTuneBank(BANK.replace('<Key name="sequence">', '<Key name="moment">'))).toEqual(readTuneBank(BANK));
+    expect(readTuneBank(BANK)).toHaveLength(1);
   });
 
   it("reads a section with all its keys and leaves out one that isn't the map's", () => {

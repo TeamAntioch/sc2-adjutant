@@ -1,4 +1,4 @@
-// A testbed spec: one test's units, their animations, the moments and the variations (README.md, "The spec").
+// A testbed spec: one test's units, their animations, the action sequences and the variations (README.md, "The spec").
 import { z } from "zod";
 
 const seconds = z.number().finite();
@@ -11,7 +11,7 @@ export const ELEMENT_KINDS = ["anim", "sound", "voice", "effect", "actor", "move
 export const EASES = ["linear", "in", "out", "inOut"] as const;
 
 /**
- * One element of a moment's timeline, at an absolute time from Play. `at` may be a string only so the
+ * One element of an action sequence's timeline, at an absolute time from Play. `at` may be a string only so the
  * build can tell `on <event>`, kept for actor events (#96), from a mistake.
  */
 const ElementSchema = z
@@ -44,7 +44,7 @@ const ElementSchema = z
   })
   .strict();
 
-/** A variation: one whole timeline for a unit's moment. */
+/** A variation: one whole timeline for a unit's action sequence. */
 const VariationSchema = z
   .object({
     elements: z.array(ElementSchema).default([]),
@@ -69,8 +69,8 @@ const AnimationSchema = z
   })
   .strict();
 
-/** A unit's part in a moment: the variations to compare. */
-const UnitMomentSchema = z
+/** A unit's part in an action sequence: the variations to compare. */
+const UnitSequenceSchema = z
   .object({
     variations: z.array(VariationSchema).default([]),
   })
@@ -105,10 +105,10 @@ const UnitSchema = z
     idle: z.string().optional(),
     /** How long after a death it comes back. */
     respawn: z.number().nonnegative().default(4),
-    /** Its animations by name, which its moments' elements play. */
+    /** Its animations by name, which its sequences' elements play. */
     animations: z.record(z.string().min(1), AnimationSchema).default({}),
-    /** Per moment, the variations to compare. */
-    moments: z.record(z.string(), UnitMomentSchema).default({}),
+    /** Per action sequence, the variations to compare (not the model's clips, which are its animations). */
+    sequences: z.record(z.string(), UnitSequenceSchema).default({}),
   })
   .strict()
   .refine((unit) => (unit.unit === undefined) !== (unit.new === undefined), { message: 'Give a unit "unit" (a CUnit id) or "new" (a model), not both' });
@@ -130,7 +130,7 @@ const SoundSchema = z
 const TourStopSchema = z
   .object({
     unit: z.string(),
-    moment: z.string(),
+    sequence: z.string(),
     /** Its place from 1; the pick by default. */
     variation: z.number().int().positive().optional(),
     /** How long after Play the frame is taken. */
@@ -165,8 +165,8 @@ export const SpecSchema = z
       .strict()
       .nullable()
       .optional(),
-    /** The moments' names in dropdown order; by default, in the order the units first name them. */
-    moments: z.array(z.string().min(1)).optional(),
+    /** The action sequences' names in dropdown order; by default, in the order the units first name them. */
+    sequences: z.array(z.string().min(1)).optional(),
     sounds: z.record(z.string().regex(ID), SoundSchema).default({}),
     /** XML files of <Catalog> elements, each routed to its catalog. */
     data: z.array(z.string()).default([]),
@@ -179,7 +179,7 @@ export const SpecSchema = z
   .strict();
 
 export type Spec = z.infer<typeof SpecSchema>;
-export type SpecElement = SpecUnit["moments"][string]["variations"][number]["elements"][number];
+export type SpecElement = SpecUnit["sequences"][string]["variations"][number]["elements"][number];
 export type SpecUnit = Spec["units"][number];
 
 /** A spec's text as JSON, with // comments allowed on their own lines and after a value. */
@@ -200,10 +200,12 @@ export function parseSpecText(text: string): unknown {
   return JSON.parse(stripped);
 }
 
-/** Where an old spelling went when a moment became a timeline (#138). */
+/** Where an old spelling went: when a moment became a timeline (#138), and when moments became action sequences (#160). */
 const MOVED: Record<string, string> = {
   cues: 'cues are now "elements", each an object at an absolute time: { "sound": "Marine_Yes", "at": 0.1 }',
-  anim: 'a moment\'s animation is now an element of each variation: { "anim": "attack", "at": 0 }',
+  moments: 'moments are action sequences now: "sequences", the list of names and each unit\'s variations of them',
+  moment: 'a tour stop\'s "moment" is its "sequence" now',
+  anim: 'an action sequence\'s animation is now an element of each variation: { "anim": "attack", "at": 0 }',
   clear: 'an animation\'s clear is now the "stop" of the element that plays it',
 };
 
@@ -212,7 +214,6 @@ function hint(issue: z.core.$ZodIssue): string {
     const moved = issue.keys.map((key) => MOVED[key]).filter(Boolean);
     return moved.length ? ` (${moved.join("; ")})` : "";
   }
-  if (issue.path.length === 1 && issue.path[0] === "moments") return ' (moments are names only now, in order: "moments": ["attack", "death"]; what a moment does is in its variations\' elements)';
   return "";
 }
 

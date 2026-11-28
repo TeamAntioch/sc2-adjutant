@@ -111,7 +111,7 @@ export type BuildResult = {
   /** The bank the map saves its tunings in, for --apply. */
   readonly tuneBank: string;
   readonly built: boolean;
-  readonly counts: { readonly units: number; readonly moments: number; readonly variations: number; readonly elements: number; readonly files: number };
+  readonly counts: { readonly units: number; readonly sequences: number; readonly variations: number; readonly elements: number; readonly files: number };
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -182,17 +182,17 @@ export function variationTags(elements: readonly Element[]): string {
   return tags.length ? `[${tags.join(" + ")}]` : "";
 }
 
-/** The moments' names in dropdown order: the spec's list, else the order the units first name them. */
-export function momentNames(spec: Pick<Spec, "moments" | "units">): { names: string[]; problems: string[] } {
-  const named = [...new Set(spec.units.flatMap((u) => Object.keys(u.moments)))];
-  if (!spec.moments) return { names: named, problems: [] };
+/** The action sequences' names in dropdown order: the spec's list, else the order the units first name them. */
+export function sequenceNames(spec: Pick<Spec, "sequences" | "units">): { names: string[]; problems: string[] } {
+  const named = [...new Set(spec.units.flatMap((u) => Object.keys(u.sequences)))];
+  if (!spec.sequences) return { names: named, problems: [] };
   const problems: string[] = [];
   const seen = new Set<string>();
-  for (const name of spec.moments) {
-    if (seen.has(name)) problems.push(`moments: "${name}" is listed twice`);
+  for (const name of spec.sequences) {
+    if (seen.has(name)) problems.push(`sequences: "${name}" is listed twice`);
     seen.add(name);
   }
-  for (const name of named) if (!seen.has(name)) problems.push(`moments: a unit has moment "${name}", which the list leaves out`);
+  for (const name of named) if (!seen.has(name)) problems.push(`sequences: a unit has action sequence "${name}", which the list leaves out`);
   return { names: [...seen], problems };
 }
 
@@ -350,7 +350,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
   const folder = path.dirname(absSpec);
   const read = readSpec(await readFile(absSpec, "utf8"));
   const name0 = path.basename(absSpec, path.extname(absSpec));
-  const empty = { units: 0, moments: 0, variations: 0, elements: 0, files: 0 };
+  const empty = { units: 0, sequences: 0, variations: 0, elements: 0, files: 0 };
   if (!read.spec) {
     report.errors.push(...read.problems);
     return { report, outMap: "", scriptPath: "", name: name0, tuneBank: tuneBankName(name0), built: false, counts: empty };
@@ -627,15 +627,15 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
     return undefined;
   };
 
-  // ---- Moments, animations, variations, elements
-  const listed = momentNames(spec);
+  // ---- Action sequences, animations, variations, elements
+  const listed = sequenceNames(spec);
   report.errors.push(...listed.problems);
-  const moments = listed.names;
-  const momentIndex = new Map(moments.map((name, i) => [name, i]));
+  const sequences = listed.names;
+  const sequenceIndex = new Map(sequences.map((name, i) => [name, i]));
   const data: string[] = [];
-  for (const [i, name] of moments.entries()) {
-    data.push(`    Tb_M(${i}, ${gstr(name)});`);
-    if (!spec.units.some((u) => (u.moments[name]?.variations.length ?? 0) > 0)) report.warnings.push(`moment ${name}: no unit has a variation for it`);
+  for (const [i, name] of sequences.entries()) {
+    data.push(`    Tb_Seq(${i}, ${gstr(name)});`);
+    if (!spec.units.some((u) => (u.sequences[name]?.variations.length ?? 0) > 0)) report.warnings.push(`action sequence ${name}: no unit has a variation for it`);
   }
   let maxAnims = 1;
   let maxElements = 1;
@@ -656,12 +656,12 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
       const length = anim.length ?? secs ?? Math.max(land, 0) + 1;
       data.push(`    Tb_A(${ui}, ${ai}, ${gstr(name)}, ${gstr(anim.play)}, ${gfix(anim.strike)}, ${gfix(land)}, ${gfix(length)});`);
     }
-    for (const [momentName, part] of Object.entries(unit.moments)) {
-      const mi = momentIndex.get(momentName);
+    for (const [sequenceName, part] of Object.entries(unit.sequences)) {
+      const mi = sequenceIndex.get(sequenceName);
       if (mi === undefined) continue;
-      if (part.variations.filter((v) => v.pick).length > 1) report.warnings.push(`${unit.key} ${momentName}: more than one variation is the pick; the dropdown starts on the last`);
+      if (part.variations.filter((v) => v.pick).length > 1) report.warnings.push(`${unit.key} ${sequenceName}: more than one variation is the pick; the dropdown starts on the last`);
       for (const [vi, variation] of part.variations.entries()) {
-        const where = `${unit.key} ${momentName} ${vi + 1}`;
+        const where = `${unit.key} ${sequenceName} ${vi + 1}`;
         if (variation.elements.length === 0) report.warnings.push(`${where}: no elements, so Play does nothing`);
         if (variation.elements.length > DIALOG_ROWS) report.warnings.push(`${where}: ${variation.elements.length} elements, and the dialog shows the first ${DIALOG_ROWS}; the rest play but can't be tuned in the game`);
         const elements: Element[] = [];
@@ -705,7 +705,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
           const occurrence = (seen.get(`${e.kind} ${e.what}`) ?? 0) + 1;
           seen.set(`${e.kind} ${e.what}`, occurrence);
           const call = `    Tb_E(${KIND_CODE[e.kind]}, ${gstr(e.what)}, ${ai}, ${ON_CODE[e.on]}, ${gstr(e.child)}, ${gfix(e.at)}, ${gfix(e.stop)}, ${e.muted ? "true" : "false"}, ${gfix(e.distance ?? 0)}, ${EASES.indexOf(e.ease ?? "linear")}, ${occurrence}, `;
-          pending.push({ line: data.length, call, key: { unit: unit.key, moment: momentName, variation: vi + 1, kind: e.kind, id: e.what, occurrence } });
+          pending.push({ line: data.length, call, key: { unit: unit.key, sequence: sequenceName, variation: vi + 1, kind: e.kind, id: e.what, occurrence } });
           data.push("");
         }
         ne += elements.length;
@@ -722,15 +722,15 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
     if (spec.tour.length === 0) report.errors.push("the spec has no tour to capture");
     for (const [ti, stop] of spec.tour.entries()) {
       const ui = spec.units.findIndex((u) => u.key === stop.unit);
-      const mi = momentIndex.get(stop.moment);
+      const mi = sequenceIndex.get(stop.sequence);
       if (ui < 0 || mi === undefined) {
-        report.errors.push(`tour stop ${ti + 1}: ${ui < 0 ? `no unit "${stop.unit}"` : `no moment "${stop.moment}"`}`);
+        report.errors.push(`tour stop ${ti + 1}: ${ui < 0 ? `no unit "${stop.unit}"` : `no action sequence "${stop.sequence}"`}`);
         continue;
       }
       const unit = spec.units[ui]!;
-      const variations = unit.moments[stop.moment]?.variations ?? [];
+      const variations = unit.sequences[stop.sequence]?.variations ?? [];
       const vi = stop.variation !== undefined ? stop.variation - 1 : Math.max(0, variations.findLastIndex((v) => v.pick));
-      if (stop.variation !== undefined && vi >= variations.length) report.errors.push(`tour stop ${ti + 1}: ${unit.key} has no ${stop.moment} variation ${stop.variation}`);
+      if (stop.variation !== undefined && vi >= variations.length) report.errors.push(`tour stop ${ti + 1}: ${unit.key} has no ${stop.sequence} variation ${stop.variation}`);
       data.push(`    Tb_T(${ui}, ${mi}, ${variations.length ? vi : -1}, ${gfix(stop.hold)});`);
       ntour++;
     }
@@ -750,7 +750,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
   const consts = [
     `const int TB_NU = ${spec.units.length};`,
     `const int TB_NA = ${maxAnims};`,
-    `const int TB_NM = ${Math.max(1, moments.length)};`,
+    `const int TB_NSEQ = ${Math.max(1, sequences.length)};`,
     `const int TB_NV = ${Math.max(1, nv)};`,
     `const int TB_NE = ${Math.max(1, ne)};`,
     `const int TB_NEV = ${maxElements};`,
@@ -790,7 +790,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
 
   // A message repeated (one site op on several actors) is said once.
   for (const list of [report.errors, report.warnings, report.notes]) list.splice(0, list.length, ...new Set(list));
-  const counts = { units: spec.units.length, moments: moments.length, variations: nv, elements: ne, files: copies.length };
+  const counts = { units: spec.units.length, sequences: sequences.length, variations: nv, elements: ne, files: copies.length };
   if (report.errors.length || options.check) return { report, outMap, scriptPath, script, name, tuneBank, built: false, counts };
 
   // ---- Write the map
@@ -823,7 +823,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
 export function reportLines(result: BuildResult): string[] {
   const { counts, report } = result;
   return [
-    `${result.name}: ${counts.units} units, ${counts.moments} moments, ${counts.variations} variations, ${counts.elements} elements, ${counts.files} files to copy`,
+    `${result.name}: ${counts.units} units, ${counts.sequences} action sequences, ${counts.variations} variations, ${counts.elements} elements, ${counts.files} files to copy`,
     ...report.notes.map((n) => `  ${n}`),
     ...report.warnings.map((w) => `warning: ${w}`),
     ...report.errors.map((e) => `error: ${e}`),

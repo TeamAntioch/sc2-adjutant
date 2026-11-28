@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildTestbed, DIALOG_ROWS, INIT_FUNC, momentNames, readElement, RUNTIME_PATH } from "../build.ts";
+import { buildTestbed, DIALOG_ROWS, INIT_FUNC, sequenceNames, readElement, RUNTIME_PATH } from "../build.ts";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 const EXAMPLE = path.join(PACKAGE, "examples", "stock-units.json");
@@ -88,11 +88,11 @@ describe("elements", () => {
     expect(el({ sound: "A", at: "on impact" }).problem).toMatch(/kept for actor events, not built yet/);
   });
 
-  it("orders the moments by the spec's list, else as the units first name them", () => {
-    const units = [{ moments: { attack: {}, death: {} } }, { moments: { voice: {}, attack: {} } }] as never;
-    expect(momentNames({ units }).names).toEqual(["attack", "death", "voice"]);
-    expect(momentNames({ units, moments: ["voice", "attack", "death"] }).names).toEqual(["voice", "attack", "death"]);
-    expect(momentNames({ units, moments: ["attack", "attack"] }).problems).toEqual([expect.stringMatching(/"attack" is listed twice/), expect.stringMatching(/moment "death", which the list leaves out/), expect.stringMatching(/moment "voice"/)]);
+  it("orders the sequences by the spec's list, else as the units first name them", () => {
+    const units = [{ sequences: { attack: {}, death: {} } }, { sequences: { voice: {}, attack: {} } }] as never;
+    expect(sequenceNames({ units }).names).toEqual(["attack", "death", "voice"]);
+    expect(sequenceNames({ units, sequences: ["voice", "attack", "death"] }).names).toEqual(["voice", "attack", "death"]);
+    expect(sequenceNames({ units, sequences: ["attack", "attack"] }).problems).toEqual([expect.stringMatching(/"attack" is listed twice/), expect.stringMatching(/sequence "death", which the list leaves out/), expect.stringMatching(/sequence "voice"/)]);
   });
 });
 
@@ -103,7 +103,7 @@ describe("buildTestbed", () => {
     expect(result.report.errors).toEqual([]);
     expect(result.built).toBe(true);
     expect(result.outMap).toBe(outMap);
-    expect(result.counts).toMatchObject({ units: 3, moments: 4, variations: 23, elements: 46, files: 0 });
+    expect(result.counts).toMatchObject({ units: 3, sequences: 4, variations: 23, elements: 46, files: 0 });
     const triggers = await readFile(path.join(outMap, "Triggers"), "utf8");
     expect(triggers).toContain(`<InitFunc>${INIT_FUNC}</InitFunc>`);
     // The banks are preloaded, or a game reads them as empty at map init: a Map Initialization
@@ -115,9 +115,9 @@ describe("buildTestbed", () => {
     expect(await readFile(path.join(outMap, "BankList.xml"), "utf8")).toContain(`<Bank Name="${result.tuneBank}" Player="1"/>`);
     const mapScript = await readFile(path.join(outMap, "MapScript.galaxy"), "utf8");
     expect(mapScript).toContain('Tb_U(0, "marine", "Marine"');
-    // Moments are names; each variation is followed by its elements: kind, what, animation, place, child, at, stop, muted, a move's distance and curve.
-    expect(mapScript).toContain('Tb_M(0, "attack");');
-    expect(mapScript).toContain('Tb_M(3, "voice");');
+    // Sequences are names; each variation is followed by its elements: kind, what, animation, place, child, at, stop, muted, a move's distance and curve.
+    expect(mapScript).toContain('Tb_Seq(0, "attack");');
+    expect(mapScript).toContain('Tb_Seq(3, "voice");');
     expect(mapScript).toContain('Tb_A(0, 0, "attack", "AnimPlay Attack Attack NonLooping", 0.1, 0.15, 1.15);');
     expect(result.script).toMatch(/Tb_V\(0, 0, "the Marine's own rifle burst", "the Marine's own rifle burst", true\);\n {4}Tb_E\(0, "attack", 0, 0, "", 0\.0, -1\.0, false, 0\.0, 0, 1, "e[0-9a-f]{8}"\);\n {4}Tb_E\(1, "Marine_AttackLaunch", -1, 0, "", 0\.1, -1\.0, false, 0\.0, 0, 1, "e[0-9a-f]{8}"\);/);
     expect(mapScript).toContain('Tb_E(1, "Marine_Stimpack", -1, 0, "", 0.0, 0.6, false, 0.0, 0, 1, "e');
@@ -132,8 +132,8 @@ describe("buildTestbed", () => {
   it("writes a move's distance and curve, and refuses a voice at or after the kill", async () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
-      s.units[1].moments.death.variations.push({ elements: [{ voice: "Zealot_Yes", at: 0 }, { kill: true, at: 0.5 }, { voice: "Zealot_Ready", at: 0.5 }] });
-      s.units[1].moments.voice.variations.push({ elements: [{ voice: "Zealot_Yes", at: 0, stop: 0.8 }, { voice: "No_Such_Line", at: 1 }] });
+      s.units[1].sequences.death.variations.push({ elements: [{ voice: "Zealot_Yes", at: 0 }, { kill: true, at: 0.5 }, { voice: "Zealot_Ready", at: 0.5 }] });
+      s.units[1].sequences.voice.variations.push({ elements: [{ voice: "Zealot_Yes", at: 0, stop: 0.8 }, { voice: "No_Such_Line", at: 1 }] });
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.script).toContain('Tb_E(5, "-0.75", -1, 0, "", 0.1, 0.35, false, -0.75, 2, 1, "e');
@@ -152,12 +152,12 @@ describe("buildTestbed", () => {
     expect(existsSync(outMap)).toBe(false);
   });
 
-  it("refuses a missing sound, an unknown unit, a bad time, an animation the unit lacks and a moment the list leaves out", async () => {
+  it("refuses a missing sound, an unknown unit, a bad time, an animation the unit lacks and a sequence the list leaves out", async () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
-      s.units[0].moments.attack.variations.push({ elements: [{ sound: "Not_A_Sound" }, { sound: "Marine_Yes", at: "later" }, { anim: "cower" }, { kill: true }, { kill: true, at: 1 }] });
+      s.units[0].sequences.attack.variations.push({ elements: [{ sound: "Not_A_Sound" }, { sound: "Marine_Yes", at: "later" }, { anim: "cower" }, { kill: true }, { kill: true, at: 1 }] });
       s.units[1].unit = "NoSuchUnit";
-      s.units[2].moments.dance = { variations: [{ elements: [{ sound: "Marine_Yes" }] }] };
+      s.units[2].sequences.dance = { variations: [{ elements: [{ sound: "Marine_Yes" }] }] };
     });
     const result = await buildTestbed(spec, { workspace: null });
     expect(result.built).toBe(false);
@@ -168,7 +168,7 @@ describe("buildTestbed", () => {
         expect.stringMatching(/element 3: marine has no animation "cower" \(it has attack\)/),
         expect.stringMatching(/marine attack 4: more than one kill/),
         expect.stringMatching(/no CUnit "NoSuchUnit"/),
-        expect.stringMatching(/moment "dance", which the list leaves out/),
+        expect.stringMatching(/sequence "dance", which the list leaves out/),
       ]),
     );
   });
@@ -187,7 +187,7 @@ describe("buildTestbed", () => {
     await writeFile(path.join(root, "tests", "fx.xml"), '<Catalog>\n    <CEffectDamage id="TestPunch"/>\n</Catalog>\n');
     await editSpec(spec, (s) => {
       s.data = ["fx.xml"];
-      s.units[2].moments.impact.variations.push({ elements: [{ effect: "TestPunch", at: 0.1 }, { effect: "Marauder_StockGuess" }] });
+      s.units[2].sequences.impact.variations.push({ elements: [{ effect: "TestPunch", at: 0.1 }, { effect: "Marauder_StockGuess" }] });
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.report.errors).toEqual([]);
@@ -199,7 +199,7 @@ describe("buildTestbed", () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
       s.units[0].animations.flinch = { play: "AnimPlay Damage Damage NonLooping" };
-      s.units[0].moments.attack.variations.push({ elements: [{ anim: "flinch", at: 0, stop: 0.4 }, { sound: "Marine_Yes", at: 0.1 }], note: "the flinch instead" });
+      s.units[0].sequences.attack.variations.push({ elements: [{ anim: "flinch", at: 0, stop: 0.4 }, { sound: "Marine_Yes", at: 0.1 }], note: "the flinch instead" });
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.report.errors).toEqual([]);
@@ -210,7 +210,7 @@ describe("buildTestbed", () => {
   it("names the tuning bank, counts a repeated element's occurrence, gives each its own section and warns past the dialog's rows", async () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
-      s.units[0].moments.attack.variations.push({ elements: Array.from({ length: 16 }, (_, i) => ({ sound: "Marine_Yes", at: i / 10 })) });
+      s.units[0].sequences.attack.variations.push({ elements: Array.from({ length: 16 }, (_, i) => ({ sound: "Marine_Yes", at: i / 10 })) });
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.report.errors).toEqual([]);
@@ -230,16 +230,34 @@ describe("buildTestbed", () => {
   it("refuses the old moment definitions and cues, saying where they went", async () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
-      s.moments = { attack: { do: "play" } };
-      s.units[0].moments.attack.variations[0] = { cues: ["Marine_Yes"] };
+      s.units[0].sequences.attack.variations[0] = { cues: ["Marine_Yes"] };
       s.units[0].animations.attack.clear = 0.4;
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.report.errors).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/^moments: .*moments are names only now/),
-        expect.stringMatching(/^units\.0\.moments\.attack\.variations\.0: Unrecognized key.*cues are now "elements"/),
+        expect.stringMatching(/^units\.0\.sequences\.attack\.variations\.0: Unrecognized key.*cues are now "elements"/),
         expect.stringMatching(/^units\.0\.animations\.attack: Unrecognized key.*clear is now the "stop"/),
+      ]),
+    );
+  });
+
+  it("refuses moments, a unit's moments and a tour stop's moment, saying they're action sequences now", async () => {
+    const { spec } = await mission();
+    await editSpec(spec, (s) => {
+      s.moments = s.sequences;
+      delete s.sequences;
+      s.units[0].moments = s.units[0].sequences;
+      delete s.units[0].sequences;
+      s.tour[0].moment = s.tour[0].sequence;
+      delete s.tour[0].sequence;
+    });
+    const result = await buildTestbed(spec, { workspace: null, check: true });
+    expect(result.report.errors).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^\(spec\): Unrecognized key.*moments are action sequences now: "sequences"/),
+        expect.stringMatching(/^units\.0: Unrecognized key.*moments are action sequences now/),
+        expect.stringMatching(/^tour\.0: Unrecognized key.*a tour stop's "moment" is its "sequence" now/),
       ]),
     );
   });
@@ -266,7 +284,7 @@ describe("buildTestbed", () => {
     );
     await editSpec(spec, (s) => {
       s.data = ["fx.xml"];
-      s.units[0].moments.death.variations[0].elements.push({ actor: "Create TestBurst", at: 0.1 });
+      s.units[0].sequences.death.variations[0].elements.push({ actor: "Create TestBurst", at: 0.1 });
     });
     const failed = await buildTestbed(spec, { workspace: null });
     expect(failed.report.errors).toEqual([expect.stringMatching(/actor model "NoSuchModel"/)]);
@@ -287,7 +305,7 @@ describe("buildTestbed", () => {
     await editSpec(spec, (s) => {
       s.roots = { mine: path.join(root, "private") };
       s.sounds = { Test_Grunt: { parent: "Combat", from: "mine:", files: ["GRUNT_0?.wav"] } };
-      s.units[0].moments.voice.variations.push({ elements: [{ sound: "Test_Grunt" }] });
+      s.units[0].sequences.voice.variations.push({ elements: [{ sound: "Test_Grunt" }] });
     });
     const result = await buildTestbed(spec, { workspace: null });
     expect(result.report.errors).toEqual([]);
@@ -309,7 +327,7 @@ describe("buildTestbed", () => {
     await editSpec(spec, (s) => {
       s.roots = { mine: path.join(root, "private") };
       s.sounds = { MonkBase_Pissed15: { from: "mine:lines", files: ["pissed_15.ogg"], voice: true, fields: { Volume: "-3" } } };
-      s.units.push({ key: "lefty", new: { id: "TestLefty", model: "mine:lefty.m3", facial: "mine:face.fxa" }, moments: { voice: { variations: [{ elements: [{ voice: "MonkBase_Pissed15" }] }] } } });
+      s.units.push({ key: "lefty", new: { id: "TestLefty", model: "mine:lefty.m3", facial: "mine:face.fxa" }, sequences: { voice: { variations: [{ elements: [{ voice: "MonkBase_Pissed15" }] }] } } });
     });
     const result = await buildTestbed(spec, { workspace: null });
     expect(result.report.errors).toEqual([]);
@@ -337,7 +355,7 @@ describe("buildTestbed", () => {
         Line_C: { from: lines, files: ["c.ogg"], voice: true },
         Line_D: { from: lines, files: ["d.ogg"], voice: true },
       };
-      s.units.push({ key: "lefty", new: { id: "TestLefty", model: path.join(lines, "lefty.m3") }, moments: { voice: { variations: [{ elements: [{ voice: "Line_D" }] }] } } });
+      s.units.push({ key: "lefty", new: { id: "TestLefty", model: path.join(lines, "lefty.m3") }, sequences: { voice: { variations: [{ elements: [{ voice: "Line_D" }] }] } } });
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.report.errors).toEqual([
@@ -370,16 +388,16 @@ describe("buildTestbed", () => {
     const { root, spec } = await mission();
     await writeFile(path.join(root, "tests", "bad.xml"), '<Catalog>\n    <CModel id="Open">\n        <Model value="x"/>\n</Catalog>\n');
     await editSpec(spec, (s) => {
-      s.units[0].moments.attack.variations[0].note = "two\nlines";
+      s.units[0].sequences.attack.variations[0].note = "two\nlines";
       s.units[2].key = "marine";
       s.units.push({ key: "custom", new: { id: "Zergling", model: "nothing.m3" } });
       s.data = ["bad.xml"];
-      s.tour = [{ unit: "zealot", moment: "voice", variation: 5, hold: 0.5 }];
+      s.tour = [{ unit: "zealot", sequence: "voice", variation: 5, hold: 0.5 }];
     });
     const result = await buildTestbed(spec, { workspace: null, check: true, tour: true });
     expect(result.report.errors).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/^units\.0\.moments\.attack\.variations\.0\.note: holds a line break/),
+        expect.stringMatching(/^units\.0\.sequences\.attack\.variations\.0\.note: holds a line break/),
         expect.stringMatching(/the key "marine" is given twice/),
         expect.stringMatching(/"Zergling" is already a unit/),
         expect.stringMatching(/bad\.xml: <CModel> .* has no closing <\/CModel>/),
@@ -406,7 +424,7 @@ describe("buildTestbed", () => {
     expect(result.report.errors).toEqual([expect.stringMatching(/not inside an output\/ folder/)]);
   });
 
-  it("adds the tour only for a capture, each stop with its unit, moment and variation", async () => {
+  it("adds the tour only for a capture, each stop with its unit, sequence and variation", async () => {
     const { spec } = await mission();
     const plain = await buildTestbed(spec, { workspace: null, check: true });
     expect(plain.script).not.toMatch(/^\s+Tb_T\(/m);
@@ -420,9 +438,9 @@ describe("buildTestbed", () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
       s.units[0].unit = undefined;
-      s.units[1].moments.attack.variations[0].elements[0].kind = "clip";
+      s.units[1].sequences.attack.variations[0].elements[0].kind = "clip";
     });
     const result = await buildTestbed(spec, { workspace: null });
-    expect(result.report.errors).toEqual(expect.arrayContaining([expect.stringMatching(/^units\.1\.moments\.attack\.variations\.0\.elements\.0: Unrecognized key/), expect.stringMatching(/^units\.0: Give a unit "unit"/)]));
+    expect(result.report.errors).toEqual(expect.arrayContaining([expect.stringMatching(/^units\.1\.sequences\.attack\.variations\.0\.elements\.0: Unrecognized key/), expect.stringMatching(/^units\.0: Give a unit "unit"/)]));
   });
 });

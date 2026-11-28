@@ -3,9 +3,9 @@
 // CONSTANTS marker line and its Tb_Data() at the DATA marker line, then writes the whole file into
 // the map (Triggers and MapScript.galaxy). Nothing here is specific to one test.
 //
-// A moment is a timeline: each of its variations is a list of elements (an animation, a sound, a
+// An action sequence is a timeline: each of its variations is a list of elements (an animation, a sound, a
 // voice, an effect, an actor message, a move, a kill), each at an absolute time from Play. The tables: units (each with
-// animations, whose strike and land are only shown), moment names, variations per unit and moment (a
+// animations, whose strike and land are only shown), sequence names, variations per unit and sequence (a
 // flat list, tb_v0/tb_vN index it) and elements per variation (a flat list, tb_vE0/tb_vEN index it).
 //
 // The dialog shows the selected variation as a timeline: a row per element, with a bar to scale. A
@@ -78,14 +78,14 @@ fixed[TB_NU][TB_NA] tb_aStrike;
 fixed[TB_NU][TB_NA] tb_aLand;
 fixed[TB_NU][TB_NA] tb_aLen;
 
-// Moments, by name
-string[TB_NM] tb_mName;
+// Sequences, by name
+string[TB_NSEQ] tb_seqName;
 
-// Variations per unit and moment (a flat list)
-int[TB_NU][TB_NM] tb_v0;
-int[TB_NU][TB_NM] tb_vN;
+// Variations per unit and sequence (a flat list)
+int[TB_NU][TB_NSEQ] tb_v0;
+int[TB_NU][TB_NSEQ] tb_vN;
 int[TB_NV] tb_vU;
-int[TB_NV] tb_vM;
+int[TB_NV] tb_vSeq;
 string[TB_NV] tb_vLabel;
 string[TB_NV] tb_vNote;
 bool[TB_NV] tb_vPick;
@@ -113,18 +113,18 @@ int[TB_NE] tb_eOcc;              // which of its variation's elements of this ki
 string[TB_NE] tb_eSec;           // its section in the tuning bank
 int tb_ne = 0;
 
-// The tour (a --capture build): each stop selects a unit, moment and variation, plays it, and
+// The tour (a --capture build): each stop selects a unit, sequence and variation, plays it, and
 // announces itself in a bank after its hold, for the Host to screenshot.
 int[TB_NTOUR] tb_tU;
-int[TB_NTOUR] tb_tM;
+int[TB_NTOUR] tb_tSeq;
 int[TB_NTOUR] tb_tV;
 fixed[TB_NTOUR] tb_tHold;
 int tb_ntour = 0;
 
 // Selection and playback
 int tb_cur = 0;
-int tb_mom = 0;
-int tb_var = 0;                  // within the unit and moment's variations, from 0
+int tb_seq = 0;
+int tb_var = 0;                  // within the unit and sequence's variations, from 0
 int tb_sel = -1;                 // the selected row, or -1
 int tb_gen = 0;                  // Stop and each Play bump it; a running timeline quits when it changes
 bool tb_looping = false;
@@ -137,7 +137,7 @@ bank tb_bank;
 // The dialog
 int tb_dlg;
 int tb_unitPd;
-int tb_momPd;
+int tb_seqPd;
 int tb_varLabel;
 int tb_varPd;
 int tb_note;
@@ -195,16 +195,16 @@ void Tb_A (int u, int a, string name, string play, fixed strike, fixed land, fix
     if (tb_uNAnim[u] < a + 1) { tb_uNAnim[u] = a + 1; }
 }
 
-void Tb_M (int m, string name) {
-    tb_mName[m] = name;
+void Tb_Seq (int m, string name) {
+    tb_seqName[m] = name;
 }
 
-// A variation of unit u's moment m; its elements are the Tb_E calls that follow.
+// A variation of unit u's sequence m; its elements are the Tb_E calls that follow.
 void Tb_V (int u, int m, string label, string note, bool pick) {
     if (tb_vN[u][m] == 0) { tb_v0[u][m] = tb_nv; }
     tb_vN[u][m] += 1;
     tb_vU[tb_nv] = u;
-    tb_vM[tb_nv] = m;
+    tb_vSeq[tb_nv] = m;
     tb_vLabel[tb_nv] = label;
     tb_vNote[tb_nv] = note;
     tb_vPick[tb_nv] = pick;
@@ -239,7 +239,7 @@ void Tb_E (int kind, string what, int a, int on, string child, fixed at, fixed s
 
 void Tb_T (int u, int m, int v, fixed hold) {
     tb_tU[tb_ntour] = u;
-    tb_tM[tb_ntour] = m;
+    tb_tSeq[tb_ntour] = m;
     tb_tV[tb_ntour] = v;
     tb_tHold[tb_ntour] = hold;
     tb_ntour += 1;
@@ -289,10 +289,10 @@ point Tb_Front (int u) {
     return PointWithOffsetPolar(Tb_Home(u), tb_uReach[u], TB_FACING);
 }
 
-// The selected variation's index in the flat list, or -1 when the unit has none for the moment.
+// The selected variation's index in the flat list, or -1 when the unit has none for the sequence.
 int Tb_VarIndex () {
-    if (tb_var < 0 || tb_var >= tb_vN[tb_cur][tb_mom]) { return -1; }
-    return tb_v0[tb_cur][tb_mom] + tb_var;
+    if (tb_var < 0 || tb_var >= tb_vN[tb_cur][tb_seq]) { return -1; }
+    return tb_v0[tb_cur][tb_seq] + tb_var;
 }
 
 // The element on row r of the selected variation, or -1.
@@ -416,8 +416,8 @@ void Tb_Save (int e) {
         return;
     }
     BankValueSetFromString(tb_bank, s, "unit", tb_uName[tb_vU[v]]);
-    BankValueSetFromString(tb_bank, s, "moment", tb_mName[tb_vM[v]]);
-    BankValueSetFromInt(tb_bank, s, "variation", v - tb_v0[tb_vU[v]][tb_vM[v]] + 1);
+    BankValueSetFromString(tb_bank, s, "sequence", tb_seqName[tb_vSeq[v]]);
+    BankValueSetFromInt(tb_bank, s, "variation", v - tb_v0[tb_vU[v]][tb_vSeq[v]] + 1);
     BankValueSetFromString(tb_bank, s, "kind", Tb_KindName(tb_eKind[e]));
     BankValueSetFromString(tb_bank, s, "id", tb_eWhat[e]);
     BankValueSetFromInt(tb_bank, s, "occurrence", tb_eOcc[e]);
@@ -430,14 +430,20 @@ void Tb_Save (int e) {
     BankSave(tb_bank);
 }
 
+// Section s's action sequence: its "sequence" key, or "moment" in a bank saved before the rename.
+string Tb_BankSequence (string s) {
+    if (BankKeyExists(tb_bank, s, "sequence")) { return BankValueGetAsString(tb_bank, s, "sequence"); }
+    return BankValueGetAsString(tb_bank, s, "moment");
+}
+
 // Whether the bank's section s is element e's, saved from a build that gave it what this one does.
 bool Tb_SectionIs (string s, int e) {
     int v = tb_eV[e];
     if (!BankSectionExists(tb_bank, s)) { return false; }
     if (!BankKeyExists(tb_bank, s, "atBuilt") || !BankKeyExists(tb_bank, s, "stopBuilt") || !BankKeyExists(tb_bank, s, "mutedBuilt")) { return false; }
     if (BankValueGetAsString(tb_bank, s, "unit") != tb_uName[tb_vU[v]]) { return false; }
-    if (BankValueGetAsString(tb_bank, s, "moment") != tb_mName[tb_vM[v]]) { return false; }
-    if (BankValueGetAsInt(tb_bank, s, "variation") != v - tb_v0[tb_vU[v]][tb_vM[v]] + 1) { return false; }
+    if (Tb_BankSequence(s) != tb_seqName[tb_vSeq[v]]) { return false; }
+    if (BankValueGetAsInt(tb_bank, s, "variation") != v - tb_v0[tb_vU[v]][tb_vSeq[v]] + 1) { return false; }
     if (BankValueGetAsString(tb_bank, s, "kind") != Tb_KindName(tb_eKind[e])) { return false; }
     if (BankValueGetAsString(tb_bank, s, "id") != tb_eWhat[e]) { return false; }
     if (BankValueGetAsInt(tb_bank, s, "occurrence") != tb_eOcc[e]) { return false; }
@@ -617,15 +623,15 @@ void Tb_ShowHead (fixed clock) {
     Tb_Text(tb_head, s);
 }
 
-// The unit, the moment, the variation, when its timeline ends and how many elements are tuned.
+// The unit, the sequence, the variation, when its timeline ends and how many elements are tuned.
 void Tb_Head () {
     int v = Tb_VarIndex();
-    int n = tb_vN[tb_cur][tb_mom];
+    int n = tb_vN[tb_cur][tb_seq];
     int i;
     int e;
     int tuned = 0;
     fixed end = 0.0;
-    tb_headText = tb_uName[tb_cur] + " " + tb_mName[tb_mom] + ": ";
+    tb_headText = tb_uName[tb_cur] + " " + tb_seqName[tb_seq] + ": ";
     if (v < 0) {
         tb_headText = tb_headText + "no variations for this unit.";
         return;
@@ -1060,10 +1066,10 @@ string Tb_Tags (int v) {
     return "  [" + StringSub(s, 4, StringLength(s)) + "]";
 }
 
-// The unit and moment's variations, the pick marked *. Starts on the pick; hidden with fewer than two.
+// The unit and sequence's variations, the pick marked *. Starts on the pick; hidden with fewer than two.
 void Tb_FillVars () {
-    int n = tb_vN[tb_cur][tb_mom];
-    int v0 = tb_v0[tb_cur][tb_mom];
+    int n = tb_vN[tb_cur][tb_seq];
+    int v0 = tb_v0[tb_cur][tb_seq];
     int i;
     string mark;
     tb_var = 0;
@@ -1080,17 +1086,17 @@ void Tb_FillVars () {
     if (n > 0) { DialogControlSelectItem(tb_varPd, PlayerGroupAll(), tb_var + 1); }
 }
 
-// The moments, each with the selected unit's count of variations.
-void Tb_FillMoments () {
+// The sequences, each with the selected unit's count of variations.
+void Tb_FillSequences () {
     int m;
-    DialogControlRemoveAllItems(tb_momPd, PlayerGroupAll());
-    for (m = 0; m < TB_NM; m += 1) {
-        DialogControlAddItem(tb_momPd, PlayerGroupAll(), StringToText(tb_mName[m] + "  (" + IntToString(tb_vN[tb_cur][m]) + ")"));
+    DialogControlRemoveAllItems(tb_seqPd, PlayerGroupAll());
+    for (m = 0; m < TB_NSEQ; m += 1) {
+        DialogControlAddItem(tb_seqPd, PlayerGroupAll(), StringToText(tb_seqName[m] + "  (" + IntToString(tb_vN[tb_cur][m]) + ")"));
     }
-    DialogControlSelectItem(tb_momPd, PlayerGroupAll(), tb_mom + 1);
+    DialogControlSelectItem(tb_seqPd, PlayerGroupAll(), tb_seq + 1);
 }
 
-// After the unit or moment changes: its variations, then the view.
+// After the unit or sequence changes: its variations, then the view.
 void Tb_Refill () {
     Tb_FillVars();
     Tb_ReadReset();
@@ -1142,17 +1148,17 @@ bool Tb_OnEvent (bool testConds, bool runActions) {
                 Tb_HomeAll();
                 tb_cur = sel;
                 Tb_PlaceTarget();
-                Tb_FillMoments();
+                Tb_FillSequences();
                 Tb_Refill();
             }
         }
-        else if (c == tb_momPd) {
+        else if (c == tb_seqPd) {
             sel = DialogControlGetSelectedItem(c, 1) - 1;
-            if (sel >= 0 && sel < TB_NM && sel != tb_mom) { Tb_HomeAll(); tb_mom = sel; Tb_Refill(); }
+            if (sel >= 0 && sel < TB_NSEQ && sel != tb_seq) { Tb_HomeAll(); tb_seq = sel; Tb_Refill(); }
         }
         else if (c == tb_varPd) {
             sel = DialogControlGetSelectedItem(c, 1) - 1;
-            if (sel >= 0 && sel < tb_vN[tb_cur][tb_mom] && sel != tb_var) {
+            if (sel >= 0 && sel < tb_vN[tb_cur][tb_seq] && sel != tb_var) {
                 Tb_HomeAll();
                 tb_var = sel;
                 tb_sel = -1;
@@ -1223,7 +1229,7 @@ bool Tb_Loop (bool testConds, bool runActions) {
 }
 
 void Tb_Help () {
-    Tb_Msg("Testbed: pick a unit, a moment and a variation, then Play. Each variation is a timeline; * marks the spec's pick.");
+    Tb_Msg("Testbed: pick a unit, an action sequence and a variation, then Play. Each variation is a timeline; * marks the spec's pick.");
     Tb_Msg("Click an element's name to move its start or stop; its box mutes it. Each change is saved in the bank " + TB_TUNE_BANK + " (Reset all, pressed twice, empties it); testbed.js <spec> --apply writes them into the spec.");
     Tb_Msg("The game's UI is hidden: Menu opens the game menu.");
     Tb_Msg("Send: a CSound id plays at the unit; text with a space goes to its actor; 'target' then a message goes to the target's actor.");
@@ -1257,8 +1263,8 @@ void Tb_Gui () {
         DialogControlAddItem(tb_unitPd, PlayerGroupAll(), StringToText(tb_uName[i] + " (" + tb_uType[i] + ")"));
     }
     DialogControlSelectItem(tb_unitPd, PlayerGroupAll(), 1);
-    Tb_Label("Moment", 90, 440, y + 5);
-    tb_momPd = Tb_Ctl(c_triggerControlTypePulldown, 330, 40, 540, y);
+    Tb_Label("Sequence", 90, 440, y + 5);
+    tb_seqPd = Tb_Ctl(c_triggerControlTypePulldown, 330, 40, 540, y);
     y += 45;
     tb_varLabel = Tb_Label("Variation", 100, 30, y + 5);
     tb_varPd = Tb_Ctl(c_triggerControlTypePulldown, 730, 40, 140, y);
@@ -1313,7 +1319,7 @@ void Tb_Gui () {
     tb_send = Tb_Button("Send", 90, 680, TB_H - 100);
     tb_menu = Tb_Button("Menu", 90, 780, TB_H - 100);     // the game's menu bar is hidden (Tb_HideGameUi)
 
-    Tb_FillMoments();
+    Tb_FillSequences();
     TriggerAddEventDialogControl(t, c_playerAny, c_invalidDialogControlId, c_triggerControlEventTypeClick);
     TriggerAddEventDialogControl(t, c_playerAny, c_invalidDialogControlId, c_triggerControlEventTypeChecked);
     TriggerAddEventDialogControl(t, c_playerAny, c_invalidDialogControlId, c_triggerControlEventTypeSelectionChanged);
@@ -1330,14 +1336,14 @@ bool Tb_Tour (bool testConds, bool runActions) {
     Wait(4.0, c_timeGame);       // let the window settle before the first frame
     for (i = 0; i < tb_ntour; i += 1) {
         tb_cur = tb_tU[i];
-        tb_mom = tb_tM[i];
+        tb_seq = tb_tSeq[i];
         Tb_PlaceTarget();
         Tb_Focus(tb_cur);
         DialogControlSelectItem(tb_unitPd, PlayerGroupAll(), tb_cur + 1);
-        Tb_FillMoments();
+        Tb_FillSequences();
         Tb_FillVars();
-        if (tb_tV[i] >= 0 && tb_tV[i] < tb_vN[tb_cur][tb_mom]) { tb_var = tb_tV[i]; }
-        if (tb_vN[tb_cur][tb_mom] > 0) { DialogControlSelectItem(tb_varPd, PlayerGroupAll(), tb_var + 1); }
+        if (tb_tV[i] >= 0 && tb_tV[i] < tb_vN[tb_cur][tb_seq]) { tb_var = tb_tV[i]; }
+        if (tb_vN[tb_cur][tb_seq] > 0) { DialogControlSelectItem(tb_varPd, PlayerGroupAll(), tb_var + 1); }
         Tb_ReadReset();
         Wait(0.5, c_timeGame);
         TriggerExecute(TriggerCreate("Tb_PlayThread"), false, false);
