@@ -34,8 +34,11 @@ export const storagePattern = (...parts: string[]): string => `(^|[\\\\/])${part
 export async function extract(install: string, patterns: readonly string[], folder: string, tool = cascTool()): Promise<void> {
   await mkdir(folder, { recursive: true });
   const regex = patterns.length === 1 ? patterns[0]! : `(?:${patterns.join("|")})`;
+  const args = ["-S", install, "-I", regex, "-x", "-o", folder];
   try {
-    await promisify(execFile)(tool, ["-S", install, "-I", regex, "-x", "-o", folder], { maxBuffer: 64 * 1024 * 1024 });
+    // A JavaScript tool runs through node: Windows starts only programs, never a script by its shebang.
+    if (/\.[cm]?js$/i.test(tool)) await promisify(execFile)(process.execPath, [tool, ...args], { maxBuffer: 64 * 1024 * 1024 });
+    else await promisify(execFile)(tool, args, { maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {
     const reason = (error as { stderr?: string }).stderr || (error as Error).message;
     throw new Error(`${CASC_TOOL_VARIABLE} (${tool}) couldn't extract ${regex} from ${install}: ${String(reason).trim()}`);
