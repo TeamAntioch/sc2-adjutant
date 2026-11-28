@@ -1263,7 +1263,7 @@ void Tb_Gui () {
         DialogControlAddItem(tb_unitPd, PlayerGroupAll(), StringToText(tb_uName[i] + " (" + tb_uType[i] + ")"));
     }
     DialogControlSelectItem(tb_unitPd, PlayerGroupAll(), 1);
-    Tb_Label("Sequence", 90, 440, y + 5);
+    Tb_Label("Sequence", 115, 425, y + 5);
     tb_seqPd = Tb_Ctl(c_triggerControlTypePulldown, 330, 40, 540, y);
     y += 45;
     tb_varLabel = Tb_Label("Variation", 100, 30, y + 5);
