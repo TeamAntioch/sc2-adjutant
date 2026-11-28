@@ -177,6 +177,12 @@ describe("refreshPlan, whether editor.refresh may close the author's map", () =>
     expect(plan).toMatchObject({ step: "refuse", reason: expect.stringMatching(/lists 2 documents whose shortened paths may be Spike\.SC2Map/) });
   });
 
+  it("refuses a map shown only by its name after `...`, which another worktree's copy shows too, unless a longer path names it", () => {
+    const shortened = refreshPlan(editor("Terrain - [C:/.../Spike.SC2Map/] - StarCraft II Editor", ["C:/.../Spike.SC2Map/"]), MAP);
+    expect(shortened).toMatchObject({ step: "refuse", reason: expect.stringMatching(/only by a shortened path \(C:\/\.\.\.\/Spike\.SC2Map\).*not closed/) });
+    expect(refreshPlan(editor(`Terrain - [${LONG}/] - StarCraft II Editor`, ["C:/.../Spike.SC2Map/"]), MAP)).toEqual({ step: "close" });
+  });
+
   it("refuses while a map loads or a dialog is open, and when the Editor can't be read", () => {
     const title = `Terrain - [${LONG}/] - StarCraft II Editor`;
     const loading = editor(title, ["C:/.../output/Spike.SC2Map/"], ["525192\t0\t11140\tSC2Editor\t#32770\t1\t0\tActivity - StarCraft II Editor"]);

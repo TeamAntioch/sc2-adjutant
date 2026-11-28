@@ -64,11 +64,16 @@ export async function closeForRefresh(host: Host, mapPath: string, tool: string)
   }
 }
 
-/** The line to tell the author after a refresh: the map is open again, or the step is theirs. */
-export async function reopenMap(host: Host, mapPath: string): Promise<string> {
+/**
+ * The line to tell the author after a refresh: the map is open again, or the step is theirs.
+ * `compiled` false is a compile that didn't run, so the map opens again as it was.
+ */
+export async function reopenMap(host: Host, mapPath: string, compiled = true): Promise<string> {
   try {
     await runEditorAction(host, "editor.open", { mapPath }, { ifIdle: true });
-    return "The Editor had the map open: it was closed before the compile and opened again on the new package.";
+    return compiled
+      ? "The Editor had the map open: it was closed before the compile and opened again on the new package."
+      : "The Editor had the map open: it was closed for the compile, which didn't run, and opened again as it was.";
   } catch (error) {
     const components = path.join(mapPath, "ComponentList.SC2Components");
     return `The Editor had the map open and it was closed for the compile, but the Host Adapter couldn't open it again (${error instanceof Error ? error.message : String(error)}): open ${components} in the Editor yourself.`;

@@ -222,13 +222,17 @@ export function savePromptFor(prompt: DialogContents, mapPath: string): { readon
  */
 export type RefreshPlan = { readonly step: "none" } | { readonly step: "close" } | { readonly step: "refuse"; readonly reason: string };
 
+/** A shown path with nothing between its last `...` and the name (`C:/.../Spike.SC2Map`), as the macOS adapter's "unclear" title. */
+const nameOnly = (shown: string): boolean => comparable(shown).split("/").at(-2) === "...";
+
 /** A path's last part, whichever slashes it is written with. */
 const baseName = (file: string): string => file.replaceAll("\\", "/").replace(/\/+$/, "").split("/").pop()!;
 
 /**
  * Whether the Editor's open documents let editor.refresh close this map. It closes one only when
  * nothing of the author's can be lost, so it refuses when the Editor's documents can't be read;
- * when a document that may be this map shows `*` (in the title or the Window menu); while a map
+ * when a document that may be this map shows `*` (in the title or the Window menu); when every
+ * path that may be it is shortened to just the map's name; while a map
  * loads or a dialog is open, since a Close posted then may do nothing or stack a prompt behind the
  * dialog; and when the Window menu lists more than one document that may be this map, since its
  * shorter paths can't tell this package from another worktree's copy of it.
@@ -245,6 +249,9 @@ export function refreshPlan(state: EditorState, mapPath: string): RefreshPlan {
   if (ours.length === 0) return { step: "none" };
   if (ours.some((document) => document.unsaved)) {
     return { step: "refuse", reason: `the Editor shows unsaved changes in ${name} (its path ends in *): not closed, so nothing of yours is lost; save or discard them in the Editor, then ask again` };
+  }
+  if (ours.every((document) => nameOnly(document.path))) {
+    return { step: "refuse", reason: `the Editor shows ${name} only by a shortened path (${ours[0]!.path}), which can't be told from another copy of it, such as another worktree's: not closed; close it in the Editor yourself` };
   }
   if (state.loading) return { step: "refuse", reason: `the Editor is still loading a map: ${name} not closed; ask again once it has loaded` };
   if (state.prompts.length > 0) {
