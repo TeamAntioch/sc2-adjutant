@@ -95,20 +95,26 @@ function decodeSymbol(bits: BitReader, table: Table): number {
   return table.perm[index]!;
 }
 
+/** Thrown when a stream would unpack to more than the limit it was given. */
+export class BunzipLimitError extends Error {}
+
 /**
- * Decompresses one bzip2 stream (BZh…), checking every block's CRC and the stream's. `sizeHint`,
- * the size it should unpack to when known, saves growing the output.
+ * Decompresses one bzip2 stream (BZh…), checking every block's CRC and the stream's. It stops with
+ * a BunzipLimitError as soon as the output would pass `maxSize` bytes, so a stream forged to unpack
+ * to gigabytes costs no more than `maxSize`. Memory grows with what is unpacked, not with `maxSize`.
  */
-export function bunzip2(data: Uint8Array, sizeHint = 0): Buffer {
+export function bunzip2(data: Uint8Array, maxSize = Number.MAX_SAFE_INTEGER): Buffer {
   if (data.length < 4 || data[0] !== 0x42 || data[1] !== 0x5a || data[2] !== 0x68 || data[3]! < 0x31 || data[3]! > 0x39) throw new Error("not bzip2 data (no BZh header)");
   const maxBlock = (data[3]! - 0x30) * 100000;
   const bits = new BitReader(data.subarray(4));
-  let out = new Uint8Array(Math.max(sizeHint, 64));
+  let out = new Uint8Array(Math.min(maxSize, 1 << 16));
   let length = 0;
-  // A block is at most maxBlock symbols, and at most 5 for every 4 bytes it unpacks to.
-  let tt = new Uint32Array(Math.min(maxBlock, sizeHint > 0 ? Math.ceil(sizeHint * 1.25) + 8 : 1 << 16));
+  let tt = new Uint32Array(Math.min(maxBlock, 1 << 16));
+  const tooLong = () => new BunzipLimitError(`bzip2 data unpacks to more than ${maxSize} bytes`);
   const room = (needed: number) => {
     if (needed > maxBlock) throw new Error("bzip2 block is longer than its size allows");
+    // Every 5 symbols before the last run-length step unpack to at least 4 bytes, so a block this long would pass the limit.
+    if (needed > Math.ceil((maxSize - length) * 1.25) + 5) throw tooLong();
     if (needed <= tt.length) return;
     const bigger = new Uint32Array(Math.min(maxBlock, Math.max(needed, tt.length * 2)));
     bigger.set(tt);
@@ -249,8 +255,9 @@ export function bunzip2(data: Uint8Array, sizeHint = 0): Buffer {
         alike = 1;
       }
       if (repeat === 0) continue;
+      if (length + repeat > maxSize) throw tooLong();
       if (length + repeat > out.length) {
-        const bigger = new Uint8Array(Math.max(out.length * 2, length + repeat));
+        const bigger = new Uint8Array(Math.min(maxSize, Math.max(out.length * 2, length + repeat)));
         bigger.set(out.subarray(0, length));
         out = bigger;
       }

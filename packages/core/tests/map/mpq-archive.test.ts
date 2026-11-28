@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { bunzip2 } from "../../src/map/bunzip2.js";
-import { openMpqArchive } from "../../src/map/mpq-archive.js";
+import { deflateSync } from "node:zlib";
+
+import { MAX_FILE_SIZE, MAX_PACKAGE_SIZE, MAX_SECTOR_SHIFT, openMpqArchive } from "../../src/map/mpq-archive.js";
 import { checkUnpacked, unpackArchive } from "../../src/map/unpack-archive.js";
 import { packageFilesOf, type PackedFile, packMpq, type PackOptions } from "../support/mpq-writer.js";
 
@@ -137,6 +139,67 @@ describe("openMpqArchive", () => {
   });
 });
 
+describe("openMpqArchive against forged sizes and tables", () => {
+  /** Opens `file` and reads every entry, as an import does. */
+  const readAll = async (file: string) => {
+    const archive = await openMpqArchive(file);
+    try {
+      for (const entry of archive.entries) await archive.read(entry.name);
+    } finally {
+      await archive.close();
+    }
+  };
+  const noise = (length: number) => Uint8Array.from({ length }, (_, index) => (index * 151 + 17 + (index >> 8)) % 256);
+
+  it("stops a bzip2 or zlib part at its listed size, fast and in little memory", async () => {
+    const bomb = await readFile(path.join(FIXTURES, "bzip2", "zeros-200m.bz2"));
+    const started = Date.now();
+    const rss = process.memoryUsage().rss;
+    await expect(readAll(await archiveOf([{ name: "Bomb.bin", data: Buffer.alloc(1), bzip2: bomb, size: 1024 }]))).rejects.toThrow(/Bomb\.bin decompresses to more than its listed 1024 bytes/);
+    await expect(readAll(await archiveOf([{ name: "Bomb.bin", data: Buffer.alloc(1), zlib: deflateSync(Buffer.alloc(8 * 2 ** 20)), size: 16384 }]))).rejects.toThrow(/Bomb\.bin decompresses to more than its listed 16384 bytes/);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(process.memoryUsage().rss - rss).toBeLessThan(64 * 2 ** 20);
+  });
+
+  it("refuses a listed size over the limits before reading, and a sector size the Editor wouldn't write", async () => {
+    const data = Buffer.from("x");
+    await expect(readAll(await archiveOf([{ name: "Huge.bin", data, size: 0xfffffff0 }]))).rejects.toThrow(/Huge\.bin would unpack to 4096\.0 MiB, over the 256\.0 MiB a file is read up to/);
+    const many = Array.from({ length: Math.ceil(MAX_PACKAGE_SIZE / MAX_FILE_SIZE) + 1 }, (_, index) => ({ name: `Part${index}.bin`, data, size: MAX_FILE_SIZE }));
+    await expect(readAll(await archiveOf(many))).rejects.toThrow(/its files would unpack to .* MiB, over the 4096\.0 MiB a package is read up to/);
+    await expect(readAll(await archiveOf([{ name: "MapInfo", data }], { headerSectorShift: MAX_SECTOR_SHIFT + 1 }))).rejects.toThrow(/its sector size is 512 << 16/);
+  });
+
+  it("refuses a sector table that runs backwards, past its data, or past the file's stored size", async () => {
+    const data = noise(4096);
+    const altered = (alter: (stored: Buffer) => Buffer) => archiveOf([{ name: "Sectors.bin", data, alter }]);
+    await expect(readAll(await altered((stored) => (stored.writeUInt32LE(stored.readUInt32LE(4) + 1, 0), stored)))).rejects.toThrow(/Sectors\.bin's sector table points outside its data/);
+    await expect(readAll(await altered((stored) => (stored.writeUInt32LE(stored.length + 100, 4), stored)))).rejects.toThrow(/Sectors\.bin's sector table points outside its data/);
+    await expect(readAll(await altered((stored) => stored.subarray(0, 8)))).rejects.toThrow(/Sectors\.bin's sector table is longer than its data/);
+  });
+
+  it("refuses a user-data block that points past the end of the file", async () => {
+    const userData = Buffer.alloc(0x200);
+    userData.writeUInt32LE(0x1b51504d, 0);
+    userData.writeUInt32LE(0x10000, 8);
+    const file = path.join(await scratch(), "Pointing.SC2Map");
+    await writeFile(file, userData);
+    await expect(openMpqArchive(file)).rejects.toThrow(/its MPQ header isn't where its user-data block says/);
+  });
+
+  it("reads a format-1 header's hi-block table and 64-bit table offsets, and refuses them pointing past the end", async () => {
+    const files = await fixtureFiles();
+    const archive = await openMpqArchive(await archiveOf(files, { formatVersion: 1 }, "v1.SC2Map"));
+    try {
+      for (const file of files) expect((await archive.read(file.name)).equals(Buffer.from(file.data))).toBe(true);
+    } finally {
+      await archive.close();
+    }
+    await expect(readAll(await archiveOf(files, { formatVersion: 1, hiPositions: [1] }))).rejects.toThrow(/MapInfo's data lies past the end of the file/);
+    await expect(openMpqArchive(await archiveOf(files, { formatVersion: 1, tableOffsetHigh: { hash: 1 } }))).rejects.toThrow(/its hash table lies outside the file/);
+    await expect(openMpqArchive(await archiveOf(files, { formatVersion: 1, tableOffsetHigh: { block: 1 } }))).rejects.toThrow(/its block table lies outside the file/);
+  });
+});
+
 describe("unpackArchive", () => {
   it("writes the package each file at its path, then finds every listed file at its size", async () => {
     const files = await fixtureFiles();
@@ -157,7 +220,27 @@ describe("unpackArchive", () => {
     // MPQ names ignore ASCII case only, so these are two files in the archive, and one on a disk that ignores case.
     await expect(unpackArchive(await archiveOf([{ name: "Café.txt", data }, { name: "CAFÉ.txt", data }]), folder)).rejects.toThrow(/both Café\.txt and CAFÉ\.txt/);
     await expect(unpackArchive(await archiveOf([{ name: "Assets", data }, { name: "Assets/Model.m3", data }]), folder)).rejects.toThrow(/a file Assets and Assets\/Model\.m3 inside it/);
+    for (const name of ["Assets/CON", "Assets/aux.txt", "Lpt9.dds", "com1.Galaxy", "Folder./MapInfo", "Trailing "]) {
+      await expect(unpackArchive(await archiveOf([{ name, data }]), folder), name).rejects.toThrow(/isn't a path inside a package/);
+    }
     expect(existsSync(folder)).toBe(false);
+  });
+
+  it("writes a folder the archive spells two ways once, in its first spelling, on any disk", async () => {
+    const data = Buffer.from("x");
+    const folder = path.join(await scratch(), "Folded.SC2Map");
+    const entries = await unpackArchive(
+      await archiveOf([
+        { name: "Base.SC2Data/GameData/A.xml", data },
+        { name: "base.SC2Data/gamedata/B.xml", data },
+        { name: "BASE.SC2DATA/C.txt", data },
+      ]),
+      folder,
+    );
+    expect(entries.map((entry) => entry.name)).toEqual(["Base.SC2Data/GameData/A.xml", "Base.SC2Data/GameData/B.xml", "Base.SC2Data/C.txt"]);
+    expect(await readdir(folder)).toEqual(["Base.SC2Data"]);
+    expect((await readdir(path.join(folder, "Base.SC2Data"))).sort()).toEqual(["C.txt", "GameData"]);
+    expect((await packageFilesOf(folder)).map((file) => file.name)).toEqual(["Base.SC2Data/C.txt", "Base.SC2Data/GameData/A.xml", "Base.SC2Data/GameData/B.xml"]);
   });
 
   it("checkUnpacked names each file missing, of another size or not in the archive", async () => {

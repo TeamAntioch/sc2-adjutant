@@ -24,8 +24,11 @@ Each refusal names the archive and the reason, and nothing is written to the Wor
 - An encrypted file, a patch file, or a file compressed with PKWARE implode.
 - A compression other than zlib (`0x02`) or bzip2 (`0x10`), such as LZMA, Huffman, sparse, ADPCM or a combination of them: the refusal names it.
 - Tables, sector tables or file data pointing outside the file, a hash table whose size isn't a power of two, compressed hash or block tables, a header version above 3, or HET and BET tables with no hash table. These are what protectors and damage leave.
-- A file that doesn't decompress to its listed size, or whose bytes don't match the archive's CRC32 or MD5.
-- A name that isn't a path inside a package (`..`, an empty part, a drive or a character Windows refuses), two names that are one file on a disk that ignores case, or a name that is both a file and a folder.
+- A file that doesn't decompress to its listed size, or whose bytes don't match the archive's CRC32 or MD5. Decompression stops as soon as a part would pass its listed size, so a small archive forged to unpack to gigabytes (a decompression bomb) costs no more than that size.
+- Sizes past the limits, refused from the tables before anything is read or written: a file listed at over **256 MiB**, a package over **4 GiB** in all, or a sector size over **16 MiB** (`512 << 15`; the Editor writes `512 << 3` to `512 << 5`). The largest file in any archive checked below is 16 MiB, and the largest package 952 MiB. The limits are `MAX_FILE_SIZE`, `MAX_PACKAGE_SIZE` and `MAX_SECTOR_SHIFT` in `mpq-archive.ts`.
+- A name that isn't a path inside a package on every system: `..`, an empty part, a drive, a character Windows refuses, a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an extension) or a part ending in a dot or space. Also two names that are one file on a disk that ignores case, or a name that is both a file and a folder.
+
+A folder the archive spells two ways, such as `Base.SC2Data/A.txt` beside `base.SC2Data/B.txt`, isn't refused: it's written once, in the first spelling the `(listfile)` gives, with both files in it. So the result is the same on a Mac or Windows disk, which ignores case, and on a Linux one, which doesn't.
 
 ## What the Editor writes
 

@@ -441,8 +441,29 @@ describe("importMap", () => {
     const blueprint = (file: string) => readFile(file, "utf8").then((text) => ({ ...JSON.parse(text), id: undefined }));
     expect(await blueprint(fromArchive.blueprintPath)).toEqual(await blueprint(fromFolder.blueprintPath));
     expect(fromArchive.notes.join("\n")).toMatch(new RegExp(`Unpacked ${packed.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(\\d+ files, each checked by name and size\\) to `));
-    // Nothing of the unpacking is left behind.
-    expect((await readdir(tmpdir())).filter((name) => name.startsWith("sc2-adjutant-unpack-") && existsSync(path.join(tmpdir(), name, "Harbour.SC2Map")))).toEqual([]);
+  }, 60_000);
+
+  it("leaves no unpacked copy behind, whether the import succeeds or fails after unpacking", async () => {
+    const { workspaceRoot, source } = await setup();
+    const workspace = await loadWorkspace(workspaceRoot);
+    const files = await packageFilesOf(source);
+    const packed = path.join(root!, "Harbour.SC2Map");
+    const staging = path.join(root!, "tmp");
+    await mkdir(staging);
+    const before = process.env.TMPDIR;
+    process.env.TMPDIR = staging;
+    try {
+      // Unpacked whole, then refused: the archive has no MapInfo.
+      await writeFile(packed, packMpq(files.filter((file) => file.name !== "MapInfo")));
+      await expect(importMap(workspace, packed, "harbour")).rejects.toThrow(/isn't a Map Package: it has no MapInfo/);
+      expect(await readdir(staging)).toEqual([]);
+      await writeFile(packed, packMpq(files));
+      await importMap(workspace, packed, "harbour");
+      expect(await readdir(staging)).toEqual([]);
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
   }, 60_000);
 
   it("refuses a packed .SC2Map it can't read whole, and a file that isn't one, writing nothing", async () => {

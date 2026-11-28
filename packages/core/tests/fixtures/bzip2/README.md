@@ -4,3 +4,5 @@ bzip2 streams for the decoder the packed-package reader uses (`src/map/bunzip2.t
 - `t3SyncTextureInfo.bz2`: `bzip2 -1` of `t3SyncTextureInfo`, binary with long runs, in two 100k blocks.
 
 The test decodes each and compares it with its original byte for byte.
+
+- `zeros-200m.bz2`: 178 bytes that unpack to 200,000,000 zero bytes, a decompression bomb. The tests store it as a file the archive lists at 1 KiB, and expect the reader to stop at that size.

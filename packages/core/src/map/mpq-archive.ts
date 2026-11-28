@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { crc32, inflateSync } from "node:zlib";
 
-import { bunzip2 } from "./bunzip2.js";
+import { BunzipLimitError, bunzip2 } from "./bunzip2.js";
 
 /** The files an MPQ archive keeps about itself, which are not part of the package. */
 export const MPQ_INTERNAL_FILES = ["(listfile)", "(attributes)", "(signature)"] as const;
@@ -48,6 +48,16 @@ const FILE_EXISTS = 0x80000000;
 const COMPRESSION_ZLIB = 0x02;
 const COMPRESSION_BZIP2 = 0x10;
 const COMPRESSION_NAMES: Record<number, string> = { 0x01: "Huffman", 0x02: "zlib", 0x08: "PKWARE implode", 0x10: "bzip2", 0x12: "LZMA", 0x20: "sparse", 0x40: "ADPCM mono", 0x80: "ADPCM stereo" };
+
+/**
+ * The most one file may unpack to. The largest file in any Editor-saved archive checked (2026-11-28)
+ * was 16 MiB, so this leaves room while keeping a forged size from claiming gigabytes.
+ */
+export const MAX_FILE_SIZE = 256 * 2 ** 20;
+/** The most a whole package may unpack to: the largest checked, a community campaign's mod, is 952 MiB. */
+export const MAX_PACKAGE_SIZE = 4 * 2 ** 30;
+/** The largest sector-size shift read (512 << 15 is 16 MiB): the Editor writes 3 to 5. */
+export const MAX_SECTOR_SHIFT = 15;
 
 const HASH_EMPTY = 0xffffffff;
 const HASH_DELETED = 0xfffffffe;
@@ -158,7 +168,7 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
   const headerSize = header.readUInt32LE(4);
   const version = header.readUInt16LE(12);
   const sectorShift = header.readUInt16LE(14);
-  if (sectorShift > 20) refuse(`its sector size is 512 << ${sectorShift} (a protected or damaged archive)`);
+  if (sectorShift > MAX_SECTOR_SHIFT) refuse(`its sector size is 512 << ${sectorShift} (a protected or damaged archive)`);
   const sectorSize = 512 << sectorShift;
   if (version > 3) refuse(`its MPQ header is format version ${version}, and only versions 0 to 3 are read`);
   let hashTableOffset = header.readUInt32LE(16);
@@ -227,6 +237,7 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
     if (block.flags & FILE_PATCH_FILE) refuse(`${name} is a patch file, which only the game's own archives hold`);
     if (block.flags & FILE_IMPLODE) refuse(`${name} is compressed with PKWARE implode, which isn't read`);
     if (block.position + block.packedSize > fileSize) refuse(`${name}'s data lies past the end of the file (a protected or damaged archive)`);
+    if (block.size > MAX_FILE_SIZE) refuse(tooBig(name, block.size));
     if (block.size === 0) return Buffer.alloc(0);
     const compressed = (block.flags & FILE_COMPRESS) !== 0;
     if (!compressed) {
@@ -238,18 +249,22 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
     const tableLength = sectors + 1 + (block.flags & FILE_SECTOR_CRC ? 1 : 0);
     if (tableLength * 4 > block.packedSize) refuse(`${name}'s sector table is longer than its data (a protected or damaged archive)`);
     const data = await readAt(block.position, block.packedSize);
-    const out = Buffer.alloc(block.size);
+    // Each sector unpacked before the whole is put together, so a forged size claims no memory its data doesn't fill.
+    const parts: Buffer[] = [];
     for (let sector = 0; sector < sectors; sector++) {
       const start = data.readUInt32LE(sector * 4);
       const end = data.readUInt32LE(sector * 4 + 4);
       if (start > end || end > data.length) refuse(`${name}'s sector table points outside its data (a protected or damaged archive)`);
       const size = Math.min(sectorSize, block.size - sector * sectorSize);
-      unpackUnit(name, data.subarray(start, end), size).copy(out, sector * sectorSize);
+      parts.push(unpackUnit(name, data.subarray(start, end), size));
     }
-    return out;
+    return Buffer.concat(parts, block.size);
   };
 
-  /** One sector or single-unit file: stored as it is when it didn't shrink, else a compression byte then the data. */
+  /**
+   * One sector or single-unit file: stored as it is when it didn't shrink, else a compression byte
+   * then the data, decompressed to no more than `size` bytes, so a bomb stops at its listed size.
+   */
   const unpackUnit = (name: string, data: Buffer, size: number): Buffer => {
     if (data.length === size) return data;
     if (data.length > size || data.length === 0) refuse(`${name} has a part longer than it unpacks to (a protected or damaged archive)`);
@@ -257,10 +272,11 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
     const body = data.subarray(1);
     let unpacked: Buffer;
     try {
-      if (mask === COMPRESSION_ZLIB) unpacked = inflateSync(body);
+      if (mask === COMPRESSION_ZLIB) unpacked = inflateSync(body, { maxOutputLength: size });
       else if (mask === COMPRESSION_BZIP2) unpacked = bunzip2(body, size);
       else return refuse(`${name} is compressed with ${compressionName(mask)}, and only zlib and bzip2 are read`);
     } catch (error) {
+      if (error instanceof BunzipLimitError || (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") return refuse(`${name} decompresses to more than its listed ${size} bytes (a protected or damaged archive)`);
       return refuse(`${name} doesn't decompress (${error instanceof Error ? error.message : String(error)})`);
     }
     if (unpacked.length !== size) refuse(`${name} decompresses to ${unpacked.length} bytes, not ${size}`);
@@ -270,7 +286,8 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
   const listIndex = blockIndexOf("(listfile)");
   if (listIndex === undefined) refuse("it has no (listfile), so its files' names can't be known (a protected archive, or one saved without names)");
   const listText = (await readBlock("(listfile)", blocks[listIndex!]!)).toString("utf8");
-  const names = [...new Set(listText.split(/[\r\n;]+/).map((line) => line.trim()).filter((line) => line !== ""))];
+  // Names as listed, spaces kept: a name ending in a space is refused when unpacked, not changed.
+  const names = [...new Set(listText.split(/[\r\n;]+/).filter((line) => line.trim() !== ""))];
 
   // The CRC32 and MD5 the archive keeps for each block, when its (attributes) has them.
   const checks = new Map<number, Checks>();
@@ -327,6 +344,11 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
   if (unnamed > 0) refuse(`it holds ${unnamed} file(s) its (listfile) doesn't name, which an import would leave behind`);
 
   const entries = [...found].map(([name, index]) => ({ name, size: blocks[index]!.size }));
+  // Sizes as the archive lists them, refused before anything is read or written.
+  const biggest = entries.reduce<MpqEntry | undefined>((most, entry) => (!most || entry.size > most.size ? entry : most), undefined);
+  if (biggest && biggest.size > MAX_FILE_SIZE) refuse(tooBig(biggest.name, biggest.size));
+  const total = entries.reduce((sum, entry) => sum + entry.size, 0);
+  if (total > MAX_PACKAGE_SIZE) refuse(`its files would unpack to ${mib(total)}, over the ${mib(MAX_PACKAGE_SIZE)} a package is read up to (a protected or damaged archive)`);
   return {
     entries,
     read: async (name: string) => {
@@ -340,6 +362,10 @@ async function readArchive(file: string, fileSize: number, readAt: (position: nu
     },
   };
 }
+
+const mib = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1)} MiB`;
+
+const tooBig = (name: string, size: number) => `${name} would unpack to ${mib(size)}, over the ${mib(MAX_FILE_SIZE)} a file is read up to (a protected or damaged archive)`;
 
 function compressionName(mask: number): string {
   const exact = COMPRESSION_NAMES[mask];

@@ -2,34 +2,57 @@
 // unpacked package the Editor would save, each file the archive's (listfile) names written byte for
 // byte at its path, and the archive's own bookkeeping files left out. Then checks the folder holds
 // every listed file, at its size, and nothing else. Import (import-package.ts) unpacks this way.
+// A folder the archive spells two ways (Base.SC2Data and base.SC2Data) is written once, in its
+// first spelling, so the result is the same on a disk that ignores case and on one that doesn't.
 
-import { readdir, stat, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { type MpqEntry, openMpqArchive } from "./mpq-archive.js";
 
-/** Writes the package packed in `archive` into the new folder `folder`, as above; gives back the files it holds. */
+/** Writes the package packed in `archive` into the new folder `folder`, as above; gives back the files it holds, by the paths written. */
 export async function unpackArchive(archive: string, folder: string): Promise<readonly MpqEntry[]> {
   const opened = await openMpqArchive(archive);
   try {
-    const entries = opened.entries;
-    checkNames(archive, entries);
+    const written = foldFolders(opened.entries);
+    checkNames(archive, written);
     await mkdir(folder);
-    for (const entry of entries) {
+    for (const [index, entry] of written.entries()) {
       const file = path.join(folder, ...entry.name.split("/"));
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, await opened.read(entry.name), { flag: "wx" });
+      await writeFile(file, await opened.read(opened.entries[index]!.name), { flag: "wx" });
     }
-    await checkUnpacked(folder, entries, archive);
-    return entries;
+    await checkUnpacked(folder, written, archive);
+    return written;
   } finally {
     await opened.close();
   }
 }
 
+/** The entries with each folder in a path spelt as the first entry that names it spells it, compared ignoring case. */
+export function foldFolders(entries: readonly MpqEntry[]): MpqEntry[] {
+  const folders = new Map<string, string>();
+  return entries.map((entry) => {
+    const parts = entry.name.split("/");
+    let folder = "";
+    for (const part of parts.slice(0, -1)) {
+      const spelt = folder === "" ? part : `${folder}/${part}`;
+      const key = spelt.toLowerCase();
+      const first = folders.get(key);
+      if (first === undefined) folders.set(key, spelt);
+      folder = first ?? spelt;
+    }
+    return { name: folder === "" ? parts.at(-1)! : `${folder}/${parts.at(-1)!}`, size: entry.size };
+  });
+}
+
+/** A name Windows reserves for a device, with or without an extension. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
 /**
- * Refuses names that can't be written as an unpacked package: one leaving the folder or with an
- * empty part, two that are one file on a disk that ignores case, or a file that is also a folder.
+ * Refuses names that can't be written as an unpacked package on every system: one leaving the
+ * folder, with an empty part, a character, device name or trailing dot or space Windows refuses,
+ * two that are one file on a disk that ignores case, or a file that is also a folder.
  */
 function checkNames(archive: string, entries: readonly MpqEntry[]): void {
   const refuse = (why: string): never => {
@@ -38,7 +61,8 @@ function checkNames(archive: string, entries: readonly MpqEntry[]): void {
   const files = new Map<string, string>();
   for (const { name } of entries) {
     const parts = name.split("/");
-    if (/^[a-zA-Z]:/.test(name) || parts.some((part) => part === "" || part === "." || part === ".." || /[\0<>:"|?*]/.test(part))) refuse(`it names a file ${JSON.stringify(name)}, which isn't a path inside a package`);
+    const unsafe = (part: string) => part === "" || part === "." || part === ".." || /[\0<>:"|?*]/.test(part) || DEVICE_NAME.test(part) || /[. ]$/.test(part);
+    if (/^[a-zA-Z]:/.test(name) || parts.some(unsafe)) refuse(`it names a file ${JSON.stringify(name)}, which isn't a path inside a package`);
     const key = name.toLowerCase();
     const other = files.get(key);
     if (other !== undefined) refuse(`it holds both ${other} and ${name}, which are one file on a disk that ignores case`);

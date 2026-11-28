@@ -30,13 +30,25 @@ export type PackedFile = {
   readonly unlisted?: boolean;
   /** Its bytes changed after its CRC32 and MD5 are recorded. */
   readonly corrupt?: boolean;
+  /** A zlib stream to store whole in place of `data`'s, as a decompression bomb does. */
+  readonly zlib?: Uint8Array;
+  /** The size the block table lists, in place of `data`'s. */
+  readonly size?: number;
+  /** Changes the stored bytes (sector table and sectors, or the whole unit) before they're written. */
+  readonly alter?: (stored: Buffer) => Buffer;
 };
 
 export type PackOptions = {
   /** Sector size as a shift of 512: the Editor uses 5 (16 KiB); small here so a test file spans several. */
   readonly sectorShift?: number;
-  /** Header format version: 3 as the Editor writes it (208 bytes), or 0 (32 bytes). */
-  readonly formatVersion?: 0 | 3;
+  /** Header format version: 3 as the Editor writes it (208 bytes), 1 (44 bytes, with a hi-block table) or 0 (32 bytes). */
+  readonly formatVersion?: 0 | 1 | 3;
+  /** Format 1: each block's high 16 bits of position, in the hi-block table (all 0 by default). */
+  readonly hiPositions?: readonly number[];
+  /** Format 1 and up: the high 16 bits of the hash and block tables' offsets (0 by default). */
+  readonly tableOffsetHigh?: { readonly hash?: number; readonly block?: number };
+  /** The sector shift the header gives, in place of the one the files were written with. */
+  readonly headerSectorShift?: number;
   readonly listfile?: boolean;
   /** Names in the (listfile) the archive doesn't hold. */
   readonly extraListed?: readonly string[];
@@ -60,7 +72,7 @@ export async function packageFilesOf(dir: string): Promise<PackedFile[]> {
 export function packMpq(files: readonly PackedFile[], options: PackOptions = {}): Buffer {
   const sectorSize = 512 << (options.sectorShift ?? 1);
   const formatVersion = options.formatVersion ?? 3;
-  const headerSize = formatVersion === 3 ? 0xd0 : 0x20;
+  const headerSize = formatVersion === 3 ? 0xd0 : formatVersion === 1 ? 0x2c : 0x20;
   const listed = files.filter((file) => !file.unlisted).map((file) => file.name.replaceAll("/", "\\"));
   const all: PackedFile[] = [...files];
   if (options.listfile !== false) all.push({ name: "(listfile)", data: Buffer.from([...listed, ...(options.extraListed ?? [])].map((name) => `${name}\r\n`).join(""), "utf8") });
@@ -74,9 +86,9 @@ export function packMpq(files: readonly PackedFile[], options: PackOptions = {})
     const data = Buffer.from(file.data);
     let flags = FILE_EXISTS | FILE_COMPRESS | (file.encrypted ? FILE_ENCRYPTED : 0);
     let stored: Buffer;
-    if (file.bzip2) {
+    if (file.bzip2 || file.zlib) {
       flags |= FILE_SINGLE_UNIT;
-      stored = Buffer.concat([Buffer.from([0x10]), Buffer.from(file.bzip2)]);
+      stored = Buffer.concat([Buffer.from([file.bzip2 ? 0x10 : 0x02]), Buffer.from(file.bzip2 ?? file.zlib!)]);
     } else if (data.length <= sectorSize) {
       flags |= FILE_SINGLE_UNIT;
       stored = unit(data, file.mask);
@@ -96,7 +108,8 @@ export function packMpq(files: readonly PackedFile[], options: PackOptions = {})
       stored = Buffer.concat([table, ...sectors, crcs]);
     }
     if (file.corrupt) stored[stored.length - 1]! ^= 0xff;
-    blocks.push({ position: offset, packedSize: stored.length, size: data.length, flags });
+    if (file.alter) stored = file.alter(stored);
+    blocks.push({ position: offset, packedSize: stored.length, size: file.size ?? data.length, flags });
     chunks.push(stored);
     offset += stored.length;
   };
@@ -135,24 +148,32 @@ export function packMpq(files: readonly PackedFile[], options: PackOptions = {})
   mpqEncrypt(blockTable, mpqHash("(block table)", 3));
   const hashTableOffset = offset;
   const blockTableOffset = offset + hashTable.length;
-  const archiveSize = blockTableOffset + blockTable.length;
+  const hiTable = formatVersion === 1 ? Buffer.alloc(blocks.length * 2) : Buffer.alloc(0);
+  (options.hiPositions ?? []).forEach((high, index) => hiTable.writeUInt16LE(high, index * 2));
+  const hiTableOffset = blockTableOffset + blockTable.length;
+  const archiveSize = hiTableOffset + hiTable.length;
 
   const header = Buffer.alloc(headerSize);
   header.writeUInt32LE(0x1a51504d, 0);
   header.writeUInt32LE(headerSize, 4);
   header.writeUInt32LE(archiveSize, 8);
   header.writeUInt16LE(formatVersion, 12);
-  header.writeUInt16LE(options.sectorShift ?? 1, 14);
+  header.writeUInt16LE(options.headerSectorShift ?? options.sectorShift ?? 1, 14);
   header.writeUInt32LE(hashTableOffset, 16);
   header.writeUInt32LE(blockTableOffset, 20);
   header.writeUInt32LE(hashEntries, 24);
   header.writeUInt32LE(blocks.length, 28);
+  if (formatVersion >= 1) {
+    if (formatVersion === 1) header.writeBigUInt64LE(BigInt(hiTableOffset), 0x20);
+    header.writeUInt16LE(options.tableOffsetHigh?.hash ?? 0, 0x28);
+    header.writeUInt16LE(options.tableOffsetHigh?.block ?? 0, 0x2a);
+  }
   if (formatVersion === 3) {
     header.writeBigUInt64LE(BigInt(archiveSize), 0x2c);
     header.writeBigUInt64LE(BigInt(hashTable.length), 0x44);
     header.writeBigUInt64LE(BigInt(blockTable.length), 0x4c);
   }
-  return Buffer.concat([header, ...chunks, hashTable, blockTable]);
+  return Buffer.concat([header, ...chunks, hashTable, blockTable, hiTable]);
 }
 
 /** One sector or whole file: zlib after its compression byte, or as it is when that's no smaller. */
