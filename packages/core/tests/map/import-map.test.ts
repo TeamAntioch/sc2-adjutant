@@ -26,6 +26,7 @@ import { syncMission } from "../../src/sync/sync-mission.js";
 import { connect, text } from "../mcp/harness.js";
 import { withFog } from "../support/map-info-fog.js";
 import { readMapInfo } from "../../src/map/read-map-info.js";
+import { packageFilesOf, packMpq } from "../support/mpq-writer.js";
 
 const CROSSING = fileURLToPath(new URL("../fixtures/workspaces/crossing/", import.meta.url));
 const savedAt = new Date("2026-01-01T00:00:00Z");
@@ -422,6 +423,38 @@ describe("importMap", () => {
     const errors = (await checkWorkspace(workspaceRoot)).problems.filter((problem) => problem.mission === "harbour" && problem.severity === undefined);
     expect(errors[0]).toEqual(expect.objectContaining({ file: "missions/harbour", message: expect.stringMatching(/holds 2 Map Packages/) }));
     expect(errors.slice(1)).toEqual([expect.objectContaining({ path: "tilesetId", message: expect.stringMatching(/^Unknown tileset HarbourDk1/) })]);
+  }, 30_000);
+
+  it("imports a packed .SC2Map the same as its unpacked twin, unpacking it in place and leaving the archive as it was", async () => {
+    const { workspaceRoot, source } = await setup();
+    const packed = path.join(root!, "packed", "Harbour.SC2Map");
+    await mkdir(path.dirname(packed));
+    await writeFile(packed, packMpq(await packageFilesOf(source)));
+    const archive = await readFile(packed);
+    const workspace = await loadWorkspace(workspaceRoot);
+
+    const fromFolder = await importMap(workspace, source, "harbour", { title: "The Harbour" });
+    const fromArchive = await importMap(workspace, packed, "harbour-packed", { title: "The Harbour" });
+
+    expect((await readFile(packed)).equals(archive)).toBe(true);
+    expect(await hashTree(fromArchive.mapPackage)).toEqual(await hashTree(fromFolder.mapPackage));
+    const blueprint = (file: string) => readFile(file, "utf8").then((text) => ({ ...JSON.parse(text), id: undefined }));
+    expect(await blueprint(fromArchive.blueprintPath)).toEqual(await blueprint(fromFolder.blueprintPath));
+    expect(fromArchive.notes.join("\n")).toMatch(new RegExp(`Unpacked ${packed.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(\\d+ files, each checked by name and size\\) to `));
+    // Nothing of the unpacking is left behind.
+    expect((await readdir(tmpdir())).filter((name) => name.startsWith("sc2-adjutant-unpack-") && existsSync(path.join(tmpdir(), name, "Harbour.SC2Map")))).toEqual([]);
+  }, 60_000);
+
+  it("refuses a packed .SC2Map it can't read whole, and a file that isn't one, writing nothing", async () => {
+    const { workspaceRoot, source, missionDir } = await setup();
+    const workspace = await loadWorkspace(workspaceRoot);
+    const packed = path.join(root!, "Harbour.SC2Map");
+    await writeFile(packed, packMpq(await packageFilesOf(source), { listfile: false }));
+    await expect(importMap(workspace, packed, "harbour")).rejects.toThrow(/can't be imported: it has no \(listfile\)/);
+    const notMpq = path.join(root!, "Notes.SC2Map");
+    await writeFile(notMpq, "not a map");
+    await expect(importMap(workspace, notMpq, "harbour")).rejects.toThrow(/is a file but not a packed \.SC2Map \(an MPQ archive\)/);
+    expect(existsSync(missionDir)).toBe(false);
   }, 30_000);
 
   it("imports through the MCP server's import_map tool", async () => {

@@ -1,6 +1,7 @@
 // Import a mod (ADR-0011, on ADR-0010): makes a Workspace mod from a mod built outside the
-// Workspace. The package is copied byte for byte to mods/<id>/<Name>.SC2Mod, keeping its name, since
-// Missions' dependencies refer to it by that name, and everything in it starts as Kept Content: the
+// Workspace. The package is copied byte for byte to mods/<id>/<Name>.SC2Mod (a packed one unpacked
+// first, each file byte for byte: map/import-package.ts), keeping its name, since Missions'
+// dependencies refer to it by that name, and everything in it starts as Kept Content: the
 // mod gets a minimal Mod Blueprint (id, kind, the dependencies its DocumentInfo lists and the
 // catalog files its includes list names) and an empty compile record. The Workspace config names
 // the new mod, and an Asset Mod's binaries are tracked by Git LFS through the Workspace's
@@ -14,7 +15,7 @@ import path from "node:path";
 import { EMPTY_COMPILE_RECORD } from "../domain/compile-record.js";
 import { type ModBlueprint, ModBlueprintSchema, type ModKind } from "../domain/mod-blueprint.js";
 import { slugId } from "../domain/mission-blueprint.js";
-import { importPackage, undoing } from "../map/import-package.js";
+import { copiedNote, importPackage, type SourcePackage, undoing, withSourcePackage } from "../map/import-package.js";
 import { saveCompileRecord } from "../map/mission-package.js";
 import { readDependencies } from "../map/read-dependencies.js";
 import { BLUEPRINT_FILE, MODS_DIR, WORKSPACE_FILE, type Workspace } from "../plugins/workspace.js";
@@ -47,12 +48,10 @@ export type ImportedMod = {
 export async function importMod(workspace: Workspace, source: string, modId: string, options: ImportModOptions = {}): Promise<ImportedMod> {
   const id = slugId.safeParse(modId);
   if (!id.success) throw new Error(`${modId} isn't a mod id: ${id.error.issues[0]?.message}`);
-  const sourceDir = path.resolve(source);
-  const fileName = path.basename(sourceDir);
-  const isFolder = existsSync(sourceDir) && (await stat(sourceDir)).isDirectory();
-  if (!isFolder || !isModPackageName(fileName) || !existsSync(path.join(sourceDir, "DocumentHeader"))) {
-    throw new Error(`${sourceDir} isn't an unpacked ${MOD_PACKAGE_EXTENSION} folder with a DocumentHeader: Import takes a mod saved unpacked (a packed one can be saved unpacked from the Editor)`);
-  }
+  const sourcePath = path.resolve(source);
+  const fileName = path.basename(sourcePath);
+  const notAMod = `${sourcePath} isn't a ${MOD_PACKAGE_EXTENSION} with a DocumentHeader: Import takes a mod package, packed (an MPQ archive) or unpacked (a folder)`;
+  if (!existsSync(sourcePath) || !isModPackageName(fileName)) throw new Error(notAMod);
   const name = modPackageName(fileName);
   const dir = modDir(workspace, modId);
   const alreadyThere = `The mod ${modId} is already there (${dir}): import under another id, or remove it first`;
@@ -63,6 +62,16 @@ export async function importMod(workspace: Workspace, source: string, modId: str
     if (sameModName(other.name, name)) throw new Error(`The Workspace already imports ${other.name}${MOD_PACKAGE_EXTENSION} as ${other.id}: a Workspace has one mod of each name`);
   }
 
+  return withSourcePackage(sourcePath, MOD_PACKAGE_EXTENSION, async (unpacked) => {
+    if (!(await stat(unpacked.dir)).isDirectory() || !existsSync(path.join(unpacked.dir, "DocumentHeader"))) throw new Error(notAMod);
+    return importUnpacked(workspace, sourcePath, unpacked, modId, dir, alreadyThere, options);
+  });
+}
+
+/** importMod's work once the package is unpacked: `unpacked.dir` is read and copied, and `sourcePath` named to the author. */
+async function importUnpacked(workspace: Workspace, sourcePath: string, unpacked: SourcePackage, modId: string, dir: string, alreadyThere: string, options: ImportModOptions): Promise<ImportedMod> {
+  const sourceDir = unpacked.dir;
+  const fileName = path.basename(sourcePath);
   const notes: string[] = [];
   const kind = options.kind ?? (await kindOf(sourceDir));
   notes.push(
@@ -82,8 +91,8 @@ export async function importMod(workspace: Workspace, source: string, modId: str
 
   const modPackage = path.join(dir, fileName);
   const blueprintPath = path.join(dir, BLUEPRINT_FILE);
-  await importPackage(sourceDir, dir, modPackage, alreadyThere, async () => {
-    notes.push(`Copied ${sourceDir} to ${modPackage}`);
+  await importPackage(unpacked, dir, modPackage, alreadyThere, async () => {
+    notes.push(copiedNote(sourcePath, unpacked.packed, modPackage));
     await saveCompileRecord(blueprintPath, EMPTY_COMPILE_RECORD);
     await writeFile(blueprintPath, `${JSON.stringify(blueprint, null, 2)}\n`);
     if (blueprint.dependencies.length > 0) notes.push(`It depends on ${blueprint.dependencies.join("; ")}`);
