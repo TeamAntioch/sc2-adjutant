@@ -1,11 +1,14 @@
 name: Set up
 description: >-
-  Node, ffmpeg and the packages, for a CI test job, after the checkout. Restores vitest's record of
-  each test file's last duration, which the job saves at its end.
+  Node, ffmpeg and the packages, for a CI test job, after the checkout. Restores Turborepo's cache
+  and vitest's record of each test file's last duration, both of which the job saves at its end.
 
 inputs:
   vitest-cache-key:
     description: The key vitest's results are saved under; restored from its newest earlier save.
+    required: true
+  turbo-cache-key:
+    description: The key Turborepo's cache is saved under; restored from its newest earlier save.
     required: true
 
 runs:
@@ -42,17 +45,23 @@ runs:
             ;;
         esac
         ffmpeg -hide_banner -encoders | grep -i vorbis
-    # Turborepo's cache of each package's build and lint, so pnpm install's build (the root's prepare
-    # script) restores the packages a change didn't touch. Restored from the newest earlier save.
-    # Only the job that runs every build and lint saves it, pruned to what that job used
+        # Part of what Turborepo keys a test run on (turbo.json's test `env` takes every SC2_*), so
+        # a new ffmpeg runs the tests again rather than replaying a pass the old one made.
+        echo "SC2_FFMPEG_VERSION=$(ffmpeg -version | head -n 1)" >> "$GITHUB_ENV"
+    # Turborepo's cache of each package's build, lint and tests, so pnpm install's build (the root's
+    # prepare script) restores the packages a change didn't touch, and the tests of a package
+    # nothing changed for are replayed, not run. Restored from the newest earlier save of this job's
+    # part, or any part's where it has none yet. Each job saves it pruned to what it used
     # (scripts/prune-turbo-cache.mjs, from the summaries TURBO_RUN_SUMMARY makes each run write), so
     # it holds one commit's entries and doesn't grow.
     - name: Restore Turborepo's cache
       uses: actions/cache/restore@v4
       with:
         path: .turbo/cache
-        key: turbo-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: turbo-${{ runner.os }}-
+        key: ${{ inputs.turbo-cache-key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ${{ inputs.turbo-cache-key }}-
+          turbo-${{ runner.os }}-
     - shell: bash
       run: echo "TURBO_RUN_SUMMARY=true" >> "$GITHUB_ENV"
     - shell: bash
