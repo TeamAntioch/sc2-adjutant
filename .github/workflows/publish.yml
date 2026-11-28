@@ -4,8 +4,8 @@ name: Publish
 #
 # Each pull request that changes a package adds a changeset (.changeset/). On a push to main:
 #
-#   - When the packages' version is already on npm, the changesets action opens or updates the
-#     Version Packages pull request, which runs `pnpm run version-packages`
+#   - When core's version is already on npm, the job opens or updates the Version Packages pull
+#     request, on the branch changeset-release/main: it runs `pnpm run version-packages`
 #     (scripts/version-packages.mjs): one new version for the public packages and the plugin, its
 #     section in CHANGELOG.md, and the changesets deleted. A pull request made with this workflow's
 #     token starts no other workflow, so the job then starts CI on its branch by hand
@@ -62,9 +62,6 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          # The changesets action reads the history since main's last release.
-          fetch-depth: 0
       - name: Merge the Version Packages pull request
         id: merge
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -113,18 +110,38 @@ jobs:
         if: github.event_name != 'pull_request'
         run: node scripts/publish-packages.mjs pending
 
+      # Not changesets/action, which builds its pull request's body from each package's own
+      # CHANGELOG.md: this repo has one, at the root, and the body is its new section.
       - name: Open or update the Version Packages pull request
-        id: changesets
+        id: version
         if: github.event_name == 'push' && steps.pending.outputs.publish == 'false'
-        uses: changesets/action@v2
-        with:
-          version-script: pnpm run version-packages
-          commit-message: Version Packages
-          pr-title: Version Packages
-          create-github-releases: false
-          push-git-tags: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(node -p "require('./packages/core/package.json').version")
+          git switch -C changeset-release/main
+          pnpm run version-packages
+          version=$(node -p "require('./packages/core/package.json').version")
+          if [ "$version" = "$before" ]; then
+            echo "No pending changeset releases anything: no Version Packages pull request."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Version Packages: $version"
+          git push --force origin changeset-release/main
+          awk '/^## /{n++} n==1' CHANGELOG.md > "$RUNNER_TEMP/body.md"
+          title="Version Packages: $version"
+          number=$(gh pr list --head changeset-release/main --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head changeset-release/main --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          echo "opened=true" >> "$GITHUB_OUTPUT"
       - name: Run CI on the Version Packages pull request
-        if: steps.changesets.outputs.pr-number != ''
+        if: steps.version.outputs.opened == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ci.yml --ref changeset-release/main
