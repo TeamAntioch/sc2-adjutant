@@ -1,0 +1,56 @@
+export const meta = {
+  title: "Bring in a map from elsewhere",
+  summary: "Import a map someone shared, packed into one .SC2Map file, as a Mission of your Campaign: Claude unpacks it into your Workspace byte for byte, every file checked, and the first compile changes nothing.",
+  minutes: 10,
+};
+
+You'll make a Mission of a map you didn't build with sc2-adjutant: one shared on SC2 Mapster, a Battle.net download, or a map you made in the Editor years ago. Everything in it starts as **Kept Content**: the compile leaves it as the Editor wrote it until you give a part to the Blueprint.
+
+Most shared maps come **packed**: one `.SC2Map` file, an MPQ archive holding the map's files. The Editor's own Missions are **unpacked** folders. Import takes either, so you needn't open and resave a packed map in the Editor first. Here the map is `Old Quarry.SC2Map` in your Downloads folder, a stand-in for yours. Open Claude Code in the Workspace from [Your first Mission](/tutorials/first-mission/).
+
+The turns below are written by hand. Claude's words will differ in your session, but the tool calls are the ones it makes.
+
+<Objective id="import" title="Import the packed map">
+
+<You>Import ~/Downloads/Old Quarry.SC2Map as a Mission, old-quarry.</You>
+
+Claude imports it with [`import_map`](/tools/import_map/). The source is only read. A packed map is unpacked into `missions/old-quarry/`, each file byte for byte. Then each file the archive lists is checked by name and size, as are the CRC32 and MD5 the archive keeps for it.
+
+<Claude>
+<ToolCall name="import_map" args={{ source: "/Users/you/Downloads/Old Quarry.SC2Map", mission: "old-quarry" }}>
+  unpacks the map into the Mission's folder, and writes a minimal Blueprint and an empty compile record
+</ToolCall>
+
+Imported as `old-quarry`. I unpacked the map's files to `missions/old-quarry/Old-Quarry.SC2Map`, each one checked against the archive. The Blueprint takes the map's own name for its title, and its size, tileset and dependencies, and has no Zones or Beats yet.
+</Claude>
+
+On Windows the source is a path like `C:\Users\you\Downloads\Old Quarry.SC2Map`. An unpacked map imports the same way, by its folder.
+
+Some maps can't be imported, and Claude says why, writing nothing:
+
+- **Protected maps.** A map protected against editing has encrypted files, or no list of its files' names (its `(listfile)`). Import refuses it: ask its maker for the unprotected map.
+- **Other compressions.** The Editor compresses with zlib or bzip2, and Import reads both. A map packed by another tool with another compression is refused, which names the compression. Open it in the Editor and save it as Components, then import the folder.
+
+</Objective>
+
+<Objective id="check" title="Check it and compile it">
+
+<You>Check it, and compile it.</You>
+
+<Claude>
+<ToolCall name="check_workspace" args={{}}>validates every Mission's Blueprint against the packages</ToolCall>
+
+<ToolCall name="compile_map" args={{ mission: "old-quarry" }}>compiles the package in place, beside the Blueprint</ToolCall>
+
+The Workspace checks clean, and the compile changed nothing: every part of the map is Kept, and the Blueprint declares nothing to write yet.
+</Claude>
+
+From here the Mission is like any other: give it Zones over the map's own ground, Beats and a Screenplay, and the compile writes them beside the Kept parts. The [`level-design`](/skills/level-design/) skill says how Zones sit over Kept terrain.
+
+</Objective>
+
+<Objective id="editor" title="Open it in the Editor">
+
+Open the Mission's package in the StarCraft II Editor with File > Open, and choose `missions/old-quarry/Old-Quarry.SC2Map/ComponentList.SC2Components`. It's unpacked now, so it opens through that file, not its folder. Commit the Mission's folder: the package is the Mission's source now, not the file in Downloads.
+
+</Objective>

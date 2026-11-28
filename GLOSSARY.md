@@ -105,7 +105,7 @@ A folder in the Editor's Triggers list (a trigger Category), filing variables, t
 _Avoid_: Category (for a Mission's), group
 
 **Import**:
-Making a Mission from a Map Package, or a Campaign Mod or Asset Mod from a mod, built outside the Workspace: the package is copied byte for byte into the Workspace, the source left untouched, and everything in it starts as Kept Content. An imported Mission gets a minimal Mission Blueprint read from its package (title, Campaign, map size, tileset, dependencies, and its Screenplay when the Campaign's Screenplay Source knows the package's conversation), with no Zones, Beats or Kept References, and an empty compile record. Only the Editor's default map name is changed, to the title. An imported mod keeps its package's name, which Missions depend on it by, and gets a minimal Mod Blueprint read from its package (its id, whether it is a Campaign Mod or an Asset Mod, its dependencies, and the catalog files its includes list names) and an empty compile record, and the Workspace's settings name it.
+Making a Mission from a Map Package, or a Campaign Mod or Asset Mod from a mod, built outside the Workspace: the package is copied byte for byte into the Workspace, the source left untouched, and everything in it starts as Kept Content. A packed package (one MPQ archive file, as most shared maps are) is unpacked into the Workspace, each file byte for byte, so it imports as its unpacked twin would. An imported Mission gets a minimal Mission Blueprint read from its package (title, Campaign, map size, tileset, dependencies, and its Screenplay when the Campaign's Screenplay Source knows the package's conversation), with no Zones, Beats or Kept References, and an empty compile record. Only the Editor's default map name is changed, to the title. An imported mod keeps its package's name, which Missions depend on it by, and gets a minimal Mod Blueprint read from its package (its id, whether it is a Campaign Mod or an Asset Mod, its dependencies, and the catalog files its includes list names) and an empty compile record, and the Workspace's settings name it.
 _Avoid_: Adopt, convert, migrate
 
 **Equivalence Check**:
@@ -149,7 +149,7 @@ A purpose-level piece of campaign presentation, such as a boss bar, a toast, a c
 _Avoid_: Widget, HUD element, frame tree
 
 **Data Schema**:
-The game's catalogs, the classes in each, each class's fields and the kind of value each field holds, read from the install's own catalogs (`docs/reference/catalog-schema.md`), that a Generic Entry is checked against.
+The game's catalogs, the classes in each, each class's fields and the kind of value each field holds (the names of an enum among them), read from the install's own catalogs (`docs/reference/catalog-schema.md`), that a Generic Entry is checked against.
 _Avoid_: XSD, catalog definition
 
 **Kept Reference**:
@@ -207,6 +207,10 @@ _Avoid_: Screenshot area, view, capture rect; "shot" for a cutscene's camera sho
 **Still Review**:
 The author judging versions of a map from the same Shots, captured on each version and laid side by side on a page published as an artifact, where they pick the best version per Shot, tag it and leave notes. A **set** fixes the Shots (`shots_for_zones` gives one per Zone); each **round** of it is one page (`build_still_review`), and its feedback (`record_still_feedback`) is shown beside each Shot in the next round. Every frame is checked against a reference capture first, so a frame of the wrong place (captured late, after the camera moved on) is left off the page and retaken.
 _Avoid_: Screenshot comparison, A/B page
+
+**Combat Test**:
+A fight a Mission Blueprint declares in `tests.combats`: two sides, each a player's units at a place, fought a number of times in the game, each fight ending when one side has no unit left or a time limit passes, and passing when enough fights end as the author expects. It runs in a test copy of the Map Package whose triggers are the fights', never in the Mission's own package, and its results come back through a bank the copy saves (ADR-0029). It is not a route test, which walks the terrain without the game, nor an encounter, which is the Mission's own fight.
+_Avoid_: Battle sim, unit test, matchup
 
 **Generating Zone**:
 A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground. A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.

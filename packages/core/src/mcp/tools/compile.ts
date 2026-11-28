@@ -26,7 +26,7 @@ import { formatKeptReport, KEPT_COMPONENTS, keptReport } from "../../mods/kept-r
 import { formatProposedRemovals, proposeRemovals } from "../../mods/removals.js";
 import { readWorkspaceMod } from "../../mods/workspace-mods.js";
 import { missionMapPackage } from "../../map/mission-package.js";
-import { missionBlueprintPath, readRawBlueprint } from "../../plugins/workspace.js";
+import { missionBlueprintPath, parseMissionBlueprint, readRawBlueprint } from "../../plugins/workspace.js";
 import { hostContext } from "../../host/machine-config.js";
 import { editorDecisions } from "../../map/editor-changes.js";
 import { realPathOf } from "../../util/inside.js";
@@ -41,6 +41,7 @@ import { type CallContext } from "../call-context.js";
 import { BANK_FIXTURES_FOLDER, missionBankFixture } from "../../capture/bank-fixtures.js";
 import { fixtureBanks, saveBanksAsFixture, unrestoredFixtureRun } from "../../capture/bank-snapshots.js";
 import { bankReport } from "./bank-report.js";
+import { type CombatManifest, combatBounds, combatCopyPath, formatCombatResults, judgeCombats, makeCombatTestCopy, placeCombats, readCombatBank, readCombatManifest } from "../../capture/combat-tests.js";
 import { ADDITIVE, DESTRUCTIVE, READ_ONLY, toolGroup } from "./tool-group.js";
 
 const LineChangeSchema = z.object({ line: z.string(), kept: z.string(), script: z.string() });
@@ -98,8 +99,11 @@ const DECISION_INPUTS = {
   discardAll: z.boolean().optional().describe("Discard every change the compile lists (an entry in keep still stays)"),
 };
 
+/** A combat test's places that can't be used, as a refusal's reason. */
+const placingProblems = (problems: readonly string[]): string => `a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`;
+
 /** The tools registerCompileTools can register, the compile group. */
-export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "bank_changes", "save_bank_fixture"] as const;
+export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "combat_results", "bank_changes", "save_bank_fixture"] as const;
 
 export function registerCompileTools(server: McpServer, ctx: CallContext): void {
   const tool = toolGroup(server, COMPILE_TOOLS);
@@ -109,7 +113,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Compile a Mission",
       annotations: DESTRUCTIVE,
       description:
-        "Compiles a Mission's Blueprint into a Map Package the Galaxy Editor opens, with its terrain, objects, regions and triggers. By default it compiles in place, into the Mission's committed package beside its Blueprint: the compile record there (compile-record.json) lists what the last compile wrote, which is replaced, and everything else in the package (Kept Content, such as the author's own doodads, units, regions and strings) is left byte for byte. Kept triggers stay beside the compiled ones, their XML and Galaxy as the Editor wrote them. When the author has changed Compiled Content in the Editor since the last compile, the compile stops, writing nothing, and lists each change by entry (object:<id>, region:<id>, trigger:<id>, string:<file>:<key>, file:<path>): run sync first for what it brings back (moved Anchors, redrawn regions), and for the rest ask the author whether to keep each one (it stays as the Editor left it and leaves the record, as Kept Content the Blueprint no longer writes) or discard it (overwritten), then compile again with keep, discard, keepAll or discardAll. Any other outputDir is written whole from the Blueprint, without Kept Content, and is refused for a Mission with Kept terrain or Kept References; with copy, outputDir instead gets a fresh copy of the committed package, compiled into as in place, Kept Content and all, while the committed package and its record stay as they were: for versions to compare side by side, such as a Still Review's. A Screenplay line with no voice file (<sound id>.ogg or .wav in the Screenplay's audioDir) gets a placeholder at its final path: spoken when the machine's Host Adapter can speak, silent otherwise. Voice files go into the package as .ogg, a .wav encoded with ffmpeg, unless screenplay.script.voiceFormat is wav. Returns where it wrote the package and any warnings for the author. Refuses, writing nothing, while the Editor has the package open (when the machine's Host Adapter can tell): ask the author to close the map in the Editor without saving, then compile again. With refresh, an open map is instead closed from the Editor's File menu (never saved, and refused while the Editor's title shows unsaved changes), the package is compiled, and the same map is opened again; it needs the Editor in front, so it refuses when the author is in another app.",
+        "Compiles a Mission's Blueprint into a Map Package the Galaxy Editor opens, with its terrain, objects, regions and triggers. By default it compiles in place, into the Mission's committed package beside its Blueprint: the compile record there (compile-record.json) lists what the last compile wrote, which is replaced, and everything else in the package (Kept Content, such as the author's own doodads, units, regions and strings) is left byte for byte. Kept triggers stay beside the compiled ones, their XML and Galaxy as the Editor wrote them. When the author has changed Compiled Content in the Editor since the last compile, the compile stops, writing nothing, and lists each change by entry (object:<id>, region:<id>, trigger:<id>, string:<file>:<key>, file:<path>): run sync first for what it brings back (moved Anchors, redrawn regions), and for the rest ask the author whether to keep each one (it stays as the Editor left it and leaves the record, as Kept Content the Blueprint no longer writes) or discard it (overwritten), then compile again with keep, discard, keepAll or discardAll. Any other outputDir is written whole from the Blueprint, without Kept Content, and is refused for a Mission with Kept terrain or Kept References; with copy, outputDir instead gets a fresh copy of the committed package, compiled into as in place, Kept Content and all, while the committed package and its record stay as they were: for versions to compare side by side, such as a Still Review's. A Screenplay line with no voice file (<sound id>.ogg or .wav in the Screenplay's audioDir) gets a placeholder at its final path: spoken when the machine's Host Adapter can speak, silent otherwise. Voice files go into the package as .ogg, a .wav encoded with ffmpeg, unless screenplay.script.voiceFormat is wav. Returns where it wrote the package and any warnings for the author. Refuses, writing nothing, while the Editor has the package open (when the machine's Host Adapter can tell): ask the author to close the map in the Editor without saving, then compile again. With refresh, an open map is instead closed from the Editor's File menu (never saved, and refused while the Editor's title shows unsaved changes), the package is compiled, and the same map is opened again. On macOS that close needs the Editor in front, so it refuses there while the author is in another app; on Windows the menu command is posted to the Editor with no focus needed.",
       inputSchema: {
         mission: MissionSchema,
         outputDir: z
@@ -143,7 +147,8 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       }
       // Checked before the compile, which would rewrite the map under the Editor.
       const open = await editorHasOpen(ctx.host, target, "compile_map", "Not compiled");
-      if (open) return ctx.fail(open.text);
+      // Nothing was compiled, so a map the refresh closed goes back as it was.
+      if (open) return ctx.fail(closed ? `${open.text}\n${await reopenMap(ctx.host, target, false)}` : open.text);
       let compiled;
       try {
         const compile = () => compileMission(workspace, blueprintPath, target, { host: ctx.host, decisions: editorDecisions(choices), ...(copy ? { copy } : {}) });
@@ -174,9 +179,9 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Import a map",
       annotations: ADDITIVE,
       description:
-        "Makes a Mission from a Map Package built outside the Workspace (Import, ADR-0010). Copies the package byte for byte to <missions>/<mission>/<Name>.SC2Map, never writing to the source, and writes a minimal Blueprint read from it (id, title, Campaign, setting, map size, tileset, dependencies, and the Screenplay reference when the Campaign's Screenplay Source knows the package's conversation, which is then pulled) and an empty compile record: everything in the package starts as Kept Content. The Blueprint has no Zones or Beats, so the layout checks skip and a compile leaves the terrain, map info and triggers as they are. The Editor's default map name is replaced with the title.",
+        "Makes a Mission from a Map Package built outside the Workspace (Import, ADR-0010). Copies the package byte for byte to <missions>/<mission>/<Name>.SC2Map, never writing to the source; a packed .SC2Map (an MPQ archive file, as most shared maps are) is unpacked there, each file byte for byte, and checked by name and size against the archive's list, while an encrypted or protected archive, one without a (listfile) or one compressed other than with zlib or bzip2 is refused. It also writes a minimal Blueprint read from it (id, title, Campaign, setting, map size, tileset, dependencies, and the Screenplay reference when the Campaign's Screenplay Source knows the package's conversation, which is then pulled) and an empty compile record: everything in the package starts as Kept Content. The Blueprint has no Zones or Beats, so the layout checks skip and a compile leaves the terrain, map info and triggers as they are. The Editor's default map name is replaced with the title.",
       inputSchema: {
-        source: z.string().min(1).describe("The unpacked .SC2Map folder to import: absolute, or relative to the Workspace root. Only read"),
+        source: z.string().min(1).describe("The .SC2Map to import, packed (a file) or unpacked (a folder): absolute, or relative to the Workspace root. Only read"),
         mission: z.string().min(1).describe("The new Mission's id, which is also its folder name: lowercase letters, numbers, hyphens and underscores"),
         title: z.string().min(1).optional().describe("The Mission's title; by default the map's own name, or its file name while that is the Editor's default"),
         setting: z.string().min(1).optional().describe("One line on where the Mission is set; by default where it was imported from"),
@@ -197,9 +202,9 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Import a mod",
       annotations: ADDITIVE,
       description:
-        "Makes a Workspace mod from a mod built outside the Workspace (Import, ADR-0011). Copies the unpacked .SC2Mod byte for byte to mods/<mod>/<Name>.SC2Mod, keeping its name, never writing to the source, and writes a minimal Mod Blueprint (id, kind and the dependencies its DocumentInfo lists) and an empty compile record: everything in the package starts as Kept Content, and the first compile changes nothing. The Workspace config's mods names it. The kind is campaign (a Campaign Mod: game data, triggers, cutscenes, UI) when the package has game data or triggers, else asset (an Asset Mod: art and audio files only), unless given. An Asset Mod's binaries (models, textures, audio, fonts) are tracked by Git LFS: the Workspace's .gitattributes gains the patterns it lacks.",
+        "Makes a Workspace mod from a mod built outside the Workspace (Import, ADR-0011). Copies the .SC2Mod byte for byte to mods/<mod>/<Name>.SC2Mod, keeping its name, never writing to the source; a packed one (an MPQ archive file) is unpacked there, each file byte for byte, and checked by name and size against the archive's list, while an encrypted or protected archive, one without a (listfile) or one compressed other than with zlib or bzip2 is refused. It writes a minimal Mod Blueprint (id, kind and the dependencies its DocumentInfo lists) and an empty compile record: everything in the package starts as Kept Content, and the first compile changes nothing. The Workspace config's mods names it. The kind is campaign (a Campaign Mod: game data, triggers, cutscenes, UI) when the package has game data or triggers, else asset (an Asset Mod: art and audio files only), unless given. An Asset Mod's binaries (models, textures, audio, fonts) are tracked by Git LFS: the Workspace's .gitattributes gains the patterns it lacks.",
       inputSchema: {
-        source: z.string().min(1).describe("The unpacked .SC2Mod folder to import: absolute, or relative to the Workspace root. Only read"),
+        source: z.string().min(1).describe("The .SC2Mod to import, packed (a file) or unpacked (a folder): absolute, or relative to the Workspace root. Only read"),
         mod: z.string().min(1).describe("The new mod's id, which is also its folder name in mods/: lowercase letters, numbers, hyphens and underscores"),
         kind: z.enum(MOD_KINDS).optional().describe("campaign or asset; by default read from the package"),
       },
@@ -607,8 +612,17 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Test a Mission in the game",
       annotations: DESTRUCTIVE,
       description:
-        "Compiles a Mission in place, into its committed Map Package (as compile_map does by default), runs the Blueprint's declared route tests (tests.routes) on the generated terrain without the game and reports each as passed or failed, then plays it in the game through the Editor's Test Document, first snapshotting the game's Banks folder (when the Host Adapter names it) so bank_changes can report what the run changed. A reply starts with the banks the previous test game changed that the author hasn't answered yet. When the Blueprint names a bankFixture (a folder of .SC2Bank files in the Workspace, as a path from the Blueprint's folder), the run plays on that fixture's banks instead: they are copied into the Banks folder after the snapshot, and the author's own are put back when the game quits, even if the run fails, with nothing for the author to keep or roll back (on a host that can't tell when the game quit, bank_changes with rollbackAll puts them back once the author says it has quit); a new test is refused until they are back. The route tests are static: nothing is read back from the running game yet, and the game writes its logs only when the author quits it, so the reply reports the logs of the last Test Document run that had quit, labelled as such, against the known-error lists. When the machine's Host Adapter can't run Test Document, it returns step-by-step instructions for the author instead. Ask the author to close the Mission in the Editor first: rewriting a map the Editor has open can crash it, and the Editor keeps testing the copy it loaded.",
-      inputSchema: { mission: MissionSchema, ...DECISION_INPUTS },
+        "Compiles a Mission in place, into its committed Map Package (as compile_map does by default), runs the Blueprint's declared route tests (tests.routes) on the generated terrain without the game and reports each as passed or failed, then plays it in the game through the Editor's Test Document, first snapshotting the game's Banks folder (when the Host Adapter names it) so bank_changes can report what the run changed. A reply starts with the banks the previous test game changed that the author hasn't answered yet. When the Blueprint names a bankFixture (a folder of .SC2Bank files in the Workspace, as a path from the Blueprint's folder), the run plays on that fixture's banks instead: they are copied into the Banks folder after the snapshot, and the author's own are put back when the game quits, even if the run fails, with nothing for the author to keep or roll back (on a host that can't tell when the game quit, bank_changes with rollbackAll puts them back once the author says it has quit); a new test is refused until they are back. With combats, it plays the Blueprint's combat tests (tests.combats) instead of the Mission: a test copy of the compiled package under <mission>/output/combat-tests/, whose triggers are replaced by ones that clear the map, then spawn each combat's two sides, have each attack-move to the other's place and fight until a side is gone or the time limit passes, repeat by repeat, saving each fight's result to a bank; combat_results reads them back, during the game or after (it needs game.banksDir; the copy plays on no bank fixture). The route tests are static, and the game writes its logs only when the author quits it, so the reply reports the logs of the last Test Document run that had quit, labelled as such, against the known-error lists. When the machine's Host Adapter can't run Test Document, it returns step-by-step instructions for the author instead. Ask the author to close the Mission in the Editor first: rewriting a map the Editor has open can crash it, and the Editor keeps testing the copy it loaded.",
+      inputSchema: {
+        mission: MissionSchema,
+        combats: z
+          .boolean()
+          .optional()
+          .describe(
+            "Fight the Blueprint's combat tests (tests.combats) instead of playing the Mission: after the compile, a test copy of the package under <mission>/output/combat-tests/ gets triggers that fight each combat in turn and save each fight's result to a bank, and Test Document runs the copy. The Mission's own package never holds them. Read the results with combat_results",
+          ),
+        ...DECISION_INPUTS,
+      },
       outputSchema: {
         mapPath: z.string(),
         /** What the Host Adapter did. */
@@ -617,21 +631,44 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         steps: z.array(z.string()),
         /** The Blueprint's declared route tests, walked on the generated terrain; empty when it declares none. */
         routeTests: z.array(z.object({ id: z.string(), passed: z.boolean(), message: z.string() })),
+        /** With combats: the test copy Test Document ran, and the combats it fights, for combat_results to read back. */
+        combatTests: z.object({ copy: z.string(), combats: z.array(z.string()) }).optional(),
         /** The GameLogs of the last Test Document run that had quit before this call: this run's own are written when the game quits. */
         previousRunLogs: z.unknown().optional(),
       },
     },
-    async ({ mission, ...choices }) => {
+    async ({ mission, combats: fightCombats, ...choices }) => {
       const workspace = await ctx.workspace();
       const blueprintPath = await missionBlueprintPath(workspace, mission);
       const mapPath = await missionMapPackage(blueprintPath);
       // Checked before the compile, which would rewrite the map under the Editor.
       const open = await editorHasOpen(ctx.host, mapPath, "test_mission", "Not compiled");
       if (open) return ctx.fail(open.text, { mapPath, automated: [], steps: open.steps });
-      // The Mission's bank fixture, read before anything is compiled or the banks are touched.
+      const raw = await readRawBlueprint(blueprintPath);
+      if (fightCombats) {
+        const declared = (raw.tests as { combats?: unknown[] } | undefined)?.combats ?? [];
+        if (declared.length === 0) return ctx.fail("The Blueprint declares no combat tests (tests.combats). Not compiled; nothing was played", { mapPath, automated: [], steps: [] });
+        if (!ctx.host.has("game.banksDir")) {
+          return ctx.fail("Combat tests save their results to a bank in the game's Banks folder, which this machine's Host Adapter can't name (game.banksDir), so they couldn't be read back. Not compiled; nothing was played", { mapPath, automated: [], steps: [] });
+        }
+        // The copy is rewritten too, which the Editor may have open from the last combat run.
+        const openCopy = await editorHasOpen(ctx.host, combatCopyPath(path.dirname(blueprintPath), mapPath), "test_mission", "Not compiled");
+        if (openCopy) return ctx.fail(openCopy.text, { mapPath, automated: [], steps: openCopy.steps });
+        // The sides' unit types and places, checked before anything is compiled: the Blueprint's
+        // own checks name an unknown type or place, and the places must be in the playable area.
+        try {
+          const parsed = await parseMissionBlueprint(workspace, blueprintPath);
+          const { problems } = placeCombats(parsed, parsed.tests?.combats ?? [], await combatBounds(parsed, mapPath));
+          if (problems.length > 0) throw new Error(placingProblems(problems));
+        } catch (error) {
+          return ctx.fail(`Not compiled; nothing was played: ${error instanceof Error ? error.message : String(error)}`, { mapPath, automated: [], steps: [] });
+        }
+      }
+      // The Mission's bank fixture, read before anything is compiled or the banks are touched. A
+      // combat run plays on none: its triggers read no bank.
       let fixture;
       try {
-        fixture = await missionBankFixture(workspace.root, blueprintPath, (await readRawBlueprint(blueprintPath)).bankFixture as string | undefined);
+        fixture = fightCombats ? undefined : await missionBankFixture(workspace.root, blueprintPath, raw.bankFixture as string | undefined);
         if (fixture && !(ctx.host.has("editor.testDocument") && ctx.host.has("editor.captureTour") && ctx.host.has("game.banksDir"))) {
           throw new Error(`The Mission names the bank fixture ${fixture.name}, which needs this machine's Host Adapter to run Test Document through the Editor Broker and name the game's Banks folder (editor.testDocument, editor.captureTour, game.banksDir). Not compiled; nothing was played`);
         }
@@ -641,10 +678,28 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       // What the last test game did to the Banks folder, before this one's snapshot makes it the baseline.
       const earlierBanks = (await bankReport(ctx.host)).lines;
       const started = Date.now();
-      const { blueprint, warnings, placeholders } = await oneAtATime(await realPathOf(mapPath), () => compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) }));
+      // With combats, the game runs a test copy whose triggers are the combats' (ADR-0029), made
+      // from the package under the same lock as the compile, so no other compile lands between.
+      const { blueprint, warnings, placeholders, combat } = await oneAtATime(await realPathOf(mapPath), async () => {
+        const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
+        if (!fightCombats) return { ...compiled, combat: undefined };
+        try {
+          const combats = compiled.blueprint.tests?.combats ?? [];
+          const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
+          if (problems.length > 0) throw new Error(placingProblems(problems));
+          return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
+        } catch (error) {
+          return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
+        }
+      });
+      if (combat && "error" in combat) return ctx.fail(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${combat.error}`, { mapPath, automated: [], steps: [] });
+      const combatCopy: CombatManifest | undefined = combat?.manifest;
+      const combatWarnings: string[] = combat?.warnings ?? [];
       // What is left of the request's time after the compile and its voice lines, for the Editor and the game.
       const seconds = Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000));
-      const handoff = await testInGame(ctx.host, mapPath, seconds, fixture);
+      const handoff = combatCopy
+        ? await testInGame(ctx.host, combatCopy.copy, seconds, undefined, "Watch the fights if you like: they run by themselves, one after another, and combat_results reads each back as it ends. Quit the game once they're done.")
+        : await testInGame(ctx.host, mapPath, seconds, fixture);
       // This run's game writes its logs when the author quits it, so what can be read now is the last Test Document run that quit.
       const previous = !ctx.host.has("game.logsFolder") ? undefined : await reportRunLogs({ host: ctx.host, workspaceRoot: workspace.root, missionDir: path.dirname(blueprintPath), selection: { before: new Date(started), parameters: ["EditorTest.SC2Map"], latest: true } }).catch((error: unknown) => ({
         folder: "",
@@ -665,11 +720,73 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         ...(routeTests.length > 0
           ? [`Route tests (static, from the terrain; not read back from the game): ${routeTests.filter((test) => test.passed).length} of ${routeTests.length} passed`, ...routeTests.map((test) => `  ${test.passed ? "pass" : "FAIL"} ${test.message}`)]
           : []),
+        ...(combatCopy
+          ? [
+              `Combat tests: ${combatCopy.combats.length} combat${combatCopy.combats.length === 1 ? "" : "s"} (${combatCopy.combats.map((combat) => combat.id).join(", ")}) written into a test copy, ${combatCopy.copy}; the Mission's own package doesn't hold them. The game below runs the copy, not the Mission. Call combat_results to read each fight back as it ends.`,
+              ...combatWarnings.map((warning) => `Warning: ${warning}`),
+              ...((raw.bankFixture as string | undefined) !== undefined ? [`The copy plays on the author's own banks, not the bank fixture ${raw.bankFixture as string}: its triggers read no bank.`] : []),
+            ]
+          : []),
         ...describeHandoff(handoff),
         ...(previous ? formatRunLogReport(previous, "Game logs of the last Test Document run that has quit (not this run's: the game writes its logs when it quits, and a Test Document's map is always EditorTest, so it may be another Mission's)") : []),
         await stageHint(blueprintPath),
       ];
-      return ctx.reply(lines.join("\n"), { mapPath, automated: handoff.automated, steps: handoff.steps, routeTests, ...(previous ? { previousRunLogs: previous } : {}) });
+      return ctx.reply(lines.join("\n"), {
+        mapPath,
+        automated: handoff.automated,
+        steps: handoff.steps,
+        routeTests,
+        ...(combatCopy ? { combatTests: { copy: combatCopy.copy, combats: combatCopy.combats.map((combat) => combat.id) } } : {}),
+        ...(previous ? { previousRunLogs: previous } : {}),
+      });
+    },
+  );
+
+  tool(
+    "combat_results",
+    {
+      title: "Read back a Mission's combat tests",
+      annotations: READ_ONLY,
+      description:
+        "Reads back the combat tests (tests.combats) the last test_mission with combats ran, from the bank its test copy saves in the game's Banks folder (game.banksDir) after each fight, so it can be called while the game still runs. For each combat it gives every fight so far (each side's units alive just after spawning and at the end, counting every unit its player owns, so what the fight makes counts too, and how long it lasted in game seconds), how each ended (side a won, side b won, both sides died, time ran out, or invalid when a side spawned fewer units than it declares, which never counts as expected), and whether it passed: at least atLeast of its repeats (all of them by default) ended as expected. A combat is not-run until the copy starts fighting it, and running while repeats still to fight could change its verdict. Results an earlier copy saved are never counted: each copy's carry a token of its own. A game of the copy marks every combat unfought as it starts, so when the same copy is played again, the last game's fights show only until the new game has loaded.",
+      inputSchema: { mission: MissionSchema },
+      outputSchema: {
+        copy: z.string().optional(),
+        /** Every combat passed or failed: nothing is left to fight that could change a verdict. */
+        complete: z.boolean(),
+        combats: z.array(
+          z.object({
+            id: z.string(),
+            status: z.enum(["passed", "failed", "running", "not-run"]),
+            expect: z.enum(["a", "b", "draw", "timeout"]),
+            needed: z.number(),
+            repeats: z.number(),
+            fights: z.array(z.object({ repeat: z.number(), outcome: z.enum(["a", "b", "draw", "timeout", "invalid"]), spawnedA: z.number(), spawnedB: z.number(), a: z.number(), b: z.number(), seconds: z.number() })),
+            message: z.string(),
+          }),
+        ),
+      },
+    },
+    async ({ mission }) => {
+      const workspace = await ctx.workspace();
+      const blueprintPath = await missionBlueprintPath(workspace, mission);
+      const manifest = await readCombatManifest(path.dirname(blueprintPath));
+      if (!manifest) return ctx.fail("This Mission has no combat test copy yet: call test_mission with combats first.", { complete: false, combats: [] });
+      if (!ctx.host.has("game.banksDir")) return ctx.fail("This machine's Host Adapter can't name the game's Banks folder (game.banksDir), where the combat tests save their results.", { copy: manifest.copy, complete: false, combats: [] });
+      let bank;
+      try {
+        bank = await readCombatBank(await ctx.host.run("game.banksDir", {}));
+      } catch (error) {
+        return ctx.fail(`Couldn't read the combat tests' bank: ${error instanceof Error ? error.message : String(error)}`, { copy: manifest.copy, complete: false, combats: [] });
+      }
+      const combats = judgeCombats(manifest, bank?.sections);
+      const complete = combats.every((combat) => combat.status === "passed" || combat.status === "failed");
+      const lines = [
+        ...formatCombatResults(combats),
+        bank ? `Read from ${bank.file}, for the test copy made ${manifest.createdAt}.` : `No results bank in the game's Banks folder yet: the test game hasn't finished a fight of the copy made ${manifest.createdAt}.`,
+        ...(complete ? [] : ["Some fights are still to come: ask again once the game has fought them."]),
+      ];
+      return ctx.reply(lines.join("\n"), { copy: manifest.copy, complete, combats });
     },
   );
 

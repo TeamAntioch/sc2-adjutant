@@ -7,7 +7,7 @@ import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { customDoodadEntries, type DoodadFile } from "../mods/custom-doodads.js";
 import type { SwapSlot } from "../mods/texture-swaps.js";
 import { entryXml } from "../mods/generic-entries.js";
-import type { GameLibrary } from "../mods/library-galaxy.js";
+import { type GameLibrary, gameTriggerLibraries } from "../mods/library-galaxy.js";
 import { INDEX_VERSION } from "../cutscene/write-shot-cutscene.js";
 import type { TimedTriggerScene } from "../cutscene/trigger-scene.js";
 import { expandDressing } from "../dressing/expand-dressing.js";
@@ -36,6 +36,7 @@ import { emptyMachineConfig } from "../host/machine-config.js";
 import { DEFAULT_VOICE_FORMAT, packageVoiceFiles, type VoiceFormat } from "../host/voice-files.js";
 import { conversationDataXml, conversationStrings, soundDataXml, voiceAssetPath } from "../script/write-conversation-data.js";
 import { writeMapScript } from "../triggers/write-map-script.js";
+import { nativeCallWarnings } from "../triggers/native-calls.js";
 import { type AuthoredTriggers, blueprintTriggerLibraries, compileBlueprintTriggers, hasAuthoredTriggers, type KeptTriggers } from "../triggers/blueprint-triggers.js";
 import { triggerNameStrings, triggerTextStrings, writeStringsFile } from "../triggers/write-trigger-strings.js";
 import { writeTriggersXml } from "../triggers/write-triggers-xml.js";
@@ -1009,6 +1010,9 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   );
 
   const record = await out.finish(options.dryRun ? undefined : options.saveRecord, { dryRun: options.dryRun ?? false, ...(equivalence ? { beforeWrite: () => equivalence.assertPassed() } : {}) });
+  // The map script as written, Kept parts and all, its calls against the functions in reach (#170): the game compiles it on every load.
+  const mapScript = path.join(outputDir, "MapScript.galaxy");
+  const callWarnings = includeTriggers && !options.dryRun && existsSync(mapScript) ? nativeCallWarnings(await readFile(mapScript, "utf8"), options.libraries ?? gameTriggerLibraries()) : [];
 
   return {
     record,
@@ -1039,6 +1043,7 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
       ...(includeTriggers && plan.besideKept && blueprint.mechanics.length > 0
         ? ["Mechanics' game data, strings and hotkeys aren't compiled beside Kept terrain: the map's data is Kept Content, so only their triggers are written"]
         : []),
+      ...callWarnings,
       ...unknownLightWarnings(blueprint),
       ...lightRegionWarnings(blueprint),
       ...skyWarnings(blueprint, terrain.syncCliff),

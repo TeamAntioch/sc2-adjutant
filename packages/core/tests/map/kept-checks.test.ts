@@ -236,7 +236,7 @@ const MAP_SCRIPT = (line: string, cutscene: string): string =>
     `//--------------------------------------------------------------------------------------------------`,
     `bool gt_GateTalk_Func (bool testConds, bool runActions) {`,
     `    libYard_gf_SendTransmission("${line}", UnitFromId(201), true, "Talk", true);`,
-    `    lv_cutscene = CutsceneCreateNone("Cutscenes\\\\${cutscene}.SC2Cutscene", PlayerGroupAll(), true);`,
+    `    lv_cutscene = CutsceneCreateNoPosition("Cutscenes\\\\${cutscene}.SC2Cutscene", PlayerGroupAll(), true);`,
     `    return true;`,
     `}`,
     `//--------------------------------------------------------------------------------------------------`,
@@ -465,7 +465,7 @@ describe("from review, again", () => {
       `// Trigger Initialization`,
       `//--------------------------------------------------------------------------------------------------`,
       `void InitTriggers () {`,
-      `    CutsceneCreateNone("Cutscenes/Departure.SC2Cutscene", PlayerGroupAll(), true);`,
+      `    CutsceneCreateNoPosition("Cutscenes/Departure.SC2Cutscene", PlayerGroupAll(), true);`,
       `}`,
     ]);
     const files = { ...triggerFiles("Yard-01|Line1-1", "Arrival"), "MapScript.galaxy": before + MAP_SCRIPT("Yard-01|Line1-1", "Arrival") + after };
@@ -573,5 +573,19 @@ describe("what the game reads to open the package", () => {
     other.writeUInt32LE(0, 8);
     const { check } = await setup({ files: { MapInfo: other } });
     expect((await check()).problems).toEqual([]);
+  });
+});
+
+describe("the map script's calls (#170)", () => {
+  it("warns that they weren't checked when the map script can't be read", async () => {
+    // A folder where the map script should be: it exists, but reading it fails.
+    const { check } = await setup({ files: { "MapScript.galaxy/stray.txt": "x" } });
+    expect(warnings((await check()).problems)).toContainEqual(expect.stringMatching(/^missions\/yard\/Yard\.SC2Map\/MapScript\.galaxy: The map script's calls weren't checked: EISDIR/));
+  });
+
+  it("warns about a Kept call with the wrong number of arguments, naming where it is and the line", async () => {
+    const { check } = await setup({ files: { "MapScript.galaxy": crlf(["void gf_Late () {", "    Wait(1.0);", "}"]) } });
+    const found = (await check()).problems.filter((problem) => problem.message.includes(" is given "));
+    expect(found).toEqual([expect.objectContaining({ file: "missions/yard/Yard.SC2Map/MapScript.galaxy", path: "line 2", severity: "warning", message: expect.stringMatching(/^In the function gf_Late: Wait is given 1 argument but takes 2/) })]);
   });
 });

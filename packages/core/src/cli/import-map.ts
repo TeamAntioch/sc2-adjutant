@@ -1,5 +1,5 @@
 // Imports a Map Package built outside the Workspace as a new Mission (ADR-0010): copies it to
-// missions/<id>/<Name>.SC2Map, never writing to the source, and writes a minimal Blueprint and an
+// missions/<id>/<Name>.SC2Map (unpacking it first when it's packed), never writing to the source, and writes a minimal Blueprint and an
 // empty compile record, so everything in it starts as Kept Content (src/map/import-map.ts).
 //
 //   npm run import-map -- <source.SC2Map> <missionId> [--title "<title>"] [--setting "<setting>"]

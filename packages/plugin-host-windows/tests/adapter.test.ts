@@ -36,6 +36,7 @@ async function machineConfig(settings: Record<string, string>): Promise<string> 
 const CAPABILITIES = [
   "editor.open",
   "editor.checkClosed",
+  "editor.refresh",
   "editor.testDocument",
   "editor.save",
   "editor.captureTour",

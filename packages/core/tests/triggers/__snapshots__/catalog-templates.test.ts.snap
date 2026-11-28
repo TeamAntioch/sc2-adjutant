@@ -50,6 +50,8 @@ exports[`core's catalog through the templates > writes Ntve/00000104 from its te
 
 exports[`core's catalog through the templates > writes Ntve/00000106 from its template as its hand-written renderer did 1`] = `"UnitGroupClear(<group>);"`;
 
+exports[`core's catalog through the templates > writes Ntve/00000108 from its template as its hand-written renderer did 1`] = `"UnitGroupIssueOrder(<group>, <order>, <queue>);"`;
+
 exports[`core's catalog through the templates > writes Ntve/00000110 from its template as its hand-written renderer did 1`] = `"UnitGroupHasUnit(<group>, <unit>)"`;
 
 exports[`core's catalog through the templates > writes Ntve/00000111 from its template as its hand-written renderer did 1`] = `"TriggerEnable(<trigger>, <state>);"`;
@@ -112,6 +114,16 @@ exports[`core's catalog through the templates > writes Ntve/00000241 from its te
 
 exports[`core's catalog through the templates > writes Ntve/00000242 from its template as its hand-written renderer did 1`] = `"Wait(<time>, <timeType>);"`;
 
+exports[`core's catalog through the templates > writes Ntve/00000279 from its template as its hand-written renderer did 1`] = `"BankLastCreated()"`;
+
+exports[`core's catalog through the templates > writes Ntve/00000292 from its template as its hand-written renderer did 1`] = `"BankLoad(<name>, <player>);"`;
+
+exports[`core's catalog through the templates > writes Ntve/00000294 from its template as its hand-written renderer did 1`] = `"BankSave(<bank>);"`;
+
+exports[`core's catalog through the templates > writes Ntve/00000297 from its template as its hand-written renderer did 1`] = `"BankValueSetFromFixed(<bank>, <section>, <key>, <value>);"`;
+
+exports[`core's catalog through the templates > writes Ntve/00000299 from its template as its hand-written renderer did 1`] = `"BankValueSetFromInt(<bank>, <section>, <key>, <value>);"`;
+
 exports[`core's catalog through the templates > writes Ntve/00000326 from its template as its hand-written renderer did 1`] = `"CameraLockInput(<player>, <lock>);"`;
 
 exports[`core's catalog through the templates > writes Ntve/00000356 from its template as its hand-written renderer did 1`] = `"RegionEntireMap()"`;
@@ -169,6 +181,8 @@ exports[`core's catalog through the templates > writes Ntve/3FCF7471 from its te
 exports[`core's catalog through the templates > writes Ntve/4AB42F83 from its template as its hand-written renderer did 1`] = `"DialogControlLastCreated()"`;
 
 exports[`core's catalog through the templates > writes Ntve/5A41C578 from its template as its hand-written renderer did 1`] = `"SoundtrackPause(<players>, <category>, <pause>, <fade>);"`;
+
+exports[`core's catalog through the templates > writes Ntve/5A832F2D from its template as its hand-written renderer did 1`] = `"GameGetMissionTime()"`;
 
 exports[`core's catalog through the templates > writes Ntve/5C010D48 from its template as its hand-written renderer did 1`] = `"TriggerAddEventUnitDamaged(gt_Test, ref<unit>, <damageType>, <fatal>, <effect>)"`;
 
@@ -319,6 +333,8 @@ exports[`core's catalog through the templates > writes Ntve/BC622053 from its te
 exports[`core's catalog through the templates > writes Ntve/BD9AF7D6 from its template as its hand-written renderer did 1`] = `"DialogCreate(<width>, <height>, <anchor>, <offsetX>, <offsetY>, <modal>);"`;
 
 exports[`core's catalog through the templates > writes Ntve/C9ADFB21 from its template as its hand-written renderer did 1`] = `"SoundLastPlayed()"`;
+
+exports[`core's catalog through the templates > writes Ntve/C29FFDCD from its template as its hand-written renderer did 1`] = `"libNtve_gf_SetAlliance(<source>, <target>, <alliance>);"`;
 
 exports[`core's catalog through the templates > writes Ntve/C47C0524 from its template as its hand-written renderer did 1`] = `"UnitBehaviorAdd(<unit>, <behavior>, <caster>, <count>);"`;
 

@@ -12,6 +12,7 @@ import {
   parseButtons,
   parseMenu,
   parseWindows,
+  refreshPlan,
   savePromptFor,
   titleDocument,
 } from "../editor-windows.ts";
@@ -96,9 +97,9 @@ describe("reading the Editor's windows", () => {
     expect(state.loading).toBe(false);
     expect(state.mainWindows).toEqual([{ hwnd: "983180", commands: { testDocument: 23, save: 15, close: 13 } }]);
     expect(state.documents).toEqual([
-      { window: "983180", path: "C:/.../examples/test-fields/missions/terrain-objects/output/Spike.SC2Map", active: true },
-      { window: "983180", path: "C:/.../output/Spike.SC2Map", active: false, menuId: 387 },
-      { window: "983180", path: "C:/.../output/SaveCopy.SC2Map", active: false, menuId: 415 },
+      { window: "983180", path: "C:/.../examples/test-fields/missions/terrain-objects/output/Spike.SC2Map", unsaved: false, active: true },
+      { window: "983180", path: "C:/.../output/Spike.SC2Map", unsaved: false, active: false, menuId: 387 },
+      { window: "983180", path: "C:/.../output/SaveCopy.SC2Map", unsaved: true, active: false, menuId: 415 },
     ]);
     expect(documentsOf(state, MAP).map((document) => document.menuId)).toEqual([undefined, 387]);
     expect(documentsOf(state, MAP.replace("Spike", "SaveCopy")).map((document) => document.menuId)).toEqual([415]);
@@ -137,5 +138,58 @@ describe("reading the Editor's windows", () => {
     expect(savePromptFor(prompt, MAP)).toEqual({ yes: "67440", no: "67442" });
     expect(savePromptFor(prompt, MAP.replace("Spike", "Other"))).toBeUndefined();
     expect(savePromptFor(parseButtons("1\t1\tOK\ntext\tSomething else"), MAP)).toBeUndefined();
+  });
+});
+
+describe("refreshPlan, whether editor.refresh may close the author's map", () => {
+  const MAIN = "983180";
+  /** An Editor whose main window's title shows `title` and whose Window menu lists `listed`. */
+  const editor = (title: string, listed: readonly string[], extra: readonly string[] = []) => {
+    const windows = parseWindows([`${MAIN}\t0\t11140\tSC2Editor\t#32770\t1\t1\t${title}`, ...extra].join("\n"));
+    const menu = parseMenu(["&File\t13\t0\t&Close\t", "&File\t23\t0\t&Test Document\tCtrl+F9", ...listed.map((label, index) => `&Window\t${387 + index}\t0\t&${index + 1} ${label}\t`)].join("\n"));
+    return editorState(windows, new Map([[MAIN, menu]]));
+  };
+  const LONG = "C:/.../examples/test-fields/missions/terrain-objects/output/Spike.SC2Map";
+
+  it("closes a clean map, whether its title or only its Window menu item names it", () => {
+    expect(refreshPlan(editor(`Terrain - [${LONG}/] - StarCraft II Editor`, ["C:/.../output/Spike.SC2Map/"]), MAP)).toEqual({ step: "close" });
+    expect(refreshPlan(editor("Terrain - [C:/.../output/Other.SC2Map/] - StarCraft II Editor", ["C:/.../output/Other.SC2Map/", "C:/.../output/Spike.SC2Map/"]), MAP)).toEqual({ step: "close" });
+  });
+
+  it("has nothing to close when no document may be the map, or the Editor isn't running", () => {
+    expect(refreshPlan(editor("Terrain - [C:/.../output/Other.SC2Map/] - StarCraft II Editor", ["C:/.../output/Other.SC2Map/"]), MAP)).toEqual({ step: "none" });
+    expect(refreshPlan(editorState([], new Map()), MAP)).toEqual({ step: "none" });
+  });
+
+  it("refuses a map whose title or Window menu item shows * for unsaved changes", () => {
+    const dirtyTitle = refreshPlan(editor(`Triggers - [${LONG}/*] - StarCraft II Editor`, ["C:/.../output/Spike.SC2Map/"]), MAP);
+    expect(dirtyTitle).toMatchObject({ step: "refuse", reason: expect.stringMatching(/unsaved changes in Spike\.SC2Map .*nothing of yours is lost/) });
+    const dirtyMenu = refreshPlan(editor("Terrain - [C:/.../output/Other.SC2Map/] - StarCraft II Editor", ["C:/.../output/Other.SC2Map/", "C:/.../output/Spike.SC2Map/*"]), MAP);
+    expect(dirtyMenu).toMatchObject({ step: "refuse", reason: expect.stringMatching(/unsaved changes/) });
+  });
+
+  it("doesn't take another map's * for this one", () => {
+    expect(refreshPlan(editor(`Terrain - [${LONG}/] - StarCraft II Editor`, ["C:/.../output/Spike.SC2Map/", "C:/.../output/Other.SC2Map/*"]), MAP)).toEqual({ step: "close" });
+  });
+
+  it("refuses when the Window menu lists two documents that may be the map, such as two worktrees' copies", () => {
+    const plan = refreshPlan(editor(`Terrain - [${LONG}/] - StarCraft II Editor`, ["C:/.../output/Spike.SC2Map/", "C:/.../terrain-objects/output/Spike.SC2Map/"]), MAP);
+    expect(plan).toMatchObject({ step: "refuse", reason: expect.stringMatching(/lists 2 documents whose shortened paths may be Spike\.SC2Map/) });
+  });
+
+  it("refuses a map shown only by its name after `...`, which another worktree's copy shows too, unless a longer path names it", () => {
+    const shortened = refreshPlan(editor("Terrain - [C:/.../Spike.SC2Map/] - StarCraft II Editor", ["C:/.../Spike.SC2Map/"]), MAP);
+    expect(shortened).toMatchObject({ step: "refuse", reason: expect.stringMatching(/only by a shortened path \(C:\/\.\.\.\/Spike\.SC2Map\).*not closed/) });
+    expect(refreshPlan(editor(`Terrain - [${LONG}/] - StarCraft II Editor`, ["C:/.../Spike.SC2Map/"]), MAP)).toEqual({ step: "close" });
+  });
+
+  it("refuses while a map loads or a dialog is open, and when the Editor can't be read", () => {
+    const title = `Terrain - [${LONG}/] - StarCraft II Editor`;
+    const loading = editor(title, ["C:/.../output/Spike.SC2Map/"], ["525192\t0\t11140\tSC2Editor\t#32770\t1\t0\tActivity - StarCraft II Editor"]);
+    expect(refreshPlan(loading, MAP)).toMatchObject({ step: "refuse", reason: expect.stringMatching(/still loading/) });
+    const asking = editor(title, ["C:/.../output/Spike.SC2Map/"], ["198508\t0\t11140\tSC2Editor\t#32770\t1\t0\tWarning"]);
+    expect(refreshPlan(asking, MAP)).toMatchObject({ step: "refuse", reason: expect.stringMatching(/showing a dialog \("Warning"\)/) });
+    const unreadable = editorState(parseWindows(WINDOWS), new Map());
+    expect(refreshPlan(unreadable, MAP)).toMatchObject({ step: "refuse", reason: expect.stringMatching(/menus couldn't be read/) });
   });
 });
