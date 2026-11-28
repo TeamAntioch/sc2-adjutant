@@ -68,7 +68,7 @@ export const WORKSPACE_SCRIPTS: Readonly<Record<string, string>> = {
 };
 
 /** The Utilities every new Workspace gets, as `bundled:<name>`: installed with it and listed in its config's `utilities`. */
-export const DEFAULT_UTILITIES: readonly string[] = ["bundled:anim-testbed"];
+export const DEFAULT_UTILITIES: readonly string[] = ["bundled:anim-testbed", "bundled:height-tuner"];
 
 /** The Host Adapter for a platform, as `bundled:<name>`: none on Linux, which has no Editor. */
 export function platformHostAdapter(platform: NodeJS.Platform): string | undefined {
