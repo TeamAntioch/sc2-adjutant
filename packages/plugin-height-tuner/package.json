@@ -1,6 +1,6 @@
 {
   "name": "@team-antioch/sc2-adjutant-height-tuner",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "An sc2-adjutant Utility that builds a terrain texture height-map test map: strips of candidate normal maps, each painted from 0 to 100% over a base texture, for judging in game.",
   "license": "MIT",
   "repository": {
@@ -29,6 +29,6 @@
     "node": ">=22.18"
   },
   "peerDependencies": {
-    "@team-antioch/sc2-adjutant": "^0.2.0"
+    "@team-antioch/sc2-adjutant": "^0.3.0"
   }
 }

@@ -2,6 +2,18 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.3.0 (2026-11-29)
+
+### Features
+
+- The forecast-attacks skill builds overlapping melee forecasts: up to N windups on one target (2 by default), a gap between commits so hits with the same windup never land together, and a quiet after any strike. An attacker that dies or is staggered mid-windup frees its slot at once. With a new tutorial, *Forecast attacks in waves* ([#202](https://github.com/TeamAntioch/sc2-adjutant/pull/202)).
+- **Debug Menus.** `build_test_map` builds a throwaway test map with a floating panel of buttons, each described on hover, in place of chat commands. The debug-menu skill says how, with a new tutorial, *A Debug Menu for a test* ([#205](https://github.com/TeamAntioch/sc2-adjutant/pull/205)).
+- A Debug Menu's groups can be dropdowns: name them in the spec's `dropdowns`, and each is one button that opens its options in a list beside the panel, keeping a menu with many buttons small ([#206](https://github.com/TeamAntioch/sc2-adjutant/pull/206)).
+
+### Fixes
+
+- `effect-tour make --folder` takes `--placements`, a file that says where each model attaches and which are missiles or have ribbons, so imported ones move fast enough to trail ([#204](https://github.com/TeamAntioch/sc2-adjutant/pull/204)).
+
 ## 0.2.1 (2026-11-29)
 
 ### Fixes
