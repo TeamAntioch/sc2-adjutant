@@ -34,7 +34,7 @@ export default async function SkillPage({ params }: Props) {
         <Link href="/skills/">Skill</Link>
       </div>
       <h1>
-        <code className="normal-case !text-cyan-50">{skill.slug}</code>
+        <code className="normal-case text-cyan-50!">{skill.slug}</code>
       </h1>
       <p className="text-lg text-slate-300">
         <Prose text={does} />

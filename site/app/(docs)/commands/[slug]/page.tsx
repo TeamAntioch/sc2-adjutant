@@ -33,7 +33,7 @@ export default async function CommandPage({ params }: Props) {
         <Link href="/commands/">Command</Link>
       </div>
       <h1>
-        <code className="normal-case !text-cyan-50">{command.invocation}</code>
+        <code className="normal-case text-cyan-50!">{command.invocation}</code>
       </h1>
       <p className="text-lg text-slate-300">{asSentence(command.description)}</p>
 

@@ -35,7 +35,7 @@ export default async function ToolPage({ params }: Props) {
         <Link href={groupHref(tool.group)}>{group?.title ?? tool.group}</Link> tool
       </div>
       <h1>
-        <code className="normal-case !text-cyan-50">{tool.name}</code>
+        <code className="normal-case text-cyan-50!">{tool.name}</code>
       </h1>
       <p className="text-lg text-slate-300">{tool.title}</p>
       <Description text={tool.description} />

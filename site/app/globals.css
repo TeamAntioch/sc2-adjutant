@@ -1,14 +1,73 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/*
+ * Only the files with class names in them are read for utilities. Left to itself Tailwind reads the
+ * whole folder, and the tutorials' prose is full of words that are also utilities.
+ */
+@import "tailwindcss" source(none);
+@source "./**/*.{ts,tsx,md,mdx}";
+@source "../components/**/*.{ts,tsx}";
+@source "../mdx-components.tsx";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* The fonts are self-hosted from @fontsource (layout.tsx), so a build needs no network. */
-:root {
-  --font-inter: "Inter";
-  --font-chakra-petch: "Chakra Petch";
+@theme inline {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Chakra Petch", system-ui, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+}
+
+/*
+ * Line heights as lengths, which text in a smaller size inside, such as `code`, inherits as they are.
+ * Tailwind 4's are ratios of the font size, so that text would set its own.
+ */
+@theme {
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+}
+
+/*
+ * The colors of the mapping reference's console look (screference.antioch.games), copied rather than
+ * shared: Tailwind 3's palette, which the hex colors written out on these pages match. Tailwind 4's
+ * default palette is OKLCH, and its cyan is a different one. A shade not listed here comes from that
+ * palette, so list its Tailwind 3 value before using it.
+ */
+@theme {
+  --color-amber-100: #fef3c7;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #fbbf24;
+  --color-cyan-50: #ecfeff;
+  --color-cyan-100: #cffafe;
+  --color-cyan-200: #a5f3fc;
+  --color-cyan-300: #67e8f9;
+  --color-cyan-400: #22d3ee;
+  --color-cyan-900: #164e63;
+  --color-emerald-100: #d1fae5;
+  --color-green-400: #4ade80;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-950: #082f49;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
 }
 
 @layer base {
+  /* Tailwind 4 leaves a button the browser's arrow cursor. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* And a search box Safari's own look. */
+  [type="search"] {
+    appearance: textfield;
+  }
+
   ::selection {
     background: rgba(34, 211, 238, 0.35);
     color: #ecfeff;
@@ -16,33 +75,28 @@
 }
 
 /* The mapping reference's console utilities, copied from its globals.css rather than shared. */
-@layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
 
-  /* Console backdrop: deep slate-blue with a faint cyan grid. */
-  .hud-grid {
-    background-color: #070d16;
-    background-image: linear-gradient(rgba(56, 189, 248, 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
-    background-size: 22px 22px;
-    background-attachment: fixed;
-  }
+/* Console backdrop: deep slate-blue with a faint cyan grid. */
+@utility hud-grid {
+  background-color: #070d16;
+  background-image: linear-gradient(rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-attachment: fixed;
+}
 
-  /*
-   * Clipped-corner shapes. clip-path also clips box-shadow, so put any glow on
-   * a parent as a drop-shadow filter instead.
-   */
-  .clip-tab {
-    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-  }
-  .clip-corner {
-    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-  }
-  .clip-panel {
-    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
-  }
+/*
+ * Clipped-corner shapes. clip-path also clips box-shadow, so put any glow on
+ * a parent as a drop-shadow filter instead.
+ */
+@utility clip-tab {
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+@utility clip-corner {
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+@utility clip-panel {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
 }
 
 /* Hand-written pages (MDX): headings in Chakra Petch caps, cyan on slate. */
