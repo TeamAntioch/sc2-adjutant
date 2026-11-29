@@ -21,6 +21,8 @@ A pull request that changes anything under `packages/` adds a file under `.chang
 
 CI's Changeset check fails a pull request that changes a package without one. In a stack, each layer adds its own.
 
+Dependabot's pull requests (`.github/dependabot.yml`) skip the check, as it can't write a changeset. Their updates ship with the next release something else starts. When a mapper needs one sooner, such as a security fix in a dependency core installs, add a `patch` changeset in a pull request of its own.
+
 ## 2. The Version Packages pull request
 
 On each push to `main`, the Publish workflow (`.github/workflows/publish.yml`) opens or updates a pull request named **Version Packages**, on the branch `changeset-release/main`. It runs `pnpm run version-packages` (`scripts/version-packages.mjs`), which:

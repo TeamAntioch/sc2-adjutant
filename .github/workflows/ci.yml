@@ -106,10 +106,11 @@ jobs:
   # A pull request that changes a package says what changed in a changeset, which the next release's
   # CHANGELOG.md section is written from (docs/releasing.md). A change no mapper would notice adds an
   # empty one (`pnpm changeset --empty`). Against the pull request's base, so a stack's layer needs
-  # only its own. The Version Packages pull request consumes them, so it is the one that skips this.
+  # only its own. The Version Packages pull request consumes them, so it skips this, and so do
+  # Dependabot's, which can't write one.
   changeset:
     name: Changeset
-    if: ${{ !github.event.repository.private && github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main' }}
+    if: ${{ !github.event.repository.private && github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main' && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
