@@ -27,8 +27,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: OS_SCRIPT }} />
       </head>
-      <body className="hud-grid flex min-h-screen flex-col font-sans text-slate-300 antialiased">
-        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-sky-400/35 bg-gradient-to-b from-cyan-900/40 to-[#070d16]/95 px-4 py-2.5 backdrop-blur sm:px-5">
+      {/* Important, since Next's own 404 page sets body's colors in a style outside Tailwind's layers. */}
+      <body className="hud-grid! flex min-h-screen flex-col font-sans text-slate-300! antialiased">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-sky-400/35 bg-linear-to-b/srgb from-cyan-900/40 to-[#070d16]/95 px-4 py-2.5 backdrop-blur-sm sm:px-5">
           <Link href="/" className="font-display text-[13px] font-bold uppercase tracking-[0.14em] text-cyan-300">
             ◆ Adjutant
           </Link>

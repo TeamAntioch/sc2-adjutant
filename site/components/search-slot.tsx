@@ -160,7 +160,7 @@ export function SearchSlot() {
             aria-expanded={hits.length > 0}
             aria-controls="search-hits"
             aria-activedescendant={hits[active] ? `search-hit-${active}` : undefined}
-            className="w-full border border-sky-400/35 bg-transparent px-2.5 py-2 font-sans text-sm text-cyan-50 outline-none placeholder:text-slate-500 focus:border-cyan-400"
+            className="w-full border border-sky-400/35 bg-transparent px-2.5 py-2 font-sans text-sm text-cyan-50 outline-hidden placeholder:text-slate-500 focus:border-cyan-400"
           />
           <div role="group" aria-label="Kind" className="mt-2 flex flex-wrap gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.14em]">
             {[undefined, ...KINDS].map((option) => (

@@ -50,7 +50,7 @@ export default async function TutorialPage({ params }: Props) {
           ◆ Briefing {briefingNumber(tutorial)} · {tutorial.minutes} min
         </div>
         <h1>{tutorial.title}</h1>
-        <div className="my-3 h-px max-w-[420px] bg-gradient-to-r from-cyan-400/70 to-transparent" />
+        <div className="my-3 h-px max-w-[420px] bg-linear-to-r/srgb from-cyan-400/70 to-transparent" />
         <Content components={components} />
       </article>
     </div>

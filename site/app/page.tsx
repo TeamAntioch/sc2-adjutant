@@ -9,7 +9,7 @@ export default function Home() {
       <h1 className="text-balance mt-2 font-display text-3xl font-bold uppercase tracking-wider text-cyan-50 sm:text-4xl">
         Co-design StarCraft II missions with Claude
       </h1>
-      <div className="mt-3 h-px max-w-md bg-gradient-to-r from-cyan-400/70 to-transparent" />
+      <div className="mt-3 h-px max-w-md bg-linear-to-r/srgb from-cyan-400/70 to-transparent" />
       <p className="mt-4 max-w-[66ch]">
         sc2-adjutant is a Claude Code plugin that takes a Mission from a premise to a Map Package the StarCraft II Editor opens. Galleries of
         doodads, cliffs and textures live on the <a href={MAPPING_REFERENCE_URL} className="text-sky-300 hover:underline">Mapping Reference</a>.

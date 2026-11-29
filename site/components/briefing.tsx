@@ -11,7 +11,7 @@ import { objectiveId } from "@/lib/slug";
 import { FinderChip, HostChip } from "./needs-chip";
 
 /** The dashed box on a step that says what it needs. */
-const NEEDS_NOTE = "!my-3 border border-dashed border-amber-400/55 px-3 py-2 text-[13px] text-amber-100";
+const NEEDS_NOTE = "my-3! border border-dashed border-amber-400/55 px-3 py-2 text-[13px] text-amber-100";
 
 /** The Install page's section on the Finders: what they need, the model they download and Jev's key. */
 const RANKED_SEARCH_HREF = "/install/#optional-ranked-doodad-and-set-search";
@@ -23,7 +23,7 @@ function Turn({ who, children }: { who: "you" | "claude"; children: ReactNode })
   return (
     <div data-turn={who} className="my-3 grid max-w-[720px] grid-cols-[56px_minmax(0,1fr)] gap-2.5 text-[13.5px] sm:grid-cols-[68px_minmax(0,1fr)]">
       <div className={`${WHO} ${who === "you" ? "text-amber-400" : "text-cyan-400"}`}>{who === "you" ? "You" : "Claude"}</div>
-      <div className="min-w-0 [&_p]:my-1.5 first:[&>*]:mt-0 last:[&>*]:mb-0">{children}</div>
+      <div className="min-w-0 [&_p]:my-1.5 [&>*]:first:mt-0 [&>*]:last:mb-0">{children}</div>
     </div>
   );
 }
@@ -80,10 +80,10 @@ function Args({ args }: { args: Record<string, unknown> }) {
   return (
     <details data-pagefind-ignore className="group mt-1.5">
       <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <pre data-args className={`!m-0 overflow-x-auto ${ARGS}`}>{lines.slice(0, FOLDED_LINES).join("\n")}</pre>
+        <pre data-args className={`m-0! overflow-x-auto ${ARGS}`}>{lines.slice(0, FOLDED_LINES).join("\n")}</pre>
         <span className="text-[11.5px] text-sky-300 underline-offset-2 hover:underline group-open:hidden">[…] {lines.length - FOLDED_LINES} more lines</span>
       </summary>
-      <pre data-args className={`!m-0 overflow-x-auto ${ARGS}`}>{lines.slice(FOLDED_LINES).join("\n")}</pre>
+      <pre data-args className={`m-0! overflow-x-auto ${ARGS}`}>{lines.slice(FOLDED_LINES).join("\n")}</pre>
     </details>
   );
 }
@@ -103,8 +103,8 @@ export function ToolCall({ name, args = {}, children }: { name: string; args?: R
   return (
     <div className="my-2 border border-sky-400/30 bg-sky-950/35 px-2.5 py-2 text-[12.5px]" data-tool-call={name}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Link href={toolHref(name)} className="!no-underline">
-          <code className="!text-cyan-400">{name}</code>
+        <Link href={toolHref(name)} className="no-underline!">
+          <code className="text-cyan-400!">{name}</code>
         </Link>
         {flat && entries.length > 0 && (
           <span data-pagefind-ignore className="min-w-0 font-mono text-[12px] text-slate-300">
