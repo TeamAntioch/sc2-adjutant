@@ -111,7 +111,7 @@ The tour (`attachSite` in `effect-tour.ts`) attaches:
 - at `Ref_Origin` when nothing says;
 - at `Ref_Center` when the Marine lacks the site. The file records the Marine's attachment points (`hosts`).
 
-The camera looks at the site's height, from the Marine's bind pose, but no lower than its `Ref_Center` (0.51 cells): the Marine's weapon bone rests at its feet in the bind pose, though Stand holds it at the chest. A model from `make --folder` has no actor data, so it goes at `Ref_Origin` as before.
+The camera looks at the site's height, from the Marine's bind pose, but no lower than its `Ref_Center` (0.51 cells): the Marine's weapon bone rests at its feet in the bind pose, though Stand holds it at the chest. A model from `make --folder` has no actor data, so it goes at `Ref_Origin` as before, unless `--placements <json>` gives it a placement: a file shaped like `effect-sites.json`, `{"effects": {<path>: {site, missile?, ribbons?}}}`.
 
 ## Fast moves for trails
 
