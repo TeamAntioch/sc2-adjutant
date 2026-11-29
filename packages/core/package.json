@@ -52,8 +52,8 @@
   "devDependencies": {
     "@types/node": "^26.6.5",
     "typescript": "^5.9.0",
-    "vite-node": "^3.2.4",
-    "vitest": "^3.2.0"
+    "vite-node": "^6.0.0",
+    "vitest": "^5.1.1"
   },
   "bin": {
     "sc2-adjutant": "dist/cli/sc2-adjutant.js",
