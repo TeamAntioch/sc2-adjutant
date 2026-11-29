@@ -29,6 +29,9 @@
         ".generated/**"
       ]
     },
+    "test": {
+      "cache": false
+    },
     "lint": {
       "dependsOn": [
         "@team-antioch/sc2-adjutant#build"

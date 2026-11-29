@@ -26,7 +26,17 @@
         "build",
         "^build"
       ],
-      "cache": false
+      "inputs": [
+        "$TURBO_DEFAULT$"
+      ],
+      "outputs": [],
+      "env": [
+        "SC2_*",
+        "UPDATE_*",
+        "TYPESAFE_API_KEY",
+        "PLAXTONY",
+        "NATIVES"
+      ]
     }
   }
 }

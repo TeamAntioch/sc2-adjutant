@@ -29,11 +29,24 @@ name: Publish
 # On a pull request it runs `npm publish --dry-run` for each package instead, which publishes nothing
 # and needs no token, so a bad name, a private package or a missing `files` entry fails before a
 # release. The CI workflow runs the tests for pull requests, and checks for a changeset.
+#
+# The dry run can only fail on what it reads, so a pull request runs it only when it changes one of
+# those: a package.json (a name, a version, a `files` list), the plugin's version file, pnpm's
+# lockfile or workspace file, the publish scripts or this workflow. Every other pull request skips
+# it, which leaves a runner free for CI's jobs. It isn't a required check.
 
 on:
   push:
     branches: [main]
   pull_request:
+    paths:
+      - "**/package.json"
+      - "packages/claude-plugin/.claude-plugin/plugin.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "scripts/publish-packages.mjs"
+      - "scripts/public-packages.mjs"
+      - ".github/workflows/publish.yml"
   schedule:
     # Mondays at 15:00 UTC: 9:00 in Central time (10:00 in summer).
     - cron: "0 15 * * 1"
