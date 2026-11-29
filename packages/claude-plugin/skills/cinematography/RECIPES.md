@@ -86,7 +86,7 @@ Place the sky by the round trip, not by computing it: the author places the sky 
 
 ## Test it
 
-Build an `exp-*` copy of an Editor-saved reference map with the scene's triggers, and have the author run Test Document and report back with screenshots. Each test map is a copy of the reference map whose triggers are replaced by one custom script (a `CustomScript` element in `Triggers`, mirrored in `MapScript.galaxy`) that labels each step on screen as it runs. Ask one question per map, and judge the result from screenshots.
+Build an `exp-*` copy of an Editor-saved reference map with the scene's triggers, and have the author run Test Document and report back with screenshots. Each test map is a copy of the reference map whose triggers are replaced by one custom script (a `CustomScript` element in `Triggers`, mirrored in `MapScript.galaxy`) that labels each step on screen as it runs. Ask one question per map, and judge the result from screenshots. Where the author replays or switches something, give the map a Debug Menu (the `debug-menu` skill), not chat commands, and have them Hide it for a clean frame.
 
 Judge every cutscene in game, never from the Cutscene Editor alone: its preview misrepresents depth of field and doesn't show the map, so it can make a good shot look broken or hide a real problem. Every cutscene handed to the author comes with an in-game test. The `compile_cutscene` tool with `play` gives a test map that plays the cutscene from map start, with the game UI, the cursor and Test Document's error output hidden, for a clean frame (check the Editor's own error list for real script errors).
 

@@ -1055,6 +1055,79 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": true,
       "readOnlyHint": false,
     },
+    "description": "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "play": {
+          "description": "Run Test Document on the map once it's built",
+          "type": "boolean",
+        },
+        "spec": {
+          "description": "The spec file, inside the Workspace",
+          "minLength": 1,
+          "type": "string",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "spec",
+      ],
+      "type": "object",
+    },
+    "name": "build_test_map",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "automated": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "buttons": {
+          "type": "number",
+        },
+        "map": {
+          "type": "string",
+        },
+        "steps": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "warnings": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "map",
+        "buttons",
+        "warnings",
+        "automated",
+        "steps",
+      ],
+      "type": "object",
+    },
+    "title": "Build a test map with a Debug Menu",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false,
+    },
     "description": "Captures a Doodad Composite recipe (DL-07) from a Map Package saved in the Galaxy Editor: the author builds a shape from stock doodads, draws a region round it and saves; the doodads inside the region become the recipe's members, relative to their middle. The recipe joins the Blueprint's composites, replacing one with the same id, and set pieces stamp it with { "composite": id }. The doodads stay in the map.",
     "execution": {
       "taskSupport": "forbidden",
@@ -12124,6 +12197,79 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "type": "object",
     },
     "title": "Build a Still Review round",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false,
+    },
+    "description": "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "play": {
+          "description": "Run Test Document on the map once it's built",
+          "type": "boolean",
+        },
+        "spec": {
+          "description": "The spec file, inside the Workspace",
+          "minLength": 1,
+          "type": "string",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "spec",
+      ],
+      "type": "object",
+    },
+    "name": "build_test_map",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "automated": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "buttons": {
+          "type": "number",
+        },
+        "map": {
+          "type": "string",
+        },
+        "steps": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "warnings": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "map",
+        "buttons",
+        "warnings",
+        "automated",
+        "steps",
+      ],
+      "type": "object",
+    },
+    "title": "Build a test map with a Debug Menu",
   },
   {
     "annotations": {

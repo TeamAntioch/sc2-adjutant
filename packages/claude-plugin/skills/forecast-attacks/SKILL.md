@@ -85,7 +85,7 @@ See [RECIPES.md § Driver](RECIPES.md#driver) and [RECIPES.md § Unit](RECIPES.m
 
 ## 5. Test in a map
 
-Place the units against a hero in a flat test Mission and play it. Check, per attack:
+Place the units against a hero in a flat test Mission and play it. Anything the author sets off (a fresh unit, one attack only, a target on or off) is a button on a Debug Menu, never a chat command: the `debug-menu` skill. Check, per attack:
 
 - the marker appears at commit and faces or sits where the strike lands;
 - the unit holds still through the windup;

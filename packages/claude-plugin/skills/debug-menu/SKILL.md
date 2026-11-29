@@ -1,0 +1,49 @@
+---
+name: debug-menu
+description: Gives an in-game test a Debug Menu, a floating panel with a button per thing to try and a description on hover, built into a test map with build_test_map. Use whenever a test needs the author to set something off in the game (spawn units, switch a weapon or upgrade, play an attack, change a setting, run a trigger), when making or changing any throwaway test map, when a test map has chat commands, or before adding a chat command such as -punch or -help, or a TriggerAddEventChatMessage, to any map.
+---
+
+**Test maps have buttons, not chat commands.** Never add a chat-message event to a test. Anything the author would have typed is a button on the Debug Menu, and what `-help` would have printed is the button's description. When you change a test map that already has chat commands, turn them into buttons first.
+
+If `build_test_map` isn't among the sc2-adjutant server's tools, the Workspace's core is older than it: offer the `update` skill rather than falling back to chat commands.
+
+## Build one
+
+1. **Write the test's Galaxy**, if it needs any: a `.galaxy` file of functions, with one function that adds the test's Map Initialization trigger. Set up what every try needs there (the units, the camera, alliances, visibility). Make each thing to try a function. Print only what the author can't see, such as a damage number.
+2. **Write the spec** beside it, in the Mission's folder (such as `missions/<id>/tests/punch/`), so the map can be rebuilt:
+
+   ```json
+   {
+     "title": "Zergling rush",
+     "base": "../../Ashfall-Relay.SC2Map",
+     "map": "../../output/Rush.SC2Map",
+     "triggers": "replace",
+     "script": "rush.galaxy",
+     "init": "Rush_Init",
+     "buttons": [
+       { "group": "Enemies", "label": "3 Zerglings", "description": "Spawns 3 Zerglings east of the Marine. Expect him to win.", "run": "Rush_Spawn(3)" },
+       { "group": "Enemies", "label": "Clear", "description": "Removes every Zergling.", "run": "Rush_Clear()" }
+     ]
+   }
+   ```
+
+   Paths are relative to the spec. The test map must be inside an `output/` folder.
+3. **Call `build_test_map`** with the spec, and `play: true` to run Test Document on it. The map must be closed in the Editor first. Fix every warning about the test's own functions before playing: a name that doesn't exist stops the whole map script.
+4. **Tell the author** how to open the map, if the tool couldn't (its `ComponentList.SC2Components`, not its folder), then which buttons to press, in order, and what to look for. Use the buttons' labels.
+
+## Choices
+
+- **`triggers`**: `replace` tests one thing on the map's terrain, with none of the Mission's triggers. `keep` (the default) plays the Mission with the menu over it.
+- **`run` or `trigger`**: a button runs Galaxy statements, or one of the map's own triggers by its Editor name or Identifier. Each `run` is a function of its own and runs as a trigger, so it may declare locals and `Wait`. A trigger run this way has no event responses, and its conditions are checked, so one that reads its event needs a `run` instead.
+- **A number the author would have typed** is a button per value worth trying (`1 Zergling`, `3 Zerglings`, `10 Zerglings`), or a pair that steps it up and down and prints it.
+- **A toggle** is one button that flips it and prints the new state, or two buttons when the author will compare the two states.
+- **`base` left out**: adds the menu to a test map another script has just built, such as one with data overrides. Run that script, then `build_test_map`. That map's `MapScript.galaxy` needs its Map Initialization section.
+- **`side`**: `left` or `right` (the default). The panel's Hide button folds it away.
+
+## Descriptions
+
+Say what the button does and what to expect if it works, such as `Sets the upgrade to 1. Expect 10 damage a hit.` A label is a word or two, up to 24 characters. A description is one line, up to 400. Neither may hold `<` or `>`. Group buttons by what they act on once there are more than about five. The screen has room for 4 columns of 15 rows, headings counted.
+
+## When not to
+
+To compare a unit's animations, sounds and effects, use the anim testbed, whose dialog does that. For a fight with a winner, declare a Combat Test. A menu the player sees in the finished Mission is a UI Component, not a Debug Menu.

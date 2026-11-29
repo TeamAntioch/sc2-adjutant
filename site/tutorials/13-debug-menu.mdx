@@ -1,0 +1,98 @@
+export const meta = {
+  title: "A Debug Menu for a test",
+  summary: "Build a throwaway test map with a floating panel of buttons, one for each thing to try, each described when you hover over it.",
+  minutes: 15,
+};
+
+Some things you can only judge by trying them in the game: how a weapon feels, whether an upgrade switches a model, how many enemies are too many. Claude builds a **test map** for that, a copy of your Mission's map with a **Debug Menu**: a floating panel with a button for each thing to try. Hover over a button and it says what it does. There is nothing to type and no commands to remember.
+
+Use the Workspace from [Your first Mission](/tutorials/first-mission/). The turns below are written by hand. Claude's words will differ in your session, but the tool calls are the ones it makes. The [`debug-menu`](/skills/debug-menu/) skill has the rules Claude follows.
+
+<Objective id="ask" title="Say what you want to try">
+
+<You>I want to see how many Zerglings the Sergeant can take. Make me a test map.</You>
+
+<Claude>
+I'll copy the Mission's terrain without its triggers, put a Marine on the Ash Flats, and give you buttons to send Zerglings at him. If the map hasn't been compiled yet, I'll compile it first.
+
+<ToolCall name="compile_map" args={{ mission: "ashfall-relay" }}>writes the Map Package the test map copies</ToolCall>
+</Claude>
+
+Claude writes two files in `missions/ashfall-relay/tests/`. The first, `rush.galaxy`, is the test's own code:
+
+```c
+unit rush_marine;
+
+void Rush_Marine () {
+    if (UnitIsValid(rush_marine)) { UnitRemove(rush_marine); }
+    UnitCreate(1, "Marine", 0, 1, Point(40.0, 20.0), 0.0);
+    rush_marine = UnitLastCreated();
+}
+
+void Rush_Spawn (int count) {
+    UnitCreate(count, "Zergling", 0, 15, Point(52.0, 20.0), 180.0);
+    UnitGroupIssueOrder(UnitLastCreatedGroup(), OrderTargetingPoint(AbilityCommand("attack", 0), Point(40.0, 20.0)), c_orderQueueReplace);
+}
+
+bool Rush_Start (bool testConds, bool runActions) {
+    VisEnable(c_visTypeMask, false);
+    VisEnable(c_visTypeFog, false);
+    Rush_Marine();
+    CameraPan(1, Point(46.0, 20.0), 0.0, -1.0, 0.0, false);
+    return true;
+}
+
+void Rush_Init () {
+    TriggerAddEventMapInit(TriggerCreate("Rush_Start"));
+}
+```
+
+The second, `rush.json`, is the menu's spec. Each button has a label, a description and what it runs:
+
+```json
+{
+  "title": "Zergling rush",
+  "base": "../Ashfall-Relay.SC2Map",
+  "map": "../output/Rush.SC2Map",
+  "triggers": "replace",
+  "script": "rush.galaxy",
+  "init": "Rush_Init",
+  "buttons": [
+    { "group": "Enemies", "label": "1 Zergling", "description": "Sends 1 Zergling at the Marine.", "run": "Rush_Spawn(1)" },
+    { "group": "Enemies", "label": "3 Zerglings", "description": "Sends 3 Zerglings at the Marine.", "run": "Rush_Spawn(3)" },
+    { "group": "You", "label": "New Marine", "description": "Puts a fresh Marine at the start.", "run": "Rush_Marine()" }
+  ]
+}
+```
+
+`"triggers": "replace"` leaves the Mission's magma surges and Objectives out of it. `"keep"` would play the Mission with the menu over it, and a button could run one of its triggers by name, with `"trigger"` in place of `"run"`.
+
+</Objective>
+
+<Objective id="build" title="Build it and play">
+
+<Claude>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", play: true }}>copies the map to output/Rush.SC2Map with the menu in it, and runs Test Document on the copy</ToolCall>
+
+Press **1 Zergling** first, then **3 Zerglings**. **New Marine** gives you a fresh one between tries.
+</Claude>
+
+Where your Host Adapter can't drive the Editor, Claude gives you the steps instead: open the test map's `ComponentList.SC2Components` in the Editor and choose **File > Test Document**.
+
+The panel floats at the right of the screen. Hover over a button to read its description, and click it to run it. **Hide** folds the panel away to a small **Debug** button, which brings it back.
+
+</Objective>
+
+<Objective id="change" title="Change the menu">
+
+<You>Add a button for ten.</You>
+
+Claude adds a button to `rush.json`, and asks you to close the test map in the Editor, since rewriting a map the Editor has open can crash it.
+
+<Claude>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", play: true }}>builds the test map again, with the new button</ToolCall>
+</Claude>
+
+Every build copies the Mission's map again, so the test is always on your latest terrain. Your own `Ashfall-Relay.SC2Map` never changes, and the test map is under `output/`, which git ignores.
+
+</Objective>

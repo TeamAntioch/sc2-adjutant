@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { readMeleeMapBlueprint, writeMeleeMap } from "../../map/compile-melee-map.js";
 import { formatMeleeReport } from "../../map/melee-checks.js";
+import { buildTestMap, readTestMapSpec } from "../../map/build-test-map.js";
 import { compileMission, describePlaceholders } from "../../map/compile-mission.js";
 import { importMap } from "../../map/import-map.js";
 import { MOD_KINDS } from "../../domain/mod-blueprint.js";
@@ -103,7 +104,7 @@ const DECISION_INPUTS = {
 const placingProblems = (problems: readonly string[]): string => `a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`;
 
 /** The tools registerCompileTools can register, the compile group. */
-export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "combat_results", "bank_changes", "save_bank_fixture"] as const;
+export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "build_test_map", "combat_results", "bank_changes", "save_bank_fixture"] as const;
 
 export function registerCompileTools(server: McpServer, ctx: CallContext): void {
   const tool = toolGroup(server, COMPILE_TOOLS);
@@ -739,6 +740,39 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         ...(combatCopy ? { combatTests: { copy: combatCopy.copy, combats: combatCopy.combats.map((combat) => combat.id) } } : {}),
         ...(previous ? { previousRunLogs: previous } : {}),
       });
+    },
+  );
+
+  tool(
+    "build_test_map",
+    {
+      title: "Build a test map with a Debug Menu",
+      annotations: DESTRUCTIVE,
+      description:
+        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+      inputSchema: {
+        spec: z.string().min(1).describe("The spec file, inside the Workspace"),
+        play: z.boolean().optional().describe("Run Test Document on the map once it's built"),
+      },
+      outputSchema: { map: z.string(), buttons: z.number(), warnings: z.array(z.string()), automated: z.array(z.string()), steps: z.array(z.string()) },
+    },
+    async ({ spec, play }) => {
+      const started = Date.now();
+      const root = await ctx.root();
+      const plan = await readTestMapSpec(await insideWorkspace(root, spec, "The spec", "a file inside"));
+      for (const [what, file] of [["The map", plan.map], ["The base map", plan.base], ["The script", plan.script]] as const) {
+        if (file !== undefined) await insideWorkspace(root, file, what, "inside");
+      }
+      const open = await editorHasOpen(ctx.host, plan.map, "build_test_map", "Not built");
+      if (open) return ctx.fail(open.text);
+      const key = await realPathOf(plan.map);
+      const build = () => oneAtATime(key, () => buildTestMap(plan));
+      const { map, buttons, warnings } = await (plan.base !== undefined ? oneAtATime(await realPathOf(plan.base), build) : build());
+      const handoff = play
+        ? await testInGame(ctx.host, map, Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000)), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")
+        : { automated: [], steps: [] };
+      const lines = [`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`, ...warnings.map((warning) => `Warning: ${warning}`), ...describeHandoff(handoff)];
+      return ctx.reply(lines.join("\n"), { map, buttons, warnings: [...warnings], automated: [...handoff.automated], steps: [...handoff.steps] });
     },
   );
 

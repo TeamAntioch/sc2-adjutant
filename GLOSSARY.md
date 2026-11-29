@@ -212,6 +212,10 @@ _Avoid_: Screenshot comparison, A/B page
 A fight a Mission Blueprint declares in `tests.combats`: two sides, each a player's units at a place, fought a number of times in the game, each fight ending when one side has no unit left or a time limit passes, and passing when enough fights end as the author expects. It runs in a test copy of the Map Package whose triggers are the fights', never in the Mission's own package, and its results come back through a bank the copy saves (ADR-0029). It is not a route test, which walks the terrain without the game, nor an encounter, which is the Mission's own fight.
 _Avoid_: Battle sim, unit test, matchup
 
+**Debug Menu**:
+A floating panel in a test map with a button for each thing to try, whose description shows when the mouse is over it. `build_test_map` makes it from a spec file, in a copy of a map under an `output/` folder, never in a Mission's own package (ADR-0030). It takes the place of chat commands in tests.
+_Avoid_: Cheat menu, test dialog, chat commands
+
 **Generating Zone**:
 A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground. A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.
 _Avoid_: Generated block, new section, regenerated area

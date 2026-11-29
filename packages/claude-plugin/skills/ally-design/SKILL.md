@@ -45,7 +45,7 @@ These are the known parts; the last item lists what still needs testing in the E
 - **Thinking.** A short per-ally priority list registered with "Set Tactical AI Think": rescue (the active hero is down or in danger), survive (fall back behind the hero), the stealth rule (hold fire while the active hero is cloaked), assist (the active hero's target), fight (what threatens the pair), then follow.
 - **Switching heroes.** On a switch, the partner hero changes owner to the ally Computer slot and the new active hero to the player, each keeping its colour; mirror upgrades between the two players. If changing owner misbehaves, keep both heroes on the player and drive the partner with a periodic trigger issuing ordinary orders instead.
 - **Survival.** An incapacitation state with revive (see the campaign's failure model in `hero-mission-design` HM-17), never a mission fail on an autonomous ally's death.
-- **Still to test in the Editor.**
+- **Still to test in the Editor**, with a Debug Menu (the `debug-menu` skill) for anything the author sets off.
   - What `AIWaveTargetEscort`, `AIWaveTargetEscortNL` and the `replaceType` argument do; they are undocumented.
   - Whether an escort wave keeps allies within a screen of the heroes through doors and ramps.
   - Whether swapping `AIWaveTargetRegion` mid-encounter gives a clean fallback.
