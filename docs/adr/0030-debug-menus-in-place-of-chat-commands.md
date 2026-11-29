@@ -9,6 +9,7 @@ Test maps made in co-design sessions took chat commands: `-punch`, `-foe`, `-thu
 - **A UI Component in the Campaign Mod.** Rejected: it would need the mod compiled and loaded before a test could show a button, and a test map may depend on no mod.
 - **GUI triggers, as a combat test copy's are (ADR-0029).** Rejected: the test's own code is Galaxy, the copy is thrown away, and nobody tunes the menu in the Trigger module. It is custom script in a test copy, as a capture tour is.
 - **The description in a label at the panel's foot, set on mouse enter.** Kept in reserve: the control's own Tooltip property is simpler and shows beside the mouse.
+- **Dropdowns as the engine's pulldown controls.** Rejected when dropdowns were added (2026-11-29): a pulldown's items can't have descriptions of their own, and nothing showed that picking the same item twice fires an event. A dropdown is a button that opens a list of buttons instead, for the groups the spec names; plain headings stay the default.
 
 ## Consequences
 
