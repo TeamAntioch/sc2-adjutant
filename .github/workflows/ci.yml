@@ -11,9 +11,13 @@ name: CI
 # Tests that need the game, the Editor or a tool the runner lacks (ImageMagick) skip themselves,
 # as they do on any machine without it.
 #
-# Linux and Windows each run three jobs at once (#5), which together run what `pnpm test` and
-# `pnpm run lint` run: core's tests in two shards, and a third job with lint, every other package's
-# tests and the check scripts.
+# Linux and Windows each run their jobs at once (#5), which together run what `pnpm test` and
+# `pnpm run lint` run: core's tests in shards, two on Linux and three on Windows, where they are
+# slower, and one more job with lint, every other package's tests and the check scripts.
+#
+# The tests run through Turborepo, which replays a package's last passing run, or a shard's, when
+# nothing its tests read has changed since (the README's section on Turborepo). Each job restores
+# the cache its own part last saved, and saves it again, pruned to the entries it used.
 #
 # macOS runs the tests in one job, without lint, which is the same on every system: hosted macOS
 # runners are scarce, and three jobs at once were slow to start and sometimes cancelled. One job
@@ -45,6 +49,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         part: [core-1, core-2, rest]
+        include:
+          - os: windows-latest
+            part: core-3
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -61,10 +68,12 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           vitest-cache-key: vitest-${{ runner.os }}-${{ matrix.part }}
-      # A hang fails here, not at the job's limit.
+          turbo-cache-key: turbo-${{ runner.os }}-${{ matrix.part }}
+      # A hang fails here, not at the job's limit. The shard is part of what Turborepo keys the run on.
       - name: Test core (${{ matrix.part }})
         if: startsWith(matrix.part, 'core-')
-        run: pnpm --filter @team-antioch/sc2-adjutant test --shard=${{ matrix.part == 'core-1' && '1' || '2' }}/2
+        shell: bash
+        run: node scripts/turbo.mjs run test --filter=@team-antioch/sc2-adjutant -- --shard=${{ matrix.part == 'core-1' && '1' || matrix.part == 'core-2' && '2' || '3' }}/${{ runner.os == 'Windows' && '3' || '2' }}
         timeout-minutes: 30
       - run: pnpm run lint
         if: matrix.part == 'rest'
@@ -74,17 +83,17 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: bash scripts/test-except-core.sh
-      # Only this part runs every build and lint, so only it saves Turborepo's cache (the setup
-      # action restores it), pruned to the entries it used.
+      # Each part saves the builds, lint and tests it ran or replayed, for its own next run (the
+      # setup action restores them).
       - name: Prune Turborepo's cache to what this job used
-        if: always() && matrix.part == 'rest'
+        if: always()
         run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo's cache
-        if: always() && matrix.part == 'rest'
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: turbo-${{ runner.os }}-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save vitest's results
         if: always()
         uses: actions/cache/save@v4
@@ -97,10 +106,11 @@ jobs:
   # A pull request that changes a package says what changed in a changeset, which the next release's
   # CHANGELOG.md section is written from (docs/releasing.md). A change no mapper would notice adds an
   # empty one (`pnpm changeset --empty`). Against the pull request's base, so a stack's layer needs
-  # only its own. The Version Packages pull request consumes them, so it is the one that skips this.
+  # only its own. The Version Packages pull request consumes them, so it skips this, and so do
+  # Dependabot's, which can't write one.
   changeset:
     name: Changeset
-    if: ${{ !github.event.repository.private && github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main' }}
+    if: ${{ !github.event.repository.private && github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main' && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -163,10 +173,11 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           vitest-cache-key: vitest-${{ runner.os }}-all
+          turbo-cache-key: turbo-${{ runner.os }}-all
       # The runner has three cores, and vitest's default of one fewer leaves one idle while the
       # tests wait on ffmpeg and the file system.
       - name: Test core
-        run: pnpm --filter @team-antioch/sc2-adjutant test --maxWorkers=3
+        run: node scripts/turbo.mjs run test --filter=@team-antioch/sc2-adjutant -- --maxWorkers=3
         timeout-minutes: 30
       - name: Test every package but core, then run the checks
         timeout-minutes: 15
@@ -179,7 +190,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: turbo-${{ runner.os }}-all-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save vitest's results
         if: always()
         uses: actions/cache/save@v4

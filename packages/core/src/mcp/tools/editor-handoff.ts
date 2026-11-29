@@ -64,11 +64,16 @@ export async function closeForRefresh(host: Host, mapPath: string, tool: string)
   }
 }
 
-/** The line to tell the author after a refresh: the map is open again, or the step is theirs. */
-export async function reopenMap(host: Host, mapPath: string): Promise<string> {
+/**
+ * The line to tell the author after a refresh: the map is open again, or the step is theirs.
+ * `compiled` false is a compile that didn't run, so the map opens again as it was.
+ */
+export async function reopenMap(host: Host, mapPath: string, compiled = true): Promise<string> {
   try {
     await runEditorAction(host, "editor.open", { mapPath }, { ifIdle: true });
-    return "The Editor had the map open: it was closed before the compile and opened again on the new package.";
+    return compiled
+      ? "The Editor had the map open: it was closed before the compile and opened again on the new package."
+      : "The Editor had the map open: it was closed for the compile, which didn't run, and opened again as it was.";
   } catch (error) {
     const components = path.join(mapPath, "ComponentList.SC2Components");
     return `The Editor had the map open and it was closed for the compile, but the Host Adapter couldn't open it again (${error instanceof Error ? error.message : String(error)}): open ${components} in the Editor yourself.`;
@@ -90,14 +95,17 @@ export const TEST_MIN_SECONDS = 15;
  * Editor Broker, refused at once while a capture runs or waits (the reason says which), since it
  * can't wait one out; and no capture starts until the game it starts has quit.
  */
-export async function testInGame(host: Host, mapPath: string, seconds: number, bankFixture?: { readonly name: string; readonly dir: string }): Promise<Handoff> {
+export async function testInGame(
+  host: Host,
+  mapPath: string,
+  seconds: number,
+  bankFixture?: { readonly name: string; readonly dir: string },
+  /** The author's step once the game runs; by default, playing the Mission. */
+  play = "Play the Mission, then quit the game and say what you saw.",
+): Promise<Handoff> {
   const components = path.join(mapPath, "ComponentList.SC2Components");
   const openStep = `Open the Map Package in the StarCraft II Editor: File > Open, then choose ${components} (an unpacked Map Package opens through that file, not its folder). If the Editor already has this map open, close it without saving and open it again, since the Editor tests the copy it loaded.`;
-  const testSteps = [
-    "Wait until the map has finished loading.",
-    "Choose File > Test Document. The game starts on the map.",
-    "Play the Mission, then quit the game and say what you saw.",
-  ];
+  const testSteps = ["Wait until the map has finished loading.", "Choose File > Test Document. The game starts on the map.", play];
   const failed = (what: string, error: unknown) => `The Host Adapter couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`;
   // Busy with a capture: doing it by hand would land in the middle of the capture too.
   const busy = (error: EditorBusyError): Handoff => ({ automated: [], reason: error.message, steps: ["Wait for the Editor to be free, then ask for the test again."] });

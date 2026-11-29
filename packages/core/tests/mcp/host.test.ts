@@ -406,6 +406,24 @@ describe("review regressions", () => {
       expect(existsSync(log)).toBe(false);
     });
 
+    it("opens the map again when the check after the refresh still finds it open, compiling nothing", async () => {
+      const root = await field();
+      const log = path.join(await tempFolder(), "calls.log");
+      const code = (name: string, body = "") => `async () => { await (await import("node:fs/promises")).appendFile(${JSON.stringify(log)}, ${JSON.stringify(`${name}\n`)}); ${body} }`;
+      const plugin = await adapter({
+        "editor.checkClosed": code("checkClosed", 'throw new Error("the Editor has it open");'),
+        "editor.refresh": code("refresh"),
+        "editor.open": code("open"),
+      });
+      const client = await connect(root, await machineConfig({ hostAdapter: plugin }));
+
+      const reply = await client.callTool({ name: "compile_map", arguments: { mission: "lava-field", refresh: true } });
+      expect(reply.isError).toBe(true);
+      expect(text(reply)).toMatch(/^Not compiled: the Editor has it open\n[\s\S]*closed for the compile, which didn't run, and opened again as it was/);
+      expect(await readdir(path.join(root, "missions", "lava-field"))).not.toContain("Lava-Field.SC2Map");
+      expect((await readFile(log, "utf8")).trim().split("\n")).toEqual(["checkClosed", "refresh", "checkClosed", "open"]);
+    });
+
     it("says so when the Host Adapter can't refresh", async () => {
       const root = await field();
       const plugin = await adapter({ "editor.checkClosed": 'async () => { throw new Error("open"); }' });

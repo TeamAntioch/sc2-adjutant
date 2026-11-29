@@ -21,6 +21,8 @@ A pull request that changes anything under `packages/` adds a file under `.chang
 
 CI's Changeset check fails a pull request that changes a package without one. In a stack, each layer adds its own.
 
+Dependabot's pull requests (`.github/dependabot.yml`) skip the check, as it can't write a changeset. Their updates ship with the next release something else starts. When a mapper needs one sooner, such as a security fix in a dependency core installs, add a `patch` changeset in a pull request of its own.
+
 ## 2. The Version Packages pull request
 
 On each push to `main`, the Publish workflow (`.github/workflows/publish.yml`) opens or updates a pull request named **Version Packages**, on the branch `changeset-release/main`. It runs `pnpm run version-packages` (`scripts/version-packages.mjs`), which:
@@ -30,13 +32,13 @@ On each push to `main`, the Publish workflow (`.github/workflows/publish.yml`) o
 - writes the release's section at the top of `CHANGELOG.md`, from the changesets, under Breaking changes, Features and Fixes
 - deletes the changesets, and updates `pnpm-lock.yaml`
 
-A pull request made with the workflow's own token starts no other workflow, so the Publish workflow starts CI on that branch itself, which gives it `main`'s required checks.
+The workflow pushes the branch and opens the pull request with the [release App](#the-release-app)'s token, so the pull request's CI and Publish runs start by themselves, and their checks are `main`'s required checks. With the workflow's own token (`GITHUB_TOKEN`), GitHub holds those runs until a person approves them. Starting CI on the branch by hand doesn't stand in for them: GitHub doesn't count a `workflow_dispatch` run's jobs towards a pull request's required checks ([GitHub's docs](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)).
 
-Read the new `CHANGELOG.md` section before merging, and edit it in the pull request if a line reads badly. A push to `main` rewrites the branch, so make the edit after the last merge you want in the release.
+Read the new `CHANGELOG.md` section before merging. If a line reads badly, edit the changeset it came from, under `.changeset/`, in a pull request to `main`: merging that rebuilds this one. Don't edit `CHANGELOG.md` on `changeset-release/main`, since every push to `main` rewrites that branch and the edit is lost.
 
 ## 3. Merge it, or let Monday do it
 
-Merging the Version Packages pull request is the release. Every Monday at 15:00 UTC the Publish workflow merges it itself, if its checks have passed, and publishes in the same run; if they haven't, the run fails, so a stuck release shows. To release sooner, merge it by hand, or run `gh workflow run publish.yml`, which does what Monday does.
+Merging the Version Packages pull request is the release. Every Monday at 15:00 UTC the Publish workflow merges it itself, if its checks have passed, and publishes in the same run; if they haven't, the run fails, so a stuck release shows. A merge to `main` just before rebuilds the pull request and restarts its checks, which fails the run too: run it again once they pass. A check counts for seven days, so after a Monday that failed and a quiet week, re-run the pull request's CI first. To release sooner, merge it by hand, or run `gh workflow run publish.yml`, which does what Monday does.
 
 - **The plugin** reaches mappers at once. Claude Code updates an installed plugin when the `version` in its `plugin.json` changes, at its next marketplace update or straight away with `/plugin marketplace update sc2-adjutant`. A plugin change merged without a release reaches no one.
 - **The npm packages** publish from the same push. The Publish workflow sees the version isn't on npm yet, runs the build and the tests, publishes each package in order (core first) through npm's trusted publishing, then tags the commit `v<version>`. A package already on npm is skipped, so a failed run can be re-run. Watch it with `gh run watch`, then check with `npm view @team-antioch/sc2-adjutant version`.
@@ -44,6 +46,18 @@ Merging the Version Packages pull request is the release. Every Monday at 15:00 
 The plugin's MCP server runs the core installed in the mapper's Workspace, so between the merge and the publish (the length of the tests) a mapper on the new plugin still has the old core. The update skill updates both.
 
 `node scripts/publish-packages.mjs check` checks the versions match, and runs in the Publish workflow on every pull request and before every release.
+
+Monday's merge uses the workflow's own token on purpose. A push made with it starts no workflow, so the run that merged is the only one that publishes. A merge by a person, or with the App's token, starts a push run that publishes; if Monday's run merged that way, the two would both set out to publish the one version. They couldn't overlap, as runs on `main` queue, and the second would find the packages on npm, but a run that isn't needed could also cancel one that's waiting.
+
+## The release App
+
+The Publish workflow's token for the Version Packages pull request comes from a GitHub App the author sets up once, owned by TeamAntioch and installed on this repo only:
+
+1. Create it under the organization's settings, Developer settings, GitHub Apps. It needs no webhook, and these repository permissions: **Contents** read and write, **Pull requests** read and write.
+2. Install it on TeamAntioch/sc2-adjutant alone.
+3. In the repo's Actions settings, add the variable `RELEASE_APP_CLIENT_ID` (the App's client ID, not its App ID) and the secret `RELEASE_APP_PRIVATE_KEY` (a private key made on the App's page, the whole `.pem` file).
+
+It needs no bypass in the **Protect main** ruleset: it never pushes to `main`. Without the variable and secret, a push to `main` fails at "Get the release App's token" whenever there's something to release; publishing a version that has already merged still works.
 
 ## Trusted publishing
 

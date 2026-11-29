@@ -1,5 +1,5 @@
 // Imports a mod built outside the Workspace as a new Workspace mod (ADR-0011): copies it to
-// mods/<id>/<Name>.SC2Mod, never writing to the source, writes a minimal Mod Blueprint and an
+// mods/<id>/<Name>.SC2Mod (unpacking it first when it's packed), never writing to the source, writes a minimal Mod Blueprint and an
 // empty compile record, so everything in it starts as Kept Content, and names it in the Workspace
 // config; an Asset Mod's binaries go in Git LFS (src/mods/import-mod.ts).
 //

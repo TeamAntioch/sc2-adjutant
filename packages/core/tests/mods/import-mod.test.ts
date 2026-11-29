@@ -17,6 +17,7 @@ import { campaignMod, readWorkspaceMod } from "../../src/mods/workspace-mods.js"
 import { checkWorkspace } from "../../src/plugins/check-workspace.js";
 import { loadWorkspace, WORKSPACE_FILE } from "../../src/plugins/workspace.js";
 import { connect, text } from "../mcp/harness.js";
+import { packageFilesOf, packMpq } from "../support/mpq-writer.js";
 
 const CAMPAIGN_DEPENDENCIES = [
   "bnet:Void (Mod)/0.0/999,file:Mods/Void.SC2Mod",
@@ -99,6 +100,46 @@ describe("importMod", () => {
     expect(await hashTree(path.join(workspaceRoot, "mods", "harbour-art", "Harbour-Art.SC2Mod"))).toEqual(before.art);
   });
 
+  it("imports a packed Campaign Mod and Asset Mod the same as their unpacked twins, the archives untouched", async () => {
+    const twins = await setup();
+    const fromFolders = [await importMod(await loadWorkspace(twins.workspaceRoot), twins.story, "harbour-story"), await importMod(await loadWorkspace(twins.workspaceRoot), twins.art, "harbour-art")];
+    const unpacked = await Promise.all(fromFolders.map(async (mod) => ({ files: await hashTree(mod.modPackage), blueprint: await readJson(mod.blueprintPath), kind: mod.kind })));
+    const gitattributes = await readFile(path.join(twins.workspaceRoot, ".gitattributes"), "utf8");
+
+    const { workspaceRoot, story, art } = await setup();
+    const packed = path.join(root!, "packed");
+    await mkdir(packed);
+    const archives: Buffer[] = [];
+    for (const source of [story, art]) {
+      archives.push(packMpq(await packageFilesOf(source)));
+      await writeFile(path.join(packed, path.basename(source)), archives.at(-1)!);
+    }
+    const fromArchives = [
+      await importMod(await loadWorkspace(workspaceRoot), path.join(packed, "Harbour-Story.SC2Mod"), "harbour-story"),
+      await importMod(await loadWorkspace(workspaceRoot), path.join(packed, "Harbour-Art.SC2Mod"), "harbour-art"),
+    ];
+
+    expect(await Promise.all(fromArchives.map(async (mod) => ({ files: await hashTree(mod.modPackage), blueprint: await readJson(mod.blueprintPath), kind: mod.kind })))).toEqual(unpacked);
+    expect(fromArchives.map((mod) => path.basename(mod.modPackage))).toEqual(["Harbour-Story.SC2Mod", "Harbour-Art.SC2Mod"]);
+    expect(await readFile(path.join(workspaceRoot, ".gitattributes"), "utf8")).toBe(gitattributes);
+    expect((await readJson(path.join(workspaceRoot, WORKSPACE_FILE))).mods).toEqual(["harbour-story", "harbour-art"]);
+    expect(fromArchives[0]!.notes.join("\n")).toContain(`Unpacked ${path.join(packed, "Harbour-Story.SC2Mod")} (7 files, each checked by name and size) to ${fromArchives[0]!.modPackage}`);
+    expect((await readFile(path.join(packed, "Harbour-Story.SC2Mod"))).equals(archives[0]!)).toBe(true);
+  });
+
+  it("refuses a packed mod with no DocumentHeader, or one encrypted, leaving nothing behind", async () => {
+    const { workspaceRoot, story } = await setup();
+    const files = await packageFilesOf(story);
+    const packed = path.join(root!, "packed", "Harbour-Story.SC2Mod");
+    await mkdir(path.dirname(packed));
+    await writeFile(packed, packMpq(files.filter((file) => file.name !== "DocumentHeader")));
+    await expect(importMod(await loadWorkspace(workspaceRoot), packed, "harbour-story")).rejects.toThrow(/isn't a \.SC2Mod with a DocumentHeader/);
+    await writeFile(packed, packMpq(files.map((file) => (file.name === "Triggers" ? { ...file, encrypted: true } : file))));
+    await expect(importMod(await loadWorkspace(workspaceRoot), packed, "harbour-story")).rejects.toThrow(/Triggers is encrypted/);
+    expect(existsSync(path.join(workspaceRoot, "mods"))).toBe(false);
+    expect((await readJson(path.join(workspaceRoot, WORKSPACE_FILE))).mods).toBeUndefined();
+  });
+
   it("writes a minimal Mod Blueprint (id, kind, the dependencies DocumentInfo lists) and an empty compile record", async () => {
     const { workspaceRoot, story, art } = await setup();
     await importMod(await loadWorkspace(workspaceRoot), story, "harbour-story");
@@ -135,7 +176,7 @@ describe("importMod", () => {
     const { workspaceRoot, art } = await setup();
     const nameless = path.join(root!, "nameless", ".SC2Mod");
     await cpDir(art, nameless, { recursive: true });
-    await expect(importMod(await loadWorkspace(workspaceRoot), nameless, "harbour-art")).rejects.toThrow(/isn't an unpacked \.SC2Mod/);
+    await expect(importMod(await loadWorkspace(workspaceRoot), nameless, "harbour-art")).rejects.toThrow(/isn't a \.SC2Mod with a DocumentHeader/);
   });
 
   it("reads back a package whose extension the Editor wrote in another case", async () => {
@@ -231,7 +272,7 @@ describe("importMod", () => {
   it("refuses a source that isn't an unpacked mod, an id already taken, and a second mod of the same name, leaving nothing behind", async () => {
     const { workspaceRoot, story } = await setup();
     const workspace = await loadWorkspace(workspaceRoot);
-    await expect(importMod(workspace, path.join(root!, "elsewhere"), "harbour-story")).rejects.toThrow(/isn't an unpacked \.SC2Mod/);
+    await expect(importMod(workspace, path.join(root!, "elsewhere"), "harbour-story")).rejects.toThrow(/isn't a \.SC2Mod with a DocumentHeader/);
     await expect(importMod(workspace, story, "Harbour")).rejects.toThrow(/isn't a mod id/);
     await importMod(workspace, story, "harbour-story");
     await expect(importMod(await loadWorkspace(workspaceRoot), story, "harbour-story")).rejects.toThrow(/already there/);

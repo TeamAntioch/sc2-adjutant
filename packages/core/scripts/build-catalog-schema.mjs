@@ -21,8 +21,10 @@
 // A field's shape is pooled over its catalog: one field name in one catalog is one structure. A
 // nested field also takes the fields the Editor's strings name for its structures, shape unknown:
 // S<X>, those naming most of its members, and the STRUCTURES table. Value kinds: number, asset (a file
-// path), link:<Catalog> (an entry id of that catalog), string (anything else: enum names,
-// vectors, text), any (seen only empty or as a token).
+// path), link:<Catalog> (an entry id of that catalog), enum:<Enum> (names of that enum, a
+// sure one the headers list), names:<Enum>+… (names of an enum that isn't sure), string (anything else: vectors, text, names of no enum known), any (seen
+// only empty or as a token). The enums' names are the headers' E<Enum> sections and the Editor's
+// EDSTR_ENUMVAL_ strings.
 //
 // Usage: with a CASC extractor named in SC2_CASC_TOOL (tools/README.md),
 //   node packages/core/scripts/build-catalog-schema.mjs "/Applications/StarCraft II"
@@ -33,7 +35,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { NUMBER, token } from "../dist/mods/catalog-schema.js";
+import { addEditorEnums, addHeaderEnums, enumKind, enumNames, NUMBER } from "../dist/mods/catalog-enums.js";
+import { token } from "../dist/mods/catalog-schema.js";
 import { xmlTree } from "../dist/util/xml.js";
 import { extractFromStorage, storageArgument, storagePath } from "./casc-tool.mjs";
 
@@ -61,6 +64,10 @@ for (const file of (await readdir(headers)).sort()) {
   catalogs.set(name, new Set([...text.matchAll(/^const string c_classId\w+Name = "(\w+)";/gm)].map((match) => match[1])));
 }
 const catalogByFile = new Map([...catalogs.keys()].map((name) => [`${name.toLowerCase()}data.xml`, name]));
+
+// The game's enums, from the same headers (src/mods/catalog-enums.ts); the Editor's strings add to them below.
+const enums = new Map();
+for (const file of (await readdir(headers)).sort()) addHeaderEnums(await readFile(path.join(headers, file), "utf8"), enums);
 
 // Every catalog file in the storage.
 async function* walk(dir) {
@@ -110,28 +117,43 @@ for (const { entries } of parsed) {
 
 // Observed fields: per class, its top-level field names; per catalog, each field's shape.
 const MAX_VALUES = 400;
-const newShape = () => ({ attributes: new Map(), children: new Map(), text: undefined });
+// names and coop: the names each attribute holds, every one, outside the Warcraft III co-op mods and
+// in them, for telling its enum (below). The text's are under $text.
+const newShape = () => ({ attributes: new Map(), names: new Map(), coop: new Map(), children: new Map(), text: undefined });
 const shapes = new Map([...catalogs.keys()].map((name) => [name, new Map()]));
 const classFields = new Map();
 const unknownClasses = new Map();
 const note = (values, value) => {
   if (values.size < MAX_VALUES) values.add(value);
 };
-function observe(shape, node) {
+function noteNames(shape, key, value, war3) {
+  if (token(value)) return;
+  const held = war3 ? shape.coop : shape.names;
+  if (!held.has(key)) held.set(key, new Set());
+  for (const name of enumNames(value)) held.get(key).add(name);
+}
+function observe(shape, node, war3) {
   for (const [key, value] of node.attributes) {
     if (!shape.attributes.has(key)) shape.attributes.set(key, new Set());
     note(shape.attributes.get(key), value);
+    noteNames(shape, key, value, war3);
   }
   if (node.text.trim() !== "") {
     shape.text ??= new Set();
     note(shape.text, node.text.trim());
+    noteNames(shape, "$text", node.text.trim(), war3);
   }
   for (const child of node.children) {
     if (!shape.children.has(child.name)) shape.children.set(child.name, newShape());
-    observe(shape.children.get(child.name), child);
+    observe(shape.children.get(child.name), child, war3);
   }
 }
-for (const { entries } of parsed) {
+// The Warcraft III co-op mods write Warcraft III's names in fields whose enum lacks them
+// (TargetFilters' ward, tree, debris; lower-case air, structure), so their values don't count in
+// telling a field's enum. They're kept apart, and the check warns of them.
+const WAR3 = `${path.sep}mods${path.sep}warcoop${path.sep}`;
+for (const { file, entries } of parsed) {
+  const war3 = file.includes(WAR3);
   for (const entry of entries) {
     const name = classCatalog.get(entry.name);
     if (!name) {
@@ -143,7 +165,7 @@ for (const { entries } of parsed) {
     for (const field of entry.children) {
       classFields.get(entry.name).add(field.name);
       if (!fields.has(field.name)) fields.set(field.name, newShape());
-      observe(fields.get(field.name), field);
+      observe(fields.get(field.name), field, war3);
     }
   }
 }
@@ -156,6 +178,9 @@ for (const match of strings.matchAll(/^EDSTR_FIELDNAME_([CS][A-Za-z0-9]+)_(\w+)=
   declared.get(match[1]).add(match[2]);
 }
 
+// The Editor's names for the enums: the headers leave out a few (Unknown), and list only some of the enums.
+const unnamedEnums = addEditorEnums(strings, enums);
+
 /** The classes whose names `className` extends, nearest first: CAbilEffectTarget → CAbilEffect, CAbil. */
 const ancestors = (className) => {
   const words = className.slice(1).match(/[A-Z][a-z0-9]*|[A-Z]+(?![a-z])/g) ?? [];
@@ -166,7 +191,7 @@ const ancestors = (className) => {
 
 // Value kinds.
 const ASSET = /[\\/][^\\/]*\.(m3|m3a|m3h|dds|tga|png|jpg|ogg|wav|mp3|fxa|ttf|otf|sc2bank|sc2layout|sc2cutscene|sc2style|txt|xml|wem|bnk)$/i;
-function kind(values) {
+function kind(values, names, coop) {
   const real = [...values].filter((value) => !token(value));
   if (real.length === 0) return "any";
   if (real.every((value) => NUMBER.test(value))) return "number";
@@ -179,7 +204,24 @@ function kind(values) {
     }
     if (best) return `link:${best.name}`;
   }
-  return "string";
+  return fieldEnum(names, coop) ?? "string";
+}
+const enumsUsed = new Set();
+const coopNames = new Map(); // enum → the names only the co-op mods write in its fields, which it hasn't
+/** The enum kind of an attribute (or text) with `names` written in it, and `coop` in the co-op mods. */
+function fieldEnum(names, coop) {
+  const found = enumKind(names ?? [], enums);
+  if (!found) return undefined;
+  for (const name of found.enums) enumsUsed.add(name);
+  if (found.kind.startsWith("enum:")) {
+    const [name] = found.enums;
+    for (const other of coop ?? []) {
+      if (enums.get(name).names.has(other) || NUMBER.test(other)) continue;
+      if (!coopNames.has(name)) coopNames.set(name, new Set());
+      coopNames.get(name).add(other);
+    }
+  }
+  return found.kind;
 }
 const sortedObject = (entries) => Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 // The Editor's structures, by name: S<Name> → its fields.
@@ -237,9 +279,9 @@ function addStructFields(name, shape, where) {
 function shapeJson(shape) {
   if (!shape) return { any: true };
   const out = {};
-  if (shape.attributes.size) out.attributes = sortedObject([...shape.attributes].map(([key, values]) => [key, kind(values)]));
+  if (shape.attributes.size) out.attributes = sortedObject([...shape.attributes].map(([key, values]) => [key, kind(values, shape.names.get(key), shape.coop.get(key))]));
   if (shape.children.size) out.fields = sortedObject([...shape.children].map(([key, child]) => [key, shapeJson(child)]));
-  if (shape.text) out.text = kind(shape.text);
+  if (shape.text) out.text = kind(shape.text, shape.names.get("$text"), shape.coop.get("$text"));
   return out;
 }
 
@@ -304,8 +346,11 @@ for (const name of [...catalogs.keys()].sort()) {
     fields: sortedObject([...fields].map(([field, shape]) => [field, shape ? shapeJson(shape) : { any: true }])),
   };
 }
+// The names of each enum a field's kind names, and those only the co-op mods write in its fields.
+out.enums = sortedObject([...enumsUsed].map((name) => [name, [...enums.get(name).names].sort()]));
+out.coopNames = sortedObject([...coopNames].map(([name, names]) => [name, [...names].sort()]));
 
 await writeFile(OUTPUT, `${JSON.stringify(out)}\n`);
-console.log(`${OUTPUT}: ${Object.keys(out.catalogs).length} catalogs, ${Object.keys(classes).length} classes, from ${parsed.length} catalog files (build ${out.build})`);
+console.log(`${OUTPUT}: ${Object.keys(out.catalogs).length} catalogs, ${Object.keys(classes).length} classes, ${Object.keys(out.enums).length} enums (${unnamedEnums.length} more the Editor lists have no names found), from ${parsed.length} catalog files (build ${out.build})`);
 const skipped = [...unknownClasses].sort((a, b) => b[1] - a[1]);
 if (skipped.length) console.log(`Root elements that aren't classes, skipped: ${skipped.map(([name, count]) => `${name} (${count})`).join(", ")}`);

@@ -1,7 +1,8 @@
 // Import (ADR-0010): makes a Mission from a Map Package built outside the Workspace. The package is
-// copied byte for byte to missions/<id>/<Name>.SC2Map, and everything in it starts as Kept Content:
-// the Mission gets a minimal Blueprint (no Zones, Beats or Kept References), read from the package,
-// and an empty compile record. Only the Editor's default map name is changed, to the title. The
+// copied byte for byte to missions/<id>/<Name>.SC2Map (a packed one unpacked first, each file byte
+// for byte: import-package.ts), and everything in it starts as Kept Content: the Mission gets a
+// minimal Blueprint (no Zones, Beats or Kept References), read from the package, and an empty
+// compile record. Only the Editor's default map name is changed, to the title. The
 // `import-map` CLI and the MCP server's `import_map` tool both run it.
 
 import { existsSync } from "node:fs";
@@ -15,7 +16,7 @@ import { isNamedId, NAMED_ID_RULE } from "../domain/named-id.js";
 import { missionCatalog } from "./mission-catalog.js";
 import { BLUEPRINT_FILE, formatIssue, validateMissionBlueprint, type Workspace } from "../plugins/workspace.js";
 import { pullScreenplay } from "../script/screenplay-source.js";
-import { importPackage } from "./import-package.js";
+import { copiedNote, importPackage, type SourcePackage, withSourcePackage } from "./import-package.js";
 import { packageNameFor, saveCompileRecord } from "./mission-package.js";
 import { readDependencies } from "./read-dependencies.js";
 import { readMapInfo } from "./read-map-info.js";
@@ -42,13 +43,19 @@ export type ImportedMap = {
 export async function importMap(workspace: Workspace, source: string, missionId: string, options: ImportMapOptions = {}): Promise<ImportedMap> {
   const id = slugId.safeParse(missionId);
   if (!id.success) throw new Error(`${missionId} isn't a Mission id: ${id.error.issues[0]?.message}`);
-  const sourceDir = path.resolve(source);
-  if (!existsSync(path.join(sourceDir, "MapInfo"))) throw new Error(`${sourceDir} isn't a Map Package: it has no MapInfo (Import takes an unpacked .SC2Map folder)`);
+  const sourcePath = path.resolve(source);
   for (const [field, value] of [["title", options.title], ["setting", options.setting]] as const) {
     if (value !== undefined && (value.trim() === "" || /[\r\n]/.test(value))) throw new Error(`The ${field} is one line of text, not ${JSON.stringify(value)}`);
   }
   const missionDir = path.join(workspace.missionsDir, missionId);
   if (existsSync(missionDir)) throw new Error(`The Mission ${missionId} is already there (${missionDir}): import under another id, or remove it first`);
+  return withSourcePackage(sourcePath, ".SC2Map", (unpacked) => importUnpacked(workspace, sourcePath, unpacked, missionId, missionDir, options));
+}
+
+/** importMap's work once the package is unpacked: `unpacked.dir` is read and copied, and `sourcePath` named to the author. */
+async function importUnpacked(workspace: Workspace, sourcePath: string, unpacked: SourcePackage, missionId: string, missionDir: string, options: ImportMapOptions): Promise<ImportedMap> {
+  const sourceDir = unpacked.dir;
+  if (!existsSync(path.join(sourceDir, "MapInfo"))) throw new Error(`${sourcePath} isn't a Map Package: it has no MapInfo${unpacked.packed ? "" : " (Import takes a .SC2Map, packed or unpacked)"}`);
 
   const mapInfo = readMapInfo(await readFile(path.join(sourceDir, "MapInfo")));
   const dependencies = await readDependencies(sourceDir);
@@ -105,13 +112,13 @@ export async function importMap(workspace: Workspace, source: string, missionId:
   };
   // Against the package's own game data too, all of it Kept: a tileset the map defines for itself is the Mission's.
   const validated = validateMissionBlueprint(workspace, blueprint, await missionCatalog(workspace.catalog, sourceDir));
-  if (!validated.success) throw new Error(`The Blueprint read from ${sourceDir} isn't valid: ${validated.issues.map(formatIssue).join("; ")}`);
+  if (!validated.success) throw new Error(`The Blueprint read from ${sourcePath} isn't valid: ${validated.issues.map(formatIssue).join("; ")}`);
 
   const mapPackage = path.join(missionDir, `${packageNameFor(missionId)}.SC2Map`);
   const blueprintPath = path.join(missionDir, BLUEPRINT_FILE);
   const alreadyThere = `The Mission ${missionId} is already there (${missionDir}): import under another id, or remove it first`;
-  await importPackage(sourceDir, missionDir, mapPackage, alreadyThere, async () => {
-    notes.push(`Copied ${sourceDir} to ${mapPackage}`);
+  await importPackage(unpacked, missionDir, mapPackage, alreadyThere, async () => {
+    notes.push(copiedNote(sourcePath, unpacked.packed, mapPackage));
     const renamed: string[] = [];
     for (const file of stringsFiles) if (await renameMap(path.join(mapPackage, file), title)) renamed.push(file);
     if (renamed.length > 0) notes.push(`Named the map ${title}, in place of the Editor's "${EDITOR_DEFAULT_MAP_NAME}", in ${renamed.join(", ")}`);

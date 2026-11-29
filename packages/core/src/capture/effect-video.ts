@@ -366,6 +366,8 @@ export function trimToTrail(spans: readonly ClipSpan[], trail: ClipSpan, scored:
  * so each one's seconds are into the clip. A cut with a `trail` keeps TRAIL_PEAKS of them for the
  * frames of the move with the most new bright on screen, where the camera moves too, and is trimmed
  * of the spans that show nothing (trimToTrail); with its attach dropped, all its picks are of the trail.
+ * The clip is encoded under a `.partial` name and renamed last, so `<name>.mp4` is always whole: a
+ * cut that fails, or is stopped at its time limit, rejects and leaves neither a clip nor peaks.
  */
 export async function cutEffect(video: string, segment: EffectSegment, outDir: string, name: string, cut: EffectCut = wholeCut(segment), options: CutOptions = {}): Promise<EffectVideoResult> {
   const planned = cut.spans.length ? cut.spans : wholeCut(segment).spans;
@@ -381,6 +383,8 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
   await mkdir(clips, { recursive: true });
   await mkdir(peaksDir, { recursive: true });
   const clip = path.join(clips, `${name}.mp4`);
+  const partial = path.join(clips, `${name}.mp4.partial`);
+  const peaks: { file: string; seconds: number }[] = [];
 
   const scratch = await mkdtemp(path.join(os.tmpdir(), "effect-video-"));
   try {
@@ -422,16 +426,19 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
     }
     const clipStart = spans[0]!.from;
     const reach = spans[spans.length - 1]!.to - clipStart;
-    await run(["-v", "error", "-y", "-ss", clipStart.toFixed(3), "-t", reach.toFixed(3), "-i", video, "-an", "-filter_complex", joinFilter(spans, clipStart), "-map", "[joined]", "-c:v", "hevc_videotoolbox", "-q:v", String(CLIP_QUALITY), "-tag:v", "hvc1", "-fs", String(CLIP_MAX_BYTES), clip], limits(reach, CLIP_MAX_BYTES));
-    const peaks: { file: string; seconds: number }[] = [];
+    await run(["-v", "error", "-y", "-ss", clipStart.toFixed(3), "-t", reach.toFixed(3), "-i", video, "-an", "-filter_complex", joinFilter(spans, clipStart), "-map", "[joined]", "-c:v", "hevc_videotoolbox", "-q:v", String(CLIP_QUALITY), "-tag:v", "hvc1", "-fs", String(CLIP_MAX_BYTES), "-f", "mp4", partial], limits(reach, CLIP_MAX_BYTES));
     for (const [n, frame] of picked.entries()) {
       const file = path.join(peaksDir, `${name}-${n + 1}.jpg`);
-      await rename(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file).catch(() => copyFile(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file));
       // Into the clip as cut: the same as into the probe unless a trail's spans were trimmed.
       const time = times[frame]!;
       peaks.push({ file, seconds: joinedPlace(spans, time, time + 1e-6)[0] });
+      await rename(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file).catch(() => copyFile(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file));
     }
+    await rename(partial, clip);
     return { effect: segment.effect, clip, spans, peaks };
+  } catch (error) {
+    for (const file of [partial, ...peaks.map((peak) => peak.file)]) await rm(file, { force: true });
+    throw error;
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

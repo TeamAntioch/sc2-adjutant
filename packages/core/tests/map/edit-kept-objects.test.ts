@@ -39,14 +39,17 @@ const POND = `    <region id="2">\r\n        <name value="Pond"/>\r\n        <sh
 const REGIONS = [`<?xml version="1.0" encoding="utf-8"?>`, `<Regions>`, YARD, POND, `</Regions>`, ``].join("\r\n");
 
 let root: string | undefined;
+/** Every folder a test made: one that sets up twice has two to remove. */
+const roots: string[] = [];
 afterEach(async () => {
-  if (root) await rm(root, { recursive: true, force: true });
+  await Promise.all(roots.splice(0).map((made) => rm(made, { recursive: true, force: true })));
   root = undefined;
 });
 
 /** A Workspace with the Mission `yard`, imported: a Blueprint with no Zones and a package that is all Kept Content. */
 async function setup() {
   root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-edit-kept-"));
+  roots.push(root);
   const workspaceRoot = path.join(root, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
   await rm(path.join(workspaceRoot, "missions", "ashen-crossing"), { recursive: true });
@@ -276,6 +279,7 @@ describe("editKeptObjects refusals", () => {
 
   it("refuses Compiled Content, naming the Blueprint field to change", async () => {
     root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-edit-kept-"));
+    roots.push(root);
     const workspaceRoot = path.join(root, "workspace");
     await cp(CROSSING, workspaceRoot, { recursive: true });
     const blueprintPath = path.join(workspaceRoot, "missions", "ashen-crossing", "blueprint.json");

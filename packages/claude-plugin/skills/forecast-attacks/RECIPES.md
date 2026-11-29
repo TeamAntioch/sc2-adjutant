@@ -22,11 +22,11 @@ One set per Mod. The ranged slot is one buff; melee slots are in [Melee slots](#
 | `ForecastWinding` | `CBehaviorBuff` | Hidden, `Duration` windup + 0.5 (a backstop; the release removes it). `ModifyFlags` SuppressMoving, SuppressTurning, DisableAbils; `StateFlags` SuppressAttack |
 | `ForecastStrikeApply` | `CEffectApplyBehavior` | `WhichUnit` Caster |
 | `ForecastWindingApply` / `ForecastWindingRemove` | `CEffectApplyBehavior` / `CEffectRemoveBehavior` | `WhichUnit` Caster |
-| `ForecastCasterNotWinding` / `ForecastCasterIsWinding` | `CValidatorUnitCompareBehaviorCount` | `WhichUnit` Caster, `Behavior` ForecastWinding, EQ 0 / GE 1 |
+| `ForecastCasterNotWinding` / `ForecastCasterIsWinding` | `CValidatorUnitCompareBehaviorCount` | `WhichUnit` Caster, `Behavior` ForecastWinding, Eq 0 / GE 1 |
 | `ForecastStrike` | `CBehaviorBuff` | Hidden, 0.35 s: the strike animation hangs off it |
 | `ForecastStagger` | `CBehaviorBuff` | Negative, 1.25 s, `Stun`, SuppressAttack, SuppressMoving, SuppressTurning, DisableAbils |
 | `ForecastStaggerCaster` | `CEffectApplyBehavior` | `WhichUnit` Caster |
-| `ForecastCasterNotStaggered` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStagger, EQ 0 |
+| `ForecastCasterNotStaggered` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStagger, Eq 0 |
 | `ForecastTargetIsDodging` | `CValidatorUnitCompareBehaviorCount` | the Workspace's dodge behaviour, GE 1 |
 
 ### Melee slots
@@ -39,7 +39,7 @@ The knobs are **N** (`ForecastSlotUnfilledMelee`'s `Value`), the **gap** (`Forec
 | `ForecastGapMelee` | `CBehaviorBuff` | Hidden, `MaxStackCount` 1, `Duration` 0.8 |
 | `ForecastQuietMelee` | `CBehaviorBuff` | Hidden, `MaxStackCount` 1, `Duration` 1.5 |
 | `ForecastSlotUnfilledMelee` | `CValidatorUnitCompareBehaviorCount` | ForecastIncomingMelee, LT, N (2) |
-| `ForecastNoGapMelee` / `ForecastNoQuietMelee` | `CValidatorUnitCompareBehaviorCount` | ForecastGapMelee / ForecastQuietMelee, EQ 0 |
+| `ForecastNoGapMelee` / `ForecastNoQuietMelee` | `CValidatorUnitCompareBehaviorCount` | ForecastGapMelee / ForecastQuietMelee, Eq 0 |
 | `ForecastSlotFreeMelee` | `CValidatorCombine` | And: ForecastSlotUnfilledMelee, ForecastNoQuietMelee. **May approach**: the driver's check |
 | `ForecastMayCommitMelee` | `CValidatorCombine` | And: ForecastSlotFreeMelee, ForecastNoGapMelee. **May commit**: the autocast's and the commit set's check |
 | `ForecastSlotTakenMelee` | `CValidatorCombine` | And, `Negate` 1: ForecastSlotFreeMelee. The driver's circle and back-off |
@@ -47,7 +47,7 @@ The knobs are **N** (`ForecastSlotUnfilledMelee`'s `Value`), the **gap** (`Forec
 | `ForecastCasterStruck` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStrike, GE 1 |
 | `ForecastCancelled` | `CBehaviorBuff` | Hidden, `Duration` windup + 0.5: the attacker lost its windup, so its strike must not land |
 | `ForecastCancelledApply` / `ForecastCancelledRemove` | `CEffectApplyBehavior` / `CEffectRemoveBehavior` | `WhichUnit` Caster |
-| `ForecastCasterNotCancelled` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastCancelled, EQ 0 |
+| `ForecastCasterNotCancelled` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastCancelled, Eq 0 |
 | `ForecastHoldGoes` | `CValidatorCombine` | And: CasterNotDead, ForecastCasterIsWinding, ForecastCasterNotStaggered |
 | `ForecastQuietApply` | `CEffectApplyBehavior` | ForecastQuietMelee, `WhichUnit` the hold's target |
 | `ForecastHoldQuiet` | `CEffectSet` | ForecastQuietApply, then ForecastSlotRelease |
@@ -96,7 +96,7 @@ The chain for one attack. The pieces before the strike are the same for every sh
 | `<Unit><Attack>Strike` | `CEffectSet` | `ValidatorArray` CasterNotDead, ForecastCasterNotStaggered, and for melee ForecastCasterNotCancelled; `EffectArray` ForecastStrikeApply (the hold reads it) plus the shape |
 | `<Unit><Attack>Hit` | `CEffectSwitch` | case ForecastTargetIsDodging → ForecastStaggerCaster; default the damage |
 | `<Unit>Recover` | `CBehaviorBuff` | Hidden, `Duration` 0.5, `DurationRandomMax` 2 |
-| `<Unit>Recovered` | `CValidatorUnitCompareBehaviorCount` | Caster, `<Unit>Recover`, EQ 0 |
+| `<Unit>Recovered` | `CValidatorUnitCompareBehaviorCount` | Caster, `<Unit>Recover`, Eq 0 |
 
 ### Distance split
 

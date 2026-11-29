@@ -1,0 +1,83 @@
+export const meta = {
+  title: "Test a fight in the game",
+  summary: "Declare a Combat Test in the Blueprint, two sides with an expected winner and a time limit, fight it in a test copy of the map, and read each fight's result back.",
+  minutes: 15,
+};
+
+Before you put a fight in a Mission, you can check how it goes. A **Combat Test** is a fight the Blueprint declares: two sides, each a player's units at a place, the side you expect to win, how long a fight may last, and how many times to fight it. Claude fights it in the game, in a test copy of the map, and reads each fight's result back. The Mission's own map never holds the test.
+
+Use the Workspace from [Your first Mission](/tutorials/first-mission/). The turns below are written by hand. Claude's words will differ in your session, but the tool calls are the ones it makes. A combat's result comes from your game, so the results below show the form of the reply, not what your fights will do.
+
+<Objective id="declare" title="Declare the fight">
+
+You want a guard at the Relay Station: two Zerglings the Sergeant has to get past. First, check that he can.
+
+<You>I want two Zerglings guarding the Relay Station. Can the Sergeant beat them? Test it before we place them.</You>
+
+<Claude>
+I'll declare the fight as a Combat Test. It places nothing in the Mission: the test spawns its own units, for you and for player 2, in a copy of the map.
+
+<ToolCall
+  name="patch_blueprint"
+  args={{
+    mission: "ashfall-relay",
+    patch: [
+      {
+        op: "add",
+        path: "/tests",
+        value: {
+          combats: [
+            {
+              id: "sergeant-vs-guards",
+              a: { player: 1, at: "flats", units: [{ type: "Marine", count: 1 }] },
+              b: { player: 2, at: "relay", units: [{ type: "Zergling", count: 2 }] },
+              expect: "a",
+              repeats: 5,
+              atLeast: 4,
+              seconds: 40,
+            },
+          ],
+        },
+      },
+    ],
+  }}
+>
+  saves the Blueprint only if it still validates
+</ToolCall>
+
+The test is `sergeant-vs-guards`: side a, one Marine for you, starts in the Ash Flats; side b, two Zerglings for player 2, starts in the Relay Station. Each side attack-moves to where the other started, so they meet on the way. A fight ends when one side has no unit left, or after 40 seconds of game time. It's fought 5 times, and passes if side a wins at least 4.
+</Claude>
+
+A side's `at` is a Zone (its point nearest its middle), an Anchor or a cell as `[x, y]`, inside the playable area. Every fight starts fresh, with the units the side lists. *Ashfall Relay* has no player 2 yet, so the test's copy of the map gets one; the Mission doesn't. A unit type the game doesn't have, such as `Zerglings`, is refused before anything compiles, since it would spawn nothing and hand the other side a win.
+
+</Objective>
+
+<Objective id="fight" title="Fight it in the game" needs={["editor.testDocument", "game.banksDir"]}>
+
+<You>Run it.</You>
+
+<Claude>
+<ToolCall name="test_mission" args={{ mission: "ashfall-relay", combats: true }}>compiles the Mission, makes a test copy with the fights' triggers, and runs Test Document on the copy</ToolCall>
+
+The Mission compiled, and the fights are in a test copy, `missions/ashfall-relay/output/combat-tests/Ashfall-Relay.SC2Map`. The game is starting on the copy, not the Mission. The fights run by themselves, one after another, with the camera on them. Quit the game when they're done.
+</Claude>
+
+The copy is the Mission's map with its triggers replaced. At the start it removes every unit, the Sergeant too, and lifts the black mask, so nothing of the Mission joins a fight: no magma surges, no Objectives. Your own `Ashfall-Relay.SC2Map` doesn't change, and the copy is under the Mission's `output/` folder, which git ignores.
+
+</Objective>
+
+<Objective id="read" title="Read the results back" needs="game.banksDir">
+
+The copy saves each fight's result to a bank as soon as the fight ends, so you can ask while the game still runs.
+
+<You>How did it go?</You>
+
+<Claude>
+<ToolCall name="combat_results" args={{ mission: "ashfall-relay" }}>reads each fight back from the bank the test copy saves</ToolCall>
+
+`sergeant-vs-guards` has fought all 5. For each fight I have how many units each side spawned and had left, and how long it lasted. It passes if side a won at least 4 of them; the reply says pass or FAIL, and how many fights ended each way.
+</Claude>
+
+If it fails, change the fight in the Blueprint and run it again: fewer Zerglings, a second Marine, a longer `seconds`. Leave out a unit the other side can't attack, such as a Medivac against Zerglings: a side counts while any of its units is alive, so it would turn every lost fight into a timeout. Each run makes a new copy, and results an earlier copy saved are never counted. When it passes, the guards you then place are a fight the Sergeant can win. In the Mission itself the AI, the terrain and the surges still play their part, so play it with [`test_mission`](/tools/test_mission/) too.
+
+</Objective>

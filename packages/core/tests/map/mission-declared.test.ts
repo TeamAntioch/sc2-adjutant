@@ -264,6 +264,16 @@ describe("a Mission Blueprint's Set cutscenes and includes list", () => {
     expect(await readFile(path.join(pkg, "ComponentList.SC2Components"), "utf8")).toContain(">Cutscenes/Index<");
   });
 
+  it("warns of a generic entry's doubtful enum name and refuses one its enum hasn't, as a mod's compile does", async () => {
+    const mission = await crossing();
+    const tern = (index: string) => entries({ catalog: "Unit", class: "CUnit", id: "Tern", parent: "Critter", fields: { FlagArray: [{ index, value: 1 }] } });
+    await mission.declare({ entries: [{ source: "entries/birds.json" }] }, { "entries/birds.json": tern("unselectable") });
+    expect((await mission.compile()).warnings).toContain(`entries/birds.json: CUnit:Tern: FlagArray[0].index holds "unselectable", which EUnitFlag spells Unselectable: write it as the game's data does`);
+
+    await mission.declare({ entries: [{ source: "entries/birds.json" }] }, { "entries/birds.json": tern("Unselectible") });
+    await expect(mission.compile()).rejects.toThrow('FlagArray[0].index holds "Unselectible", which isn\'t a name of EUnitFlag (nearest: Unselectable');
+  });
+
   it("adds a catalog file the game loads only through the includes list to it, as a mod's compile does", async () => {
     const mission = await crossing();
     const gulls = "Base.SC2Data/GameData/Birds/GullData.xml";

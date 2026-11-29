@@ -2,6 +2,7 @@
 // the map's 8 sets, the blocks its Zones' cells are in move onto it, and its Zones are painted
 // from it, with every Kept texel kept. The package is the synthetic Kept ground of
 // tests/support/kept-ground.ts: 128 cells square, one set of 8 Meinhoff textures.
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -61,8 +62,16 @@ async function arranged(fixture: KeptGroundFixture, zones = ["hall", "door"]): P
   return [...usage.proposal!.order!];
 }
 
+/**
+ * A hash of each terrain file, to tell whether a byte changed. Not the bytes: t3TextureMasks is
+ * 4 MB, and toEqual walks a Buffer an element at a time, some seconds a comparison.
+ */
 const terrainFiles = async (fixture: KeptGroundFixture) =>
-  Object.fromEntries(await Promise.all(["t3Terrain.xml", "t3TextureMasks", "t3SyncTextureInfo"].map(async (file) => [file, await readFile(path.join(fixture.mapPackage, file))] as const)));
+  Object.fromEntries(
+    await Promise.all(
+      ["t3Terrain.xml", "t3TextureMasks", "t3SyncTextureInfo"].map(async (file) => [file, createHash("sha256").update(await readFile(path.join(fixture.mapPackage, file))).digest("hex")] as const),
+    ),
+  );
 
 describe("a texture set of the Blueprint's own", { timeout: 180_000 }, () => {
   it("is refused when the Kept ground in its blocks would change look, naming the texture and its slot", async () => {

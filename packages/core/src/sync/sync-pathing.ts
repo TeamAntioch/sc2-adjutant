@@ -24,8 +24,10 @@ import type { MissionBlueprint, PathingPaint } from "../domain/mission-blueprint
 import { expandDressing } from "../dressing/expand-dressing.js";
 import { compiledPathing } from "../map/compiled-pathing.js";
 import { applyPathingPaint, countSubs, hasSub, paintEntrySubs, pathingPaintFrom } from "../terrain/doodad-pathing.js";
-import { rasterizeTerrain } from "../terrain/rasterize.js";
+import { checkCliffSetCount } from "../terrain/cliff-sets.js";
+import type { TerrainRasterizationResult } from "../terrain/rasterize.js";
 import { cellAttributeFits, PATHING_FILE, readCellAttribute, writeCellAttribute } from "../terrain/write-cell-attribute.js";
+import type { SyncTerrains } from "./sync-shared.js";
 
 export type PathingSyncResult = {
   readonly blueprint: Record<string, unknown>;
@@ -46,7 +48,8 @@ const written = (cells: Uint8Array): Buffer | undefined => (cells.some((value) =
  * `raw` (the Blueprint as stored, which the package was compiled from) with `pathingPaint` made
  * from the package's CellAttribute_Pnp (`file`, undefined when it has none), onto `target` (the
  * Blueprint as the rest of sync left it). `record` is the Mission's compile record when the package
- * is its own; without one any layer is taken as the Editor's.
+ * is its own; without one any layer is taken as the Editor's. `terrains` is the sync's
+ * (sync-shared.ts): the ground here is mostly one an earlier step rasterized.
  */
 export function syncPathing(
   raw: Record<string, unknown>,
@@ -54,6 +57,7 @@ export function syncPathing(
   parse: (raw: Record<string, unknown>) => MissionBlueprint,
   file: Buffer | undefined,
   record: CompileRecord | undefined,
+  terrains: SyncTerrains,
 ): PathingSyncResult {
   const unchanged = { blueprint: target, changed: [], notes: [] };
   if ((record?.kept ?? []).some((entry) => entry.kind === "file" && entry.path === PATHING_FILE)) return unchanged;
@@ -74,8 +78,14 @@ export function syncPathing(
   if (file && !cellAttributeFits(file, width, height)) return { ...unchanged, notes: [`Pathing paint, as ${PATHING_FILE} isn't a layer of ${width}×${height} cells`] };
   const editor = file ? readCellAttribute(file, width, height) : new Uint8Array(width * height);
 
-  const terrain = rasterizeTerrain(blueprint, { limitCliffSets: true });
-  const compiledFor = (bp: MissionBlueprint, ground: ReturnType<typeof rasterizeTerrain>) => compiledPathing(bp, ground, expandDressing(bp, ground).doodads, blueprintCatalog(bp));
+  // The ground as the compile rasterizes it: with its limit on cliff sets, checked here as the sync's terrains are made without it.
+  const groundOf = (bp: MissionBlueprint): TerrainRasterizationResult => {
+    const ground = terrains(bp);
+    checkCliffSetCount(ground.cliffSets);
+    return ground;
+  };
+  const terrain = groundOf(blueprint);
+  const compiledFor = (bp: MissionBlueprint, ground: TerrainRasterizationResult) => compiledPathing(bp, ground, expandDressing(bp, ground).doodads, blueprintCatalog(bp));
   const compiled = compiledFor(blueprint, terrain);
   // What the last compile may have written: this Blueprint's paint; the pools' with the author's (compiled
   // before doodads were painted); or the pools' with the author's absolute paint (written without objects, generate_terrain's).
@@ -105,7 +115,8 @@ export function syncPathing(
   } catch (error) {
     return { ...unchanged, notes: [`Pathing paint, as the synced Blueprint doesn't validate (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`] };
   }
-  const now = synced === blueprint ? compiled : compiledFor(synced, sameGround(blueprint, synced) ? terrain : rasterizeTerrain(synced, { limitCliffSets: true }));
+  // Where sync moved only doodads the ground is the same, and the sync's terrains give it again.
+  const now = synced === blueprint ? compiled : compiledFor(synced, groundOf(synced));
   const wanted = Uint8Array.from(now.cells, (value, cell) => (value & ~erased[cell]!) | added[cell]!);
   const touched = Uint8Array.from(wanted, (value, cell) => value ^ now.cells[cell]!);
   if (!touched.some(Boolean)) return { ...unchanged, recordAs };
@@ -130,16 +141,6 @@ export function syncPathing(
 
   const { pathingPaint: _, ...rest } = target;
   return { blueprint: paint.length ? { ...rest, pathingPaint: paint } : rest, changed: describeChanges(now.cells, wanted, width), notes: [], recordAs };
-}
-
-/**
- * Whether two Blueprints rasterize to the same ground: they differ only where doodad sync writes
- * (Anchors, set-piece placements, the dressing's edits), which the ground doesn't read but for
- * the built edges' style (rasterize.ts).
- */
-function sameGround(a: MissionBlueprint, b: MissionBlueprint): boolean {
-  const ground = ({ anchors: _a, placements: _p, dressing, ...rest }: MissionBlueprint) => JSON.stringify({ ...rest, edges: dressing?.edges?.built });
-  return ground(a) === ground(b);
 }
 
 /** What changed, as the report lists it: the sub-cells painted and erased, and where. */

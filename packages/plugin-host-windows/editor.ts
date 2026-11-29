@@ -1,7 +1,8 @@
 // The Editor capabilities on Windows: opening Map Packages in the Galaxy Editor, telling whether the
-// Editor has one open, running Test Document through the Editor's menu, and saving a copy of a map
-// there (the MapScript drift test). The capture tour (capture-tour.ts) drives the Editor with the
-// same operations, exported here.
+// Editor has one open, closing the author's clean map for a compile to rewrite (editor.refresh),
+// running Test Document through the Editor's menu, and saving a copy of a map there (the MapScript
+// drift test). The capture tour (capture-tour.ts) drives the Editor with the same operations,
+// exported here.
 //
 // Editor facts it relies on (docs/windows-host.md has the rest):
 // - Use the 32-bit Support\SC2Editor.exe: Support64\SC2Editor_x64.exe hangs at startup under ARM
@@ -31,6 +32,7 @@ import {
   type MenuCommands,
   parseButtons,
   parseWindows,
+  refreshPlan,
   savePromptFor,
 } from "./editor-windows.ts";
 import { editorMenus, firstAnswer, gamePids, tolerantCheck } from "./game.ts";
@@ -254,6 +256,98 @@ export async function saveInEditor(request: { readonly mapPath: string; readonly
         if (saved) throw error;
       });
     }
+  }
+}
+
+/**
+ * Closes the author's own map with File > Close so a compile can rewrite its package, and the
+ * caller open it again (#169, the macOS adapter's editor.refresh on Windows). It never saves and
+ * never discards: it reads the Editor's windows first and refuses, closing nothing, when a document
+ * that may be the map shows unsaved changes (`*`), or it can't tell the map from another copy or
+ * read the Editor at all (refreshPlan). It then makes the map the active document (the title holds
+ * its longer path and its `*`), and posts Close only when the same read that shows it in front
+ * passes refreshPlan again. A prompt that comes up is never answered: the map stays open and the
+ * author answers it. A map the Editor doesn't have open is left alone. Bounded to about
+ * REFRESH_FRONT_SECONDS + REFRESH_CLOSE_SECONDS, so core's reopen has most of a 60 s request left.
+ * Needs an Editor check: nothing here has been run against the real Windows Editor.
+ */
+export async function refreshEditor(request: { readonly mapPath: string }, context: HostContext): Promise<void> {
+  const mapPath = path.resolve(request.mapPath);
+  const name = path.basename(mapPath);
+  const editor = await editorHelper(context);
+  const refuse = (state: EditorState): boolean => {
+    const found = refreshPlan(state, mapPath);
+    if (found.step === "refuse") throw new Error(found.reason);
+    return found.step === "close";
+  };
+  if (!refuse(await readEditor(editor))) return;
+  const front = await frontForRefresh(mapPath, editor);
+  // The read that shows the map in front decides, and Close follows it at once: a read after it
+  // would leave the author time to bring another document forward, which Close would then act on.
+  if (!front || !refuse(front)) return;
+  const active = documentsOf(front, mapPath).find((document) => document.active);
+  const window = active && front.mainWindows.find((main) => main.hwnd === active.window);
+  if (!window) throw new Error(`${name} isn't the Editor's active document any more: not closed; ask again`);
+  await choose(editor, window, "close");
+  const read = tolerantCheck(() => readEditor(editor));
+  const late = deadline(REFRESH_CLOSE_SECONDS);
+  while (!late()) {
+    await sleep(1);
+    let state: EditorState | undefined;
+    try {
+      state = await read();
+    } catch (error) {
+      throw new Error(`posted File > Close, but the Editor's windows couldn't be read after it (${(error as Error).message}), so ${name} may still be open; check the Editor, close it there without saving, then ask again`, { cause: error });
+    }
+    // An Editor whose main window didn't read tells nothing of what it has open.
+    if (state === undefined || state.unreadable || (state.running && state.mainWindows.length === 0)) continue;
+    if (documentsOf(state, mapPath).length === 0) return;
+    // refreshPlan refused any dialog already open, so a prompt now is the Close's.
+    if (state.prompts.length > 0) {
+      throw new Error(`posted File > Close, but the Editor is asking: ${await promptText(editor, state.prompts)}; ${name} is still open, so answer it there yourself (No keeps what is on disk and drops the Editor's changes), then ask again`);
+    }
+  }
+  throw new Error(`posted File > Close, but the Editor still has ${name} open after ${REFRESH_CLOSE_SECONDS} s; close it there without saving, then ask again`);
+}
+
+/** How long editor.refresh waits for the map to come in front, and then for its Close, in seconds (5 for the Close, as on the Mac). */
+const REFRESH_FRONT_SECONDS = 5;
+const REFRESH_CLOSE_SECONDS = 5;
+/** How long the title may go on naming the document that was in front after the map's Window menu item is posted, in seconds. */
+const REFRESH_SWITCH_SECONDS = 2;
+
+/**
+ * Brings the map in front for editor.refresh by posting its Window menu item, and resolves to the
+ * read that shows it as the active document (undefined if it closed meanwhile). If the title then
+ * names another document, or keeps naming the one that was in front, the item was not this map:
+ * its shortened path may be another worktree's copy, and it refuses at once, having closed nothing.
+ */
+async function frontForRefresh(mapPath: string, editor: Editor): Promise<EditorState | undefined> {
+  const name = path.basename(mapPath);
+  const late = deadline(REFRESH_FRONT_SECONDS);
+  let posted: { readonly item: string; readonly before: string | undefined; readonly switchLate: () => boolean } | undefined;
+  for (;;) {
+    const state = await readEditor(editor);
+    // A main window that didn't read tells nothing, least of all that the map has gone.
+    if (state.unreadable || (state.running && state.mainWindows.length === 0)) {
+      if (late()) throw new Error(`the Editor's main window stopped reading while ${name} was being brought in front: not closed; close it in the Editor yourself`);
+      await sleep(0.5);
+      continue;
+    }
+    const ours = documentsOf(state, mapPath);
+    if (ours.length === 0) return undefined;
+    if (ours.some((document) => document.active)) return state;
+    const listed = ours.find((document) => document.menuId !== undefined);
+    const shown = listed && state.documents.find((document) => document.window === listed.window && document.active)?.path;
+    if (listed && !posted) {
+      await post(editor, listed.window, listed.menuId!);
+      posted = { item: listed.path, before: shown, switchLate: deadline(REFRESH_SWITCH_SECONDS) };
+    } else if (posted && shown !== undefined && (shown !== posted.before || posted.switchLate())) {
+      throw new Error(`chose ${posted.item} from the Editor's Window menu, but the Editor shows ${shown}, which isn't ${mapPath}: that item may be another copy of ${name}, such as another worktree's. Nothing was closed; close the map in the Editor yourself if it is open`);
+    } else if (late()) {
+      throw new Error(`couldn't make ${name} the Editor's active document within ${REFRESH_FRONT_SECONDS} s: not closed; close it in the Editor yourself`);
+    }
+    await sleep(0.5);
   }
 }
 

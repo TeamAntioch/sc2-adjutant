@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { afterAll } from "vitest";
+
 import { compileMission } from "../../src/map/compile-mission.js";
 import { importMap } from "../../src/map/import-map.js";
 import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";
@@ -37,6 +39,13 @@ export type KeptGroundFixture = { readonly root: string; readonly workspace: Wor
 
 let template: Promise<string> | undefined;
 const generatedTemplates = new Map<boolean, Promise<string>>();
+/** Every template's folder, removed when the file's tests end: each is some megabytes, and a run makes one or more per test file. */
+const templateRoots: string[] = [];
+afterAll(async () => {
+  // A template still building would write into a folder being removed.
+  await Promise.allSettled([template, ...generatedTemplates.values()]);
+  await Promise.all(templateRoots.map((root) => rm(root, { recursive: true, force: true })));
+});
 
 /** Builds the template once per test file; each call copies it. */
 export async function keptGround(): Promise<KeptGroundFixture> {
@@ -68,6 +77,7 @@ export async function removeKeptGround(fixture: KeptGroundFixture | undefined): 
 
 async function buildTemplate({ editor = true, ramps = true, builtTemple = false } = {}): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-kept-ground-template-"));
+  templateRoots.push(root);
   const workspaceRoot = path.join(root, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
   const source = path.join(root, "elsewhere", "Quarry.SC2Map");

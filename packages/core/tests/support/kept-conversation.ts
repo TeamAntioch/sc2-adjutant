@@ -10,6 +10,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { afterAll } from "vitest";
+
 import { compileMission } from "../../src/map/compile-mission.js";
 import { importMap } from "../../src/map/import-map.js";
 import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";
@@ -71,6 +73,13 @@ export const GATE_FILE = "Base.SC2Data/Cutscenes/Gate.SC2Cutscene";
 export type KeptConversationFixture = { readonly root: string; readonly workspace: Workspace; readonly missionDir: string; readonly mapDir: string; readonly blueprintPath: string };
 
 let template: Promise<string> | undefined;
+/** The template's folder, removed when the file's tests end. */
+let templateRoot: string | undefined;
+afterAll(async () => {
+  // A template still building would write into a folder being removed.
+  await template?.catch(() => undefined);
+  if (templateRoot) await rm(templateRoot, { recursive: true, force: true });
+});
 
 /** A fresh copy of the fixture above. */
 export async function keptConversation(): Promise<KeptConversationFixture> {
@@ -87,6 +96,7 @@ export async function removeKeptConversation(fixture: KeptConversationFixture | 
 
 async function buildTemplate(): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-kept-conversation-template-"));
+  templateRoot = root;
   const workspaceRoot = path.join(root, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
   const source = path.join(root, "elsewhere", "Harbour.SC2Map");

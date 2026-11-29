@@ -1,0 +1,61 @@
+# Dependabot's weekly version updates. Its alerts and security updates are repo settings, and read
+# pnpm-lock.yaml, which has to be one YAML document: GitHub sees no dependencies in the two-document
+# lockfile pnpm 12 writes when package.json's devEngines.packageManager.onFail isn't "ignore"
+# (https://github.com/pnpm/pnpm/issues/13805).
+#
+# Tuesdays, since a merge to main just before Monday's release (publish.yml) fails that release.
+#
+# Minor and patch updates come together. A major update comes alone, or with the packages that have
+# to move with it. Each waits a week after its release, except our own catalog packages.
+version: 2
+updates:
+  # The root and every pnpm workspace: packages/* and site.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "09:00"
+      timezone: America/Chicago
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+      exclude:
+        - "@team-antioch/*"
+    ignore:
+      # This repo's own packages, versioned by changesets.
+      - dependency-name: "@team-antioch/sc2-adjutant*"
+    # A dependency goes in the first group it matches.
+    groups:
+      # Pinned to one exact version between them (docs/agents/asset-catalog.md).
+      asset-catalog:
+        patterns:
+          - "@team-antioch/sc2-asset-catalog"
+          - "@team-antioch/sc2-finder-kit"
+          - "@team-antioch/sc2-doodad-finder"
+          - "@team-antioch/sc2-set-finder"
+      next-and-react:
+        patterns: ["next", "@next/*", "react", "react-dom", "@types/react", "@types/react-dom"]
+      mdx:
+        patterns: ["@mdx-js/*", "@types/mdx"]
+      vitest:
+        patterns: ["vitest", "@vitest/*", "vite-node"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The workflows, and the composite actions, which "/" doesn't cover.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "09:00"
+      timezone: America/Chicago
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

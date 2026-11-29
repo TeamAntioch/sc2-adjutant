@@ -4,7 +4,7 @@ What we found, by building maps and opening them in the Editor and the game (Edi
 
 ## Map packages
 
-Maps are unpacked directories (`.SC2Map`, `.SC2Mod`). A working minimal map holds `ComponentList.SC2Components`, `DocumentInfo`, `MapInfo`, `t3Terrain.xml`, `t3HeightMap`, `t3SyncHeightMap`, `t3SyncCliffLevel`, `t3TextureMasks`, `t3SyncTextureInfo`, `t3CellFlags` and `t3Water`. `Objects`, `Regions`, `Triggers`, `GameData`, `GameStrings.txt`, `ObjectStrings.txt`, `ConversationData.xml` and the rest are optional. `Objects` and `Regions` are listed in `ComponentList.SC2Components` as `plob` and `regi`.
+Maps are unpacked directories (`.SC2Map`, `.SC2Mod`). Import also takes a packed one, an MPQ archive, and unpacks it ([packed-packages.md](./packed-packages.md)). A working minimal map holds `ComponentList.SC2Components`, `DocumentInfo`, `MapInfo`, `t3Terrain.xml`, `t3HeightMap`, `t3SyncHeightMap`, `t3SyncCliffLevel`, `t3TextureMasks`, `t3SyncTextureInfo`, `t3CellFlags` and `t3Water`. `Objects`, `Regions`, `Triggers`, `GameData`, `GameStrings.txt`, `ObjectStrings.txt`, `ConversationData.xml` and the rest are optional. `Objects` and `Regions` are listed in `ComponentList.SC2Components` as `plob` and `regi`.
 
 - **Component `.version` files.** Every data component needs a 44-byte `<component>.version` file beside it (`Objects.version`, `t3Terrain.version`, ...). Without one the Editor logs `Unable to load '<component>'` and silently drops that component, which is why placed units were once invisible. Written by `map/write-component-version.ts` (build 98310 / Editor 5.0.17 values).
 - **MapInfo** (version 39) is written field by field from `sc2-ida-mcp-setup`'s `docs/file-format/mapinfo.md` (`terrain/write-map-info.ts`).

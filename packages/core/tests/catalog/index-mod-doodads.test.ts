@@ -17,7 +17,12 @@ import { m3 } from "../fixtures/m3.js";
 import { cleanupLantern, lanternWorkspace } from "../mods/lantern-fixture.js";
 import { put } from "../mods/mod-fixture.js";
 
-afterEach(cleanupLantern);
+/** Each setup's machine cache, a folder beside its Workspace, which the Lantern cleanup doesn't know of. */
+const cacheDirs: string[] = [];
+afterEach(async () => {
+  await cleanupLantern();
+  await Promise.all(cacheDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
 
 const STAND = [{ name: "Stand", start: 0, end: 1000, speed: 0, flags: 0 }];
 const ACTORS = `<?xml version="1.0" encoding="us-ascii"?>
@@ -48,6 +53,7 @@ async function setup() {
   await put(fanFile, m3(STAND, { bounds: { min: [-0.5, -0.5, 0], max: [0.5, 0.5, 1.25] } }));
   await put(path.join(pkg, "Base.SC2Assets", "Assets", "Doodads(Custom)", "Crate", "Crate.m3"), "garbled");
   const cacheDir = path.join(root, "..", `${path.basename(root)}-cache`);
+  cacheDirs.push(cacheDir);
   await mkdir(path.join(cacheDir, "game", "Assets", "Doodads", "GateControl"), { recursive: true });
   await writeFile(path.join(cacheDir, "game", "Assets", "Doodads", "GateControl", "GateControl.m3"), "m3");
   const machine = path.join(cacheDir, "machine.json");

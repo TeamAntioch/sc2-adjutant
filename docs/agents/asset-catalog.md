@@ -24,7 +24,7 @@ A change to the moved code is made in sc2-asset-catalog, by pull request there, 
 2. `pnpm run link-catalog` builds it and links its four packages (the catalog, the finder kit, the Doodad Finder and the Set Finder) into `node_modules` in place of the published ones. Rebuild there (`npm run build`) after each change. sc2-adjutant runs its `dist/`.
 3. Make the change there, with its tests, and check sc2-adjutant's suite against it here.
 4. `pnpm run unlink-catalog` puts the published packages back. `node scripts/link-catalog.mjs status` says which are installed. Linking never touches `package.json` or `pnpm-lock.yaml`. `pnpm install` doesn't undo a link, so unlink before you install.
-5. Once sc2-asset-catalog has released the change (Changesets publishes the packages together), bump the pin here in its own pull request, in `packages/core/package.json`, `packages/doodad-finder/package.json` and `packages/set-finder/package.json`:
+5. Once sc2-asset-catalog has released the change (Changesets publishes the packages together), bump the pin here in its own pull request. Dependabot opens one each Tuesday when a release is newer than the pin. To have it sooner, or when Dependabot's pull request needs more than the pins changed, bump it yourself, in `packages/core/package.json`, `packages/doodad-finder/package.json` and `packages/set-finder/package.json`:
 
    ```sh
    pnpm --filter @team-antioch/sc2-adjutant add --save-exact @team-antioch/sc2-asset-catalog@<version>

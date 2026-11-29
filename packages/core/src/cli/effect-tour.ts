@@ -36,13 +36,20 @@
 //     Encodes run niced, <n> at a time (2 by default). A batch already in <out> with its index.html
 //     is skipped unless --redo.
 //
+// A clip that couldn't be cut (its encode failed, or was stopped at its time limit) leaves no file,
+// is listed under its batch's manifest's `failedCuts` and again at the end of the run, and makes the
+// run exit 1. recut gives such a batch no index.html, so a re-run cuts it again. capture's and pick's
+// index.html marks a batch filmed to its end, which it still is, so it's written: a re-run of
+// capture --video cuts such a batch again from its recording rather than filming it again.
+//
 // Every clip is cut by phase (effectCut in capture/effect-video.ts): the attach and Birth, a bit of
 // Stand, the move, the Destroy and the Death, joined without the holds between; its manifest.json
 // records each clip's kept spans under `cuts`.
 
-import { constants as fsConstants, existsSync } from "node:fs";
+import { constants as fsConstants, existsSync, realpathSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { cutEffect, effectCut, effectSegments, parseVideoStops, type ClipSpan, type CutOptions, type EffectVideoResult } from "../capture/effect-video.js";
 import { batchRange, DEFAULT_HOLD, effectModelData, effectTourScript, batchSeconds, EFFECT_TOUR_BANK, EFFECT_TOUR_INIT, EFFECT_TOUR_SCRIPT_ID, planEffectBatch, type EffectPlacement, type EffectShot, type EffectTourOptions, type HostSites, type TourEffect } from "../capture/effect-tour.js";
@@ -155,7 +162,23 @@ const hostSites = async (): Promise<HostSites> => (await effectSites()).hosts["M
 /** One effect's clip as the manifest records it: the clip, its length, and the spans of frames/video.mp4 it keeps, joined in order. */
 type ManifestCut = { readonly effect: number; readonly clip: string; readonly seconds: number; readonly spans: readonly ClipSpan[] };
 
-type Manifest = { readonly batch: number; readonly map: string; readonly effects: readonly TourEffect[]; readonly shots: readonly EffectShot[]; readonly seconds: number; readonly cuts?: readonly ManifestCut[] };
+type Manifest = { readonly batch: number; readonly map: string; readonly effects: readonly TourEffect[]; readonly shots: readonly EffectShot[]; readonly seconds: number; readonly cuts?: readonly ManifestCut[]; readonly failedCuts?: readonly number[] };
+
+/** An effect whose clip couldn't be cut, and why. `effect` counts from 0, as the manifest does. */
+export type FailedCut = { readonly effect: number; readonly reason: string };
+/** What cutting a batch came to: each clip cut, and each that couldn't be. */
+type BatchCuts = { readonly videos: ReadonlyMap<number, EffectVideoResult>; readonly failed: readonly FailedCut[] };
+/** The clips a run couldn't cut, by batch name. */
+export type RunFailures = Map<string, readonly FailedCut[]>;
+
+/** Says which clips a run couldn't cut, and makes it exit 1; nothing when it cut them all. */
+function reportFailures(failures: RunFailures, again: string): void {
+  if (failures.size === 0) return;
+  const count = [...failures.values()].reduce((sum, each) => sum + each.length, 0);
+  console.error(`${count} ${count === 1 ? "clip" : "clips"} couldn't be cut; ${again}:`);
+  for (const [name, failed] of failures) for (const each of failed) console.error(`  ${name} effect ${each.effect + 1}: ${each.reason}`);
+  process.exitCode = 1;
+}
 
 async function make(args: string[]): Promise<void> {
   const models = option(args, "models");
@@ -283,6 +306,17 @@ async function capture(out: string, args: string[]): Promise<void> {
   const [from, to] = batchRange(range);
   const host = await loadHost(await loadMachineConfig());
   requireCapability(host, "editor.captureTour", "Filming effects");
+  const failures: RunFailures = new Map();
+  try {
+    await captureBatches(out, host, { from, to, freeze, video, redo, quitOtherGames }, failures);
+  } finally {
+    reportFailures(failures, "run the same capture again, or pick, to cut them again from the recording");
+  }
+}
+
+export type CaptureSettings = { readonly from: number; readonly to: number; readonly freeze: boolean; readonly video: boolean; readonly redo: boolean; readonly quitOtherGames: boolean };
+
+export async function captureBatches(out: string, host: Awaited<ReturnType<typeof loadHost>>, { from, to, freeze, video, redo, quitOtherGames }: CaptureSettings, failures: RunFailures): Promise<void> {
   const batches = (await readdir(out)).filter((name) => /^batch-\d+$/.test(name)).sort();
   for (const name of batches) {
     const number = Number(name.slice(6));
@@ -293,6 +327,13 @@ async function capture(out: string, args: string[]): Promise<void> {
     const have = existsSync(framesDir) ? new Set((await readdir(framesDir)).filter((file) => file.endsWith(".jpg"))) : new Set<string>();
     // A batch filmed to its end has its index; a frame or two the capture missed doesn't refilm it.
     if (!redo && existsSync(path.join(dir, "index.html"))) {
+      if (video && manifest.failedCuts?.length) {
+        // Filmed, but some of its clips couldn't be cut: the recording is there to cut them from.
+        console.log(`${name}: already filmed, with ${manifest.failedCuts.length} clips not cut; cutting it again`);
+        const { failed } = await pickBatch(dir, manifest);
+        if (failed.length) failures.set(name, failed);
+        continue;
+      }
       console.log(`${name}: already filmed (${have.size} of ${manifest.shots.length} frames), skipped`);
       continue;
     }
@@ -319,8 +360,9 @@ async function capture(out: string, args: string[]): Promise<void> {
       { log: (line) => console.log(`  ${line}`) },
     );
     const present = new Set(existsSync(framesDir) ? (await readdir(framesDir)).filter((file) => file.endsWith(".jpg")) : []);
-    const videos = video ? await cutBatch(dir, manifest) : new Map<number, EffectVideoResult>();
-    if (video) await writeManifest(dir, manifest, videos);
+    const { videos, failed }: BatchCuts = video ? await cutBatch(dir, manifest) : { videos: new Map(), failed: [] };
+    if (video) await writeManifest(dir, manifest, { videos, failed });
+    if (failed.length) failures.set(name, failed);
     // Only a batch filmed to its end gets its index, which marks it done: one that ended early is filmed again.
     if (end === "done") await writeFile(path.join(dir, "index.html"), batchIndex(manifest, framesDir, present, videos));
     const missed = manifest.shots.filter((shot) => !present.has(`${String(shot.stop).padStart(4, "0")}.jpg`));
@@ -346,18 +388,20 @@ async function batchHold(dir: string, manifest: Manifest): Promise<number> {
 }
 
 /**
- * Cuts a batch's recording into each effect's clip and picked frames; an empty map when it has no
- * recording. The recording is read from `dir`'s frames/ and the hold from its map; the clips and
- * peaks are written into `outDir` (`dir` by default), `jobs` effects at a time.
+ * Cuts a batch's recording into each effect's clip and picked frames, going on past a clip that
+ * can't be cut; nothing when it has no recording. The recording is read from `dir`'s frames/ and
+ * the hold from its map; the clips and peaks are written into `outDir` (`dir` by default), `jobs`
+ * effects at a time.
  */
-async function cutBatch(dir: string, manifest: Manifest, outDir = dir, options: CutOptions & { readonly jobs?: number } = {}): Promise<Map<number, EffectVideoResult>> {
+async function cutBatch(dir: string, manifest: Manifest, outDir = dir, options: CutOptions & { readonly jobs?: number } = {}): Promise<BatchCuts> {
   const framesDir = path.join(dir, "frames");
   const video = path.join(framesDir, "video.mp4");
   const stopsFile = path.join(framesDir, "video-stops.txt");
   const results = new Map<number, EffectVideoResult>();
+  const failed: FailedCut[] = [];
   if (!existsSync(video) || !existsSync(stopsFile)) {
     console.log(`  no recording in ${framesDir}`);
-    return results;
+    return { videos: results, failed };
   }
   const timeline = parseVideoStops(await readFile(stopsFile, "utf8"));
   const hold = await batchHold(dir, manifest);
@@ -374,21 +418,23 @@ async function cutBatch(dir: string, manifest: Manifest, outDir = dir, options: 
         const cut = effectCut(segment, manifest.shots, plans[segment.effect]!, timeline, hold);
         results.set(segment.effect, await cutEffect(video, segment, outDir, String(segment.effect + 1).padStart(4, "0"), cut, options));
       } catch (error) {
-        console.log(`  effect ${segment.effect + 1}: couldn't cut its clip: ${(error as Error).message}`);
+        const reason = (error as Error).message;
+        failed.push({ effect: segment.effect, reason });
+        console.log(`  effect ${segment.effect + 1}: couldn't cut its clip: ${reason}`);
       }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, options.jobs ?? 1) }, worker));
   const unplaced = manifest.effects.length - segments.length;
-  console.log(`  ${results.size} clips, ${[...results.values()].reduce((sum, each) => sum + each.peaks.length, 0)} picked frames${unplaced ? `; ${unplaced} effects not found in the recording` : ""}`);
-  return results;
+  console.log(`  ${results.size} clips, ${[...results.values()].reduce((sum, each) => sum + each.peaks.length, 0)} picked frames${failed.length ? `; ${failed.length} couldn't be cut` : ""}${unplaced ? `; ${unplaced} effects not found in the recording` : ""}`);
+  return { videos: results, failed: failed.sort((a, b) => a.effect - b.effect) };
 }
 
 const clipSeconds = (spans: readonly ClipSpan[]): number => spans.reduce((sum, span) => sum + span.to - span.from, 0);
 const round3 = (value: number): number => Math.round(value * 1000) / 1000;
 
-/** Writes `dir`'s manifest.json with each clip's kept spans (`cuts`), in effect order. */
-async function writeManifest(dir: string, manifest: Manifest, videos: ReadonlyMap<number, EffectVideoResult>): Promise<void> {
+/** Writes `dir`'s manifest.json with each clip's kept spans (`cuts`) and the effects whose clips couldn't be cut (`failedCuts`), in effect order. */
+async function writeManifest(dir: string, manifest: Manifest, { videos, failed }: BatchCuts): Promise<void> {
   const cuts: ManifestCut[] = [...videos.values()]
     .sort((a, b) => a.effect - b.effect)
     .map((each) => ({
@@ -397,11 +443,34 @@ async function writeManifest(dir: string, manifest: Manifest, videos: ReadonlyMa
       seconds: round3(clipSeconds(each.spans)),
       spans: each.spans.map((span) => ({ parts: span.parts, from: round3(span.from), to: round3(span.to) })),
     }));
-  await writeFile(path.join(dir, "manifest.json"), `${JSON.stringify({ ...manifest, cuts }, null, 1)}\n`);
+  await writeFile(path.join(dir, "manifest.json"), `${JSON.stringify({ ...manifest, cuts, failedCuts: failed.length ? failed.map((each) => each.effect) : undefined }, null, 1)}\n`);
 }
 
-async function pick(out: string, args: string[]): Promise<void> {
+/**
+ * Cuts a batch's recording again in place, and writes its manifest. Only an index capture wrote is
+ * rewritten: an index marks a batch filmed to its end, and one that ended early, or never started,
+ * has to stay unmarked so capture films it again. A clip that couldn't be cut doesn't take the index
+ * away, or capture would film the batch again and lose the recording.
+ */
+async function pickBatch(dir: string, manifest: Manifest): Promise<BatchCuts> {
+  const name = path.basename(dir);
+  const framesDir = path.join(dir, "frames");
+  const cut = await cutBatch(dir, manifest);
+  await writeManifest(dir, manifest, cut);
+  const index = path.join(dir, "index.html");
+  if (!existsSync(index)) {
+    console.log(`${name}: not filmed to its end; clips cut, no index written`);
+    return cut;
+  }
+  const present = new Set(existsSync(framesDir) ? (await readdir(framesDir)).filter((file) => file.endsWith(".jpg")) : []);
+  await writeFile(index, batchIndex(manifest, framesDir, present, cut.videos));
+  console.log(`${name}: ${index}`);
+  return cut;
+}
+
+export async function pick(out: string, args: string[]): Promise<void> {
   const [from, to] = batchRange(option(args, "batches"));
+  const failures: RunFailures = new Map();
   for (const name of (await readdir(out)).filter((each) => /^batch-\d+$/.test(each)).sort()) {
     const number = Number(name.slice(6));
     if (number < from || number > to) continue;
@@ -411,30 +480,21 @@ async function pick(out: string, args: string[]): Promise<void> {
       continue;
     }
     const manifest = JSON.parse(await readFile(path.join(dir, "manifest.json"), "utf8")) as Manifest;
-    const framesDir = path.join(dir, "frames");
     console.log(`${name}:`);
-    const videos = await cutBatch(dir, manifest);
-    await writeManifest(dir, manifest, videos);
-    // Only an index capture wrote is rewritten: an index marks a batch filmed to its end, and one
-    // that ended early, or never started, has to stay unmarked so capture films it again.
-    const index = path.join(dir, "index.html");
-    if (!existsSync(index)) {
-      console.log(`${name}: not filmed to its end; clips cut, no index written`);
-      continue;
-    }
-    const present = new Set(existsSync(framesDir) ? (await readdir(framesDir)).filter((file) => file.endsWith(".jpg")) : []);
-    await writeFile(index, batchIndex(manifest, framesDir, present, videos));
-    console.log(`${name}: ${index}`);
+    const { failed } = await pickBatch(dir, manifest);
+    if (failed.length) failures.set(name, failed);
   }
+  reportFailures(failures, "run pick again to cut them again");
 }
 
 /**
  * Re-cuts a tour folder into `out` without the game: for each batch, its frames/ cloned, its clips
  * and peaks cut again from the recording there, and its manifest (with each clip's spans) and index
  * written. Nothing in `tour` is written. A batch not filmed to its end (no index.html) gets clips
- * but no index, as `pick` leaves it.
+ * but no index, as `pick` leaves it. Neither does one with a clip that couldn't be cut, so a re-run
+ * cuts it again.
  */
-async function recut(tour: string, out: string, args: string[]): Promise<void> {
+export async function recut(tour: string, out: string, args: string[]): Promise<void> {
   const [from, to] = batchRange(option(args, "batches"));
   const jobs = Number(option(args, "jobs") ?? 2);
   const redo = flag(args, "redo");
@@ -445,6 +505,7 @@ async function recut(tour: string, out: string, args: string[]): Promise<void> {
   let bytes = 0;
   let seconds = 0;
   let clips = 0;
+  const failures: RunFailures = new Map();
   for (const name of (await readdir(source)).filter((each) => /^batch-\d+$/.test(each)).sort()) {
     const number = Number(name.slice(6));
     if (number < from || number > to) continue;
@@ -464,12 +525,17 @@ async function recut(tour: string, out: string, args: string[]): Promise<void> {
     await mkdir(outDir, { recursive: true });
     const framesDir = path.join(outDir, "frames");
     if (existsSync(path.join(dir, "frames"))) await cp(path.join(dir, "frames"), framesDir, { recursive: true, mode: fsConstants.COPYFILE_FICLONE });
-    const videos = await cutBatch(dir, manifest, outDir, { nice: true, jobs });
-    await writeManifest(outDir, manifest, videos);
+    const { videos, failed } = await cutBatch(dir, manifest, outDir, { nice: true, jobs });
+    await writeManifest(outDir, manifest, { videos, failed });
     for (const each of videos.values()) {
       bytes += (await stat(each.clip)).size;
       seconds += clipSeconds(each.spans);
       clips++;
+    }
+    if (failed.length) {
+      failures.set(name, failed);
+      console.log(`${name}: ${failed.length} of its clips couldn't be cut; no index written, so a re-run cuts it again`);
+      continue;
     }
     if (!existsSync(path.join(dir, "index.html"))) {
       console.log(`${name}: not filmed to its end; clips cut, no index written`);
@@ -480,6 +546,7 @@ async function recut(tour: string, out: string, args: string[]): Promise<void> {
     console.log(`${name}: ${path.join(outDir, "index.html")}`);
   }
   if (clips) console.log(`${clips} clips cut this run, ${(bytes / 1024 ** 3).toFixed(2)} GB, ${(seconds / clips).toFixed(1)} s on average`);
+  reportFailures(failures, "run the same recut again to cut their batches again");
 }
 
 async function main(): Promise<void> {
@@ -493,7 +560,10 @@ async function main(): Promise<void> {
   process.exitCode = 1;
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+// Only when run as the command, so its tests can import it.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

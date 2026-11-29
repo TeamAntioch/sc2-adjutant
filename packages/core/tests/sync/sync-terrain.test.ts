@@ -3,8 +3,7 @@
 // rects, and cliff or paint changes are listed, not synced. The Editor's save is mimicked as the
 // Editor makes it: the whole height map at a quantization of its own, an Agria area in t3Water and
 // a WaterData.xml of stock entries. Synthetic: the Ashen Crossing fixture.
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +24,7 @@ import { cliffHeight } from "../../src/terrain/cliffs.js";
 import { type HeightQuantization, writeT3HeightMap } from "../../src/terrain/write-t3-height-map.js";
 import { writeT3TextureMasks } from "../../src/terrain/write-t3-texture-masks.js";
 import { readT3TextureMasks } from "../../src/terrain/read-t3-texture-masks.js";
+import { templateFolder } from "../support/template-folder.js";
 
 const CROSSING = fileURLToPath(new URL("../fixtures/workspaces/crossing/", import.meta.url));
 const savedAt = new Date("2026-01-01T00:00:00Z");
@@ -52,14 +52,20 @@ afterEach(async () => {
 });
 
 type Fixture = { readonly workspace: Workspace; readonly blueprintPath: string; readonly mapDir: string };
-async function crossing(): Promise<Fixture> {
-  root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-sync-terrain-"));
-  const workspaceRoot = path.join(root, "workspace");
+const PACKAGE = "Ashen-Crossing.SC2Map";
+const compiledCopy = templateFolder("sc2-adjutant-sync-terrain-", async (folder) => {
+  const workspaceRoot = path.join(folder, "workspace");
   await cp(CROSSING, workspaceRoot, { recursive: true });
-  const workspace = await loadWorkspace(workspaceRoot);
-  const blueprintPath = path.join(workspaceRoot, "missions", "ashen-crossing", "blueprint.json");
-  const { outputDir } = await compileMission(workspace, blueprintPath, undefined, { savedAt });
-  return { workspace, blueprintPath, mapDir: outputDir };
+  const { outputDir } = await compileMission(await loadWorkspace(workspaceRoot), path.join(workspaceRoot, "missions", "ashen-crossing", "blueprint.json"), undefined, { savedAt });
+  expect(path.basename(outputDir)).toBe(PACKAGE);
+});
+
+/** The crossing compiled in place: a copy of one compile, which every test starts from. */
+async function crossing(): Promise<Fixture> {
+  root = await compiledCopy();
+  const workspaceRoot = path.join(root, "workspace");
+  const missionDir = path.join(workspaceRoot, "missions", "ashen-crossing");
+  return { workspace: await loadWorkspace(workspaceRoot), blueprintPath: path.join(missionDir, "blueprint.json"), mapDir: path.join(missionDir, PACKAGE) };
 }
 
 const heightsOf = async (mapDir: string) => readT3HeightMap(await readFile(path.join(mapDir, "t3HeightMap")), terrainQuantization(await readFile(path.join(mapDir, "t3Terrain.xml"), "utf8")));
