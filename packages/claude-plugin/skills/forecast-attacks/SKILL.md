@@ -14,7 +14,7 @@ The recipes are proven in game on Zergling, Hydralisk and Roach copies, except w
 - **Windup**: the time between commit and strike, 1.75 s by default. The unit is held still and facing, so the marker stays honest.
 - **Slot**: a hidden buff on the target saying a forecast of one kind (melee or ranged) is already coming at it. A target has one ranged slot and N melee slots. A unit commits only while a slot of its kind is free, so attacks take turns instead of stacking.
 - **N**: how many melee windups one target can face at once, 2 by default. N = 1 is strict turns. With the default gap and windup, N above 3 changes nothing: a fourth commit would come after the first strike.
-- **Gap**: the least time between two melee commits on one target, 0.8 s by default, so the markers read one after the other and the hits never land together.
+- **Gap**: the least time between two melee commits on one target, 0.8 s by default, so the markers read one after the other and hits with the same windup never land together.
 - **Quiet**: the time after a strike, 1.5 s by default, when nothing new commits on the target, so a click-to-move player can attack back. Any melee strike closes the door on every melee slot, and a later strike restarts the quiet. A ranged slot's quiet is the tail of its buff.
 - **Wave**: what N, gap and quiet make: up to N staggered melee windups, then one quiet.
 - **Hold**: a short periodic effect that keeps a melee attacker's slot while it winds up, and frees the slot when the windup ends for any reason.
