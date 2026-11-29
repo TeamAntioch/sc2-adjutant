@@ -1,0 +1,63 @@
+export const meta = {
+  title: "Forecast attacks in waves",
+  summary: "Give a melee unit an attack with a marker the player can walk out of, and set how many attackers commit on one hero at once, how far apart, and how long a breath the player gets.",
+  minutes: 30,
+};
+
+A **forecast attack** shows a marker, waits for a windup, then strikes whatever is still inside. With several melee enemies on one hero, three numbers shape the fight:
+
+- **N:** how many windups one hero faces at once. 2 by default.
+- **Gap:** the least time between two commits. 0.8 s by default, so the hits never land together.
+- **Quiet:** how long after a strike nothing new commits. 1.5 s by default, and a later strike restarts it.
+
+Together they make **waves**: up to N staggered windups, then a breath to attack back in. The [`forecast-attacks`](/skills/forecast-attacks/) skill holds the recipes. The turns below are written by hand; the tool calls are the ones Claude makes. The author has played the waves in game; the skill lists what hasn't been checked.
+
+<Objective id="ask" title="Ask for the attack">
+
+<You>Give me a melee enemy with a telegraphed swing. Two of them can wind up on the hero at once.</You>
+
+Claude asks, one at a time, about the unit, the shape, the windup and these three numbers, with a default for each.
+
+<Claude>
+I'd make a new unit type with a 90° arc, 2 cells deep, and a 1.75 s windup. For waves: N = 2, a 0.8 s gap and a 1.5 s quiet. Is that right?
+</Claude>
+
+<You>Yes.</You>
+
+</Objective>
+
+<Objective id="build" title="Build it into the Mod">
+
+Claude writes the shared pieces, the attack, its marker, the driver and the unit as entries in the Campaign Mod's Blueprint, then compiles it.
+
+<Claude>
+<ToolCall name="compile_mod" args={{ mod: "example" }}>
+  checks every entry against the game's data schema and writes them into the mod's package
+</ToolCall>
+</Claude>
+
+</Objective>
+
+<Objective id="test" title="Play it and tune the wave">
+
+Claude places four of the unit against your hero in a flat test Mission, and you play it with Test Document.
+
+Watch for two markers at once, one after the other, never three. Step out of each, then attack: nothing new should start until the quiet ends. Kill one mid-windup: its slot frees at once, with no quiet, and the others go on.
+
+Change one number at a time:
+
+- **Too crowded:** N = 1 gives strict turns.
+- **Too slow:** shorten the quiet first, then the gap.
+- **Hits land together:** check that every melee windup on that hero is the same length. The gap spaces the commits, so unequal windups bring the strikes closer.
+
+<You>A little slower. Make the quiet 2 seconds.</You>
+
+<Claude>
+The quiet is one field, the `Duration` of the quiet buff.
+
+<ToolCall name="compile_mod" args={{ mod: "example" }}>
+  writes the new quiet into the mod's package
+</ToolCall>
+</Claude>
+
+</Objective>

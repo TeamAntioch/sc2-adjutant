@@ -1,6 +1,6 @@
 # Forecast attack recipes
 
-The entries below are in `compile_mod` entry form (`catalog`, `class`, `id`, `parent`, `fields`), shortened to their fields. `<Unit>` and `<Attack>` stand for the unit and attack names. The numbers are tuned defaults that played well: a 1.75 s windup, a 1.5 s quiet, and recovery of 0.5–2 s (melee) or 1–3 s (ranged).
+The entries below are in `compile_mod` entry form (`catalog`, `class`, `id`, `parent`, `fields`), shortened to their fields. `<Unit>` and `<Attack>` stand for the unit and attack names. The numbers are tuned defaults that played well: a 1.75 s windup, a 1.5 s quiet, two melee slots 0.8 s apart, and recovery of 0.5–2 s (melee) or 1–3 s (ranged).
 
 The filter string every search and ability uses, written `<EnemyGround>` below:
 
@@ -12,22 +12,62 @@ Strike searches drop `Visible` and `Stasis` from it, so a target that just stepp
 
 ## Shared
 
-One set per Mod. Each slot kind (`Melee`, `Ranged`) gets its own buff, validator and apply effect.
+One set per Mod. The ranged slot is one buff; melee slots are in [Melee slots](#melee-slots).
 
 | Entry | Class | Fields |
 |---|---|---|
-| `ForecastIncoming<Kind>` | `CBehaviorBuff` | Hidden, `MaxStackCount` 1, `Duration` = windup + quiet (3.25) |
-| `ForecastSlotFree<Kind>` | `CValidatorUnitCompareBehaviorCount` | `Behavior` the buff above, `Compare` LT, `Value` 1 |
-| `ForecastSlotTaken<Kind>` | `CValidatorUnitCompareBehaviorCount` | the same buff, `Compare` GE, `Value` 1 |
-| `ForecastIncoming<Kind>Apply` | `CEffectApplyBehavior` | on the target |
+| `ForecastIncomingRanged` | `CBehaviorBuff` | Hidden, `MaxStackCount` 1, `Duration` = windup + quiet (3.25) |
+| `ForecastSlotFreeRanged` | `CValidatorUnitCompareBehaviorCount` | `Behavior` the buff above, `Compare` LT, `Value` 1 |
+| `ForecastIncomingRangedApply` | `CEffectApplyBehavior` | on the target |
 | `ForecastWinding` | `CBehaviorBuff` | Hidden, `Duration` windup + 0.5 (a backstop; the release removes it). `ModifyFlags` SuppressMoving, SuppressTurning, DisableAbils; `StateFlags` SuppressAttack |
+| `ForecastStrikeApply` | `CEffectApplyBehavior` | `WhichUnit` Caster |
 | `ForecastWindingApply` / `ForecastWindingRemove` | `CEffectApplyBehavior` / `CEffectRemoveBehavior` | `WhichUnit` Caster |
-| `ForecastCasterNotWinding` | `CValidatorUnitCompareBehaviorCount` | `WhichUnit` Caster, `Behavior` ForecastWinding, EQ 0 |
+| `ForecastCasterNotWinding` / `ForecastCasterIsWinding` | `CValidatorUnitCompareBehaviorCount` | `WhichUnit` Caster, `Behavior` ForecastWinding, EQ 0 / GE 1 |
 | `ForecastStrike` | `CBehaviorBuff` | Hidden, 0.35 s: the strike animation hangs off it |
 | `ForecastStagger` | `CBehaviorBuff` | Negative, 1.25 s, `Stun`, SuppressAttack, SuppressMoving, SuppressTurning, DisableAbils |
 | `ForecastStaggerCaster` | `CEffectApplyBehavior` | `WhichUnit` Caster |
 | `ForecastCasterNotStaggered` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStagger, EQ 0 |
 | `ForecastTargetIsDodging` | `CValidatorUnitCompareBehaviorCount` | the Workspace's dodge behaviour, GE 1 |
+
+### Melee slots
+
+The knobs are **N** (`ForecastSlotUnfilledMelee`'s `Value`), the **gap** (`ForecastGapMelee`'s `Duration`) and the **quiet** (`ForecastQuietMelee`'s `Duration`). Nothing else holds them.
+
+| Entry | Class | Fields |
+|---|---|---|
+| `ForecastIncomingMelee` | `CBehaviorBuff` | Hidden, `MaxStackCount` 8, `MaxStackCountPerCaster` 1, `Duration` 8 (a backstop, longer than any windup; the hold removes it) |
+| `ForecastGapMelee` | `CBehaviorBuff` | Hidden, `MaxStackCount` 1, `Duration` 0.8 |
+| `ForecastQuietMelee` | `CBehaviorBuff` | Hidden, `MaxStackCount` 1, `Duration` 1.5 |
+| `ForecastSlotUnfilledMelee` | `CValidatorUnitCompareBehaviorCount` | ForecastIncomingMelee, LT, N (2) |
+| `ForecastNoGapMelee` / `ForecastNoQuietMelee` | `CValidatorUnitCompareBehaviorCount` | ForecastGapMelee / ForecastQuietMelee, EQ 0 |
+| `ForecastSlotFreeMelee` | `CValidatorCombine` | And: ForecastSlotUnfilledMelee, ForecastNoQuietMelee. **May approach**: the driver's check |
+| `ForecastMayCommitMelee` | `CValidatorCombine` | And: ForecastSlotFreeMelee, ForecastNoGapMelee. **May commit**: the autocast's and the commit set's check |
+| `ForecastSlotTakenMelee` | `CValidatorCombine` | And, `Negate` 1: ForecastSlotFreeMelee. The driver's circle and back-off |
+| `ForecastIncomingMeleeApply`, `ForecastGapMeleeApply` | `CEffectApplyBehavior` | on the target |
+| `ForecastCasterStruck` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastStrike, GE 1 |
+| `ForecastCancelled` | `CBehaviorBuff` | Hidden, `Duration` windup + 0.5: the attacker lost its windup, so its strike must not land |
+| `ForecastCancelledApply` / `ForecastCancelledRemove` | `CEffectApplyBehavior` / `CEffectRemoveBehavior` | `WhichUnit` Caster |
+| `ForecastCasterNotCancelled` | `CValidatorUnitCompareBehaviorCount` | Caster, ForecastCancelled, EQ 0 |
+| `ForecastHoldGoes` | `CValidatorCombine` | And: CasterNotDead, ForecastCasterIsWinding, ForecastCasterNotStaggered |
+| `ForecastQuietApply` | `CEffectApplyBehavior` | ForecastQuietMelee, `WhichUnit` the hold's target |
+| `ForecastHoldQuiet` | `CEffectSet` | ForecastQuietApply, then ForecastSlotRelease |
+| `ForecastHoldLost` | `CEffectSet` | ForecastSlotRelease, ForecastCancelledApply |
+| `ForecastHoldEnd` | `CEffectSwitch` | case ForecastCasterStruck → ForecastHoldQuiet; default ForecastHoldLost |
+
+"The hold's target" is `{"Value": "Target", "Effect": "ForecastHoldMelee"}`.
+
+```json
+{ "class": "CEffectCreatePersistent", "id": "ForecastHoldMelee", "fields": {
+  "WhichLocation": {"Value": "TargetUnit"}, "PeriodCount": 80, "PeriodicPeriodArray": 0.1,
+  "PeriodicValidator": "ForecastHoldGoes", "FinalEffect": "ForecastHoldEnd" } },
+{ "class": "CEffectRemoveBehavior", "id": "ForecastSlotRelease", "fields": {
+  "WhichUnit": {"Value": "Target", "Effect": "ForecastHoldMelee"},
+  "BehaviorLink": "ForecastIncomingMelee", "RequireCasterUnit": {"Value": "Caster"} } }
+```
+
+- **The hold** ends within 0.1 s of the windup ending, so the quiet starts up to 0.1 s after the strike. While another slot is free, a commit can slip into that moment. A strike that ran (hit, miss or dodged) starts the quiet. A death or a stagger mid-windup frees the slot with no quiet, so the next attacker can commit once the gap is over.
+- **Any windup length works**, since the hold follows `ForecastWinding` and the quiet starts at the strike: a shorter windup doesn't get a longer quiet. `PeriodCount` × 0.1 s must be longer than the longest windup.
+- **Another stun** than `ForecastStagger` doesn't cancel a windup. To make one, add its check to both `ForecastHoldGoes` and the strike set.
 
 ## Forecast
 
@@ -37,7 +77,7 @@ The chain for one attack. The pieces before the strike are the same for every sh
 { "class": "CAbilEffectTarget", "id": "<Unit><Attack>", "fields": {
   "Alignment": "Negative", "TargetFilters": "<EnemyGround>", "Range": 1.5, "Arc": 15,
   "AutoCastRange": 1.5, "AutoCastFilters": "<EnemyGround>",
-  "AutoCastValidatorArray": ["ForecastSlotFreeMelee", "<Unit>Recovered"],
+  "AutoCastValidatorArray": ["ForecastMayCommitMelee", "<Unit>Recovered"],
   "Flags": [{"index": "AutoCast", "value": 1}, {"index": "AutoCastOn", "value": 1}, {"index": "RequireTargetVision", "value": 0}],
   "Effect": {"index": 0, "value": "<Unit><Attack>Commit"},
   "Cost": {"Cooldown": {"TimeUse": 1}},
@@ -45,14 +85,15 @@ The chain for one attack. The pieces before the strike are the same for every sh
 ```
 
 - **Facing:** `Arc` 15 makes the unit turn to face the target before it commits.
+- **Ranged:** use `ForecastSlotFreeRanged` in place of `ForecastMayCommitMelee`.
 - **No PrepTime:** the windup persistent does the waiting, so an ordered cast never stalls on range.
 
 | Entry | Class | Fields |
 |---|---|---|
-| `<Unit><Attack>Commit` | `CEffectSet` | `ValidatorArray` the slot (and any distance check); `EffectArray` slot apply, ForecastWindingApply, aim apply, the CP |
+| `<Unit><Attack>Commit` | `CEffectSet` | Melee: `ValidatorArray` ForecastMayCommitMelee (and any distance check); `EffectArray` ForecastIncomingMeleeApply, ForecastGapMeleeApply, ForecastWindingApply, aim apply, the CP, ForecastHoldMelee last. Ranged: ForecastSlotFreeRanged and ForecastIncomingRangedApply, with no gap or hold |
 | `<Unit><Attack>CP` | `CEffectCreatePersistent` | `WhichLocation` TargetUnit, `ExpireDelay` 1.75, `ExpireEffect` the release |
-| `<Unit><Attack>Release` | `CEffectSet` | ForecastWindingRemove, `<Unit>RecoverApply`, the strike |
-| `<Unit><Attack>Strike` | `CEffectSet` | `ValidatorArray` CasterIsAlive, ForecastCasterNotStaggered; `EffectArray` ForecastStrike apply plus the shape |
+| `<Unit><Attack>Release` | `CEffectSet` | ForecastWindingRemove, `<Unit>RecoverApply`, the strike; melee adds ForecastCancelledRemove last |
+| `<Unit><Attack>Strike` | `CEffectSet` | `ValidatorArray` CasterNotDead, ForecastCasterNotStaggered, and for melee ForecastCasterNotCancelled; `EffectArray` ForecastStrikeApply (the hold reads it) plus the shape |
 | `<Unit><Attack>Hit` | `CEffectSwitch` | case ForecastTargetIsDodging → ForecastStaggerCaster; default the damage |
 | `<Unit>Recover` | `CBehaviorBuff` | Hidden, `Duration` 0.5, `DurationRandomMax` 2 |
 | `<Unit>Recovered` | `CValidatorUnitCompareBehaviorCount` | Caster, `<Unit>Recover`, EQ 0 |
@@ -103,7 +144,7 @@ A line the target steps out of. This is the Adept glaive pattern.
 
 ## Markers
 
-Each marker is created on `Effect.<Unit><Attack>CP.Start` and destroyed on `.Stop` or `ActorOrphan`. Set `FogVisibility` Visible and `SuppressSaveLoad`.
+Each marker is created on `Effect.<Unit><Attack>CP.Start` and destroyed on `.Stop` or `ActorOrphan`. A melee marker is also destroyed on `Behavior.ForecastCancelled.On`. Set `FogVisibility` Visible and `SuppressSaveLoad`.
 
 | Shape | Actor | Key fields |
 |---|---|---|
@@ -126,10 +167,10 @@ A permanent hidden `CBehaviorBuff` with `Period` 0.25, whose `PeriodicEffect` mo
 
 **Melee:**
 - **Seek:** a `CEffectEnumArea` at CasterUnit, radius 10, `MaxCount` 1, `TargetSorts` TSDistance, for the nearest enemy.
-- **Approach:** a switch. If the enemy's melee slot is free, issue `move` on TargetUnit. Otherwise circle.
+- **Approach:** a switch. If `ForecastSlotFreeMelee` passes, issue `move` on TargetUnit. Otherwise circle. A gap passes it, so a unit closes in during one; the commit has its own check.
 - **Circle:** a set validated by a 1.5 s hidden `Circling` buff being absent. It applies the buff and creates a one-shot persistent at TargetUnit with `Flags` RandomOffset and eight `PeriodicOffsetArray` points on a 3-cell ring. Its periodic effect issues `move` on TargetPoint.
 
-**Back off (both kinds):** the first case of the driver's switch. While an enemy is within 2 cells (`CValidatorLocationEnumArea`, GE 1), seek it and order a move to a persistent at TargetUnit with `OffsetVectorEndLocation` CasterUnit and `InitialOffset` `"0,-4,0"`, a point 4 cells from the enemy on the far side of the caster. A melee unit backs off only while the enemy's melee slot is taken (`ForecastSlotTakenMelee`), so the unit striking keeps its place.
+**Back off (both kinds):** the first case of the driver's switch. While an enemy is within 2 cells (`CValidatorLocationEnumArea`, GE 1), seek it and order a move to a persistent at TargetUnit with `OffsetVectorEndLocation` CasterUnit and `InitialOffset` `"0,-4,0"`, a point 4 cells from the enemy on the far side of the caster. A melee unit backs off only while every melee slot on the enemy is taken or its quiet runs (`ForecastSlotTakenMelee`). A unit winding up keeps its place, since its driver is held.
 
 **Ranged (the ranged rule):**
 - **Hold or seek:** a switch. While an enemy is within range (`CValidatorLocationEnumArea`, radius = range, GE 1), issue `stop`, validated by a `CValidatorUnitOrderQueue` (`AbilLink` move, `Find` 1), so only a walking unit is stopped. Otherwise seek the nearest enemy within about range × 2.

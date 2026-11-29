@@ -1,19 +1,23 @@
 ---
 name: forecast-attacks
-description: Forecast attacks for SC2 units, built in Mod data. A forecast attack shows a marker (arc, lane, circle) for a windup the target can walk out of, then strikes only what is still inside. Use when giving any unit a telegraphed, dodgeable attack, when replacing or keeping a unit's auto-hit weapon, when ranged enemies should hold at range or melee enemies should take turns, or when a forecast attack doesn't fire, hit, face or show its marker.
+description: Forecast attacks for SC2 units, built in Mod data. A forecast attack shows a marker (arc, lane, circle) for a windup the target can walk out of, then strikes only what is still inside. Use when giving any unit a telegraphed, dodgeable attack, when replacing or keeping a unit's auto-hit weapon, when ranged enemies should hold at range or melee enemies should take turns or overlap in staggered waves, or when a forecast attack doesn't fire, hit, face or show its marker.
 ---
 
 Give a unit a **forecast** attack in a Mod's entries: the unit commits, a **marker** shows where the strike will land, the unit **winds up**, then the strike hits whatever is still inside the shape. The target dodges by walking out. Everything here is catalog data (`compile_mod` entries); no triggers.
 
-The recipes are proven in game on Zergling, Hydralisk and Roach copies. Entry shapes are in [RECIPES.md](RECIPES.md); read it before writing entries.
+The recipes are proven in game on Zergling, Hydralisk and Roach copies, except where a section says otherwise; section 6 says what has been seen of overlapping melee. Entry shapes are in [RECIPES.md](RECIPES.md); read it before writing entries.
 
 ## Leading words
 
 - **Forecast**: one telegraphed attack: commit, windup, release, strike.
 - **Commit**: the moment the unit picks a target and the marker appears. Everything after it is locked to the spot the target stood on.
 - **Windup**: the time between commit and strike, 1.75 s by default. The unit is held still and facing, so the marker stays honest.
-- **Slot**: a hidden buff on the target saying a forecast of one kind (melee or ranged) is already coming at it. A unit commits only while the target's slot of its kind is free, so attacks take turns instead of stacking.
-- **Quiet**: the slot buff outlasts the windup by about 1.5 s, so the target gets a breath after each strike.
+- **Slot**: a hidden buff on the target saying a forecast of one kind (melee or ranged) is already coming at it. A target has one ranged slot and N melee slots. A unit commits only while a slot of its kind is free, so attacks take turns instead of stacking.
+- **N**: how many melee windups one target can face at once, 2 by default. N = 1 is strict turns. With the default gap and windup, N above 3 changes nothing: a fourth commit would come after the first strike.
+- **Gap**: the least time between two melee commits on one target, 0.8 s by default, so the markers read one after the other and the hits never land together.
+- **Quiet**: the time after a strike, 1.5 s by default, when nothing new commits on the target, so a click-to-move player can attack back. Any melee strike closes the door on every melee slot, and a later strike restarts the quiet. A ranged slot's quiet is the tail of its buff.
+- **Wave**: what N, gap and quiet make: up to N staggered melee windups, then one quiet.
+- **Hold**: a short periodic effect that keeps a melee attacker's slot while it winds up, and frees the slot when the windup ends for any reason.
 - **Recovery**: a random pause on the attacker after each strike, so a group doesn't fire in lockstep.
 - **Driver**: a permanent periodic buff that only moves the unit (follow, circle, hold, approach). It never attacks; the autocast ability does.
 - **Ranged rule**: a ranged unit walks to one cell inside its attack range and holds there while an enemy is in range.
@@ -31,8 +35,9 @@ Ask each, one at a time, with the default:
 | Keep the unit's normal weapon beside the forecast? | Remove it (`WeaponArray` index removed). Keeping it means the unit still auto-hits; only keep it when the forecast is a special move on top of a normal attack |
 | Which shape per attack? | Melee: arc in front (90–120°, 1.75–2 cells). Ranged: a lane of projectiles, or a lobbed circle |
 | How many forecasts per unit? | One. A unit with a close and a far attack gets two, split by distance on the commit |
-| Windup length | 1.75 s |
-| What do held-back melee units do? | Circle the target at about 3 cells until its melee slot frees |
+| Windup length | 1.75 s, the same for every melee forecast that can land on one target (see the gap gotcha) |
+| How many melee windups on one target at once (N), how far apart (gap), and how long a quiet? | N = 2, gap 0.8 s, quiet 1.5 s. Take the trio as one decision per Workspace: every melee unit shares it |
+| What do held-back melee units do? | Circle the target at about 3 cells while every melee slot is taken or the quiet runs; close in while only the gap runs |
 | Does dodging stagger the attacker? | Yes, when the Workspace has a dodge behaviour on its heroes; name it |
 | Aimed or area, for each attack? (only when AI-driven units fight beside the player's hero) | Aimed for quick, narrow attacks (a pounce, a lane, a swipe); area for anything that lands on the ground (a lobbed circle). Name the controlled hero's behaviour |
 
@@ -40,14 +45,14 @@ This step is done when every row has an answer.
 
 ## 2. Build the shared pieces once
 
-One set per Mod, shared by every unit, with no unit or Campaign prefix: the slot buffs and validators, the winding buff, the strike and stagger buffs, and their apply and remove effects ([RECIPES.md § Shared](RECIPES.md#shared)). One shared winding buff means a unit with two forecasts never winds up both at once. Done when they compile.
+One set per Mod, shared by every unit, with no unit or Campaign prefix: the slot, gap and quiet buffs and their validators, the hold, the winding buff, the strike and stagger buffs, and their apply and remove effects ([RECIPES.md § Shared](RECIPES.md#shared)). One shared winding buff means a unit with two forecasts never winds up both at once. Done when they compile.
 
 ## 3. Build each forecast
 
 Per attack, in this order ([RECIPES.md § Forecast](RECIPES.md#forecast)):
 
-1. **Ability**: an autocast `CAbilEffectTarget`. Its autocast validators are only unit-behaviour checks (slot free, recovered).
-2. **Commit set**: rechecks the slot, adds any distance check, applies the slot on the target, winding (and an aim buff for the animation) on the caster, and creates the windup persistent.
+1. **Ability**: an autocast `CAbilEffectTarget`. Its autocast validators are only unit-behaviour checks (may commit, recovered).
+2. **Commit set**: rechecks may-commit, adds any distance check, applies the slot (and for melee the gap and the hold) on the target, winding (and an aim buff for the animation) on the caster, and creates the windup persistent.
 3. **Windup persistent** at `TargetUnit` with `ExpireDelay` = windup. Its location is the spot the strike aims at.
 4. **Release set**: removes winding, applies recovery, runs the strike.
 5. **Strike set**, validated by caster alive and not staggered: the shape's search, or the projectile launch.
@@ -70,9 +75,9 @@ The attacker's windup animation and the hit itself always show, so an attack on 
 
 ## 4. Build the driver and the unit
 
-- A melee unit follows the nearest enemy while that enemy's melee slot is free, and circles it otherwise.
+- A melee unit follows the nearest enemy while that enemy has a free melee slot and no quiet, and circles it otherwise. It follows through a gap, so the next attacker is in place when the gap ends.
 - A ranged unit follows the ranged rule.
-- Either kind backs off from an enemy that comes within 2 cells, a melee unit only while another unit holds the slot.
+- Either kind backs off from an enemy that comes within 2 cells, a melee unit only while every slot is taken or the quiet runs.
 - Hold the driver while winding.
 - The unit actor animates the windup and strike from behaviour events.
 
@@ -86,10 +91,28 @@ Place the units against a hero in a flat test Mission and play it. Check, per at
 - the unit holds still through the windup;
 - walking out before the strike takes no damage, and standing in takes the full hit;
 - with kinds (3a): an aimed attack on an ally shows no marker and doesn't hurt the controlled hero standing in it; an area attack shows its marker on any target and hits everyone;
-- melee and ranged units take turns on one target, with a quiet gap;
+- ranged units take turns on one target, with a quiet after each shot;
+- melee: with N + 2 attackers on one target, never more than N windups at once, commits and strikes at least a gap apart, and no commit from a strike (within 0.1 s, the hold's period) until the quiet ends;
+- melee: killing an attacker mid-windup frees only its slot, with no quiet, and the others go on attacking;
 - ranged units hold one cell inside range.
 
 Temporary debug flashes (a different stock model per step, since tint doesn't show on cursor splats) and a raised life pool on the test units help; keep them out of the Mod. Done when the author has seen every check pass.
+
+## 6. What has been seen of overlapping melee
+
+The author played two test maps, each with copies of one melee unit on one hero. The first could switch between one at a time, a quiet per attacker, and waves; the author chose waves at N = 2, gap 0.8 s and quiet 1.5 s. The second held the recipe's melee entries (with N chosen by a test switch). The author was given these checks for it and reported that it all works really well, by eye, with no detail per check:
+
+- two windups overlap with the gap, then the quiet;
+- attackers without a slot close in during the gap, and circle and back off otherwise;
+- killing or staggering an attacker mid-windup removes its marker and strike and frees its slot with no quiet;
+- N = 3.
+
+Nobody has reported:
+
+- the measured time between commits or strikes, or a look for a third windup when two units commit on the same tick;
+- two unit types or two windup lengths on one target, or AI-driven targets.
+
+Melee units standing idle (stalling) in older builds has not been traced. Two candidates, both from reading the data: before the hold, an attacker that died mid-windup left the slot taken for the rest of its duration; and an attacker whose commit set fails its recheck may still spend its cooldown (`TimeUse`).
 
 ## Gotchas
 
@@ -104,3 +127,6 @@ Each cost a test round:
 - **Effect model never shows**: many impact models have only a `Death` clip. Parent the actor on `ModelAnimationStyleOneShot`, which plays it once and destroys the actor.
 - **Ranged units walk into melee**: `move` on the target follows into contact. Order a move to a point one cell inside range on the line to the target (an offset vector, below).
 - **Targets workers or air**: search filters need `Ground` in the required list.
+- **Hits land together**: the gap spaces commits, so it spaces strikes only when the windups match. A 1 s windup committed 0.8 s after a 1.75 s one lands 0.05 s after it. Give every melee forecast that can land on one target the same windup, or lengthen the gap by the difference. (From arithmetic.)
+- **Stack timers**: accounts differ on whether reapplying a stacking buff refreshes every stack's duration, and it hasn't been tested here. The melee slot doesn't depend on it: the hold removes each caster's stack, and `Duration` is only a backstop.
+- **Quiet in the slot's `Duration`**: a Mod built before the hold kept the melee quiet there. Move it to the quiet buff, and change any script that rewrites the slot's `Duration` at run time to rewrite the quiet's.
