@@ -41,7 +41,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
-    "@team-antioch/sc2-asset-catalog": "0.4.0",
+    "@team-antioch/sc2-asset-catalog": "0.6.1",
     "sharp": "^0.35.5",
     "zod": "^4.0.0"
   },
