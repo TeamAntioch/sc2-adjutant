@@ -53,10 +53,10 @@ importers:
         version: 3.2.7(@types/debug@4.1.13)(@types/node@26.6.5)(jiti@1.21.7)(yaml@2.9.1)
     optionalDependencies:
       '@team-antioch/sc2-adjutant-doodad-finder':
-        specifier: 0.2.0
+        specifier: 0.2.1
         version: link:../doodad-finder
       '@team-antioch/sc2-adjutant-set-finder':
-        specifier: 0.2.0
+        specifier: 0.2.1
         version: link:../set-finder
 
   packages/doodad-finder:
@@ -146,7 +146,7 @@ importers:
         specifier: 16.4.5
         version: 16.4.5(@mdx-js/loader@3.1.1)(@mdx-js/react@3.1.1(@types/react@19.2.7)(react@19.2.9))
       '@team-antioch/sc2-adjutant':
-        specifier: ^0.2.0
+        specifier: ^0.2.1
         version: link:../packages/core
       next:
         specifier: 16.4.5
