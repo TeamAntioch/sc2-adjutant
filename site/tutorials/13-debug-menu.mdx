@@ -93,6 +93,20 @@ Claude adds a button to `rush.json`, and asks you to close the test map in the E
 <ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", play: true }}>builds the test map again, with the new button</ToolCall>
 </Claude>
 
+<You>The panel is getting long. Make Enemies a dropdown.</You>
+
+Claude adds one line to `rush.json`, beside `buttons`:
+
+```json
+"dropdowns": ["Enemies"]
+```
+
+<Claude>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", play: true }}>builds the test map with Enemies as a dropdown</ToolCall>
+</Claude>
+
+**Enemies** is now one button, **+ Enemies**. Press it and its list opens beside the panel. Hover over an option to read its description, and click it to run it and close the list. **New Marine** stays a plain button, since its group isn't named.
+
 Every build copies the Mission's map again, so the test is always on your latest terrain. Your own `Ashfall-Relay.SC2Map` never changes, and the test map is under `output/`, which git ignores.
 
 </Objective>

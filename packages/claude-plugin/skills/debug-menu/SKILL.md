@@ -29,13 +29,14 @@ If `build_test_map` isn't among the sc2-adjutant server's tools, the Workspace's
 
    Paths are relative to the spec. The test map must be inside an `output/` folder.
 3. **Call `build_test_map`** with the spec, and `play: true` to run Test Document on it. The map must be closed in the Editor first. Fix every warning about the test's own functions before playing: a name that doesn't exist stops the whole map script.
-4. **Tell the author** how to open the map, if the tool couldn't (its `ComponentList.SC2Components`, not its folder), then which buttons to press, in order, and what to look for. Use the buttons' labels.
+4. **Tell the author** how to open the map, if the tool couldn't (its `ComponentList.SC2Components`, not its folder), then which buttons to press, in order, and what to look for. Use the buttons' labels, with the dropdown for one in a list (`Enemies`, then `3 Zerglings`).
 
 ## Choices
 
 - **`triggers`**: `replace` tests one thing on the map's terrain, with none of the Mission's triggers. `keep` (the default) plays the Mission with the menu over it.
 - **`run` or `trigger`**: a button runs Galaxy statements, or one of the map's own triggers by its Editor name or Identifier. Each `run` is a function of its own and runs as a trigger, so it may declare locals and `Wait`. A trigger run this way has no event responses, and its conditions are checked, so one that reads its event needs a `run` instead.
 - **A number the author would have typed** is a button per value worth trying (`1 Zergling`, `3 Zerglings`, `10 Zerglings`), or a pair that steps it up and down and prints it.
+- **`dropdowns`**: the names of the groups to show as dropdowns, such as `"dropdowns": ["Enemies", "Damage"]`. Each is one row, and picking an option runs it and closes its list. Use them once the menu would be about ten buttons or more, so the panel stays small. Leave a group out, or a button without a group, for what the author presses over and over: a plain button is one press, an option is two. A dropdown has room for 15 options.
 - **A toggle** is one button that flips it and prints the new state, or two buttons when the author will compare the two states.
 - **`base` left out**: adds the menu to a test map another script has just built, such as one with data overrides. Run that script, then `build_test_map`. That map's `MapScript.galaxy` needs its Map Initialization section.
 - **`side`**: `left` or `right` (the default). The panel's Hide button folds it away.

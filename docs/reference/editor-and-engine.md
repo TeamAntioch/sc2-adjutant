@@ -532,3 +532,16 @@ The anim-testbed's `voice` element sends a transmission, and its spec's `new.fac
 ## Dialog control events: one event type per registration
 
 `TriggerAddEventDialogControl(t, c_playerAny, c_dialogControlAny, c_triggerControlEventTypeAny)` never fired in Test Document (test map, 2026-11-24). Blizzard's way works: register one call per event type (`c_triggerControlEventTypeClick`, `Checked`, `SelectionChanged`, `TextChanged`) with `c_invalidDialogControlId` as the control, then branch on `EventDialogControl()`.
+
+## Pulldown dialog controls
+
+What the anim-testbed's dialog does (`packages/plugin-anim-testbed/runtime/testbed.galaxy`): items are added with `DialogControlAddItem`, numbered from 1; `DialogControlGetSelectedItem(control, player)` reads the pick; and a pick fires `c_triggerControlEventTypeSelectionChanged`. Its handler ignores a pick of what is already selected, so it shows nothing about repeats.
+
+**Unproven; needs an in-game check:**
+
+- whether picking the item already selected fires an event;
+- whether `DialogControlClearSelectedItem` in the handler makes the next pick of that item fire one, and what the closed pulldown then shows;
+- whether `DialogControlSelectItem` and `DialogControlClearSelectedItem` fire SelectionChanged themselves;
+- whether an open list turns upwards near the screen's bottom.
+
+An item's text is all `DialogControlAddItem` takes: no native gives one item a tooltip. The control's Tooltip property is for the whole control. The Debug Menu's dropdowns avoid all this by being buttons ([debug-menu.md](./debug-menu.md)).

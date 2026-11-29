@@ -25,6 +25,8 @@ Document too. Otherwise, open the test map's `ComponentList.SC2Components` in th
 - **Hover** over a button to read what it does and what to expect.
 - **Click** it to run it.
 - Buttons can sit under **group** headings.
+- A group can be a **dropdown** instead: one button that opens the group's list beside the panel. Picking an
+  option runs it and closes the list.
 - **Hide** folds the panel away to a small **Debug** button, which brings it back.
 - It floats at the right of the screen, or the left with `"side": "left"`.
 
@@ -62,6 +64,7 @@ A test map is built from a JSON spec, with paths relative to the spec's own fold
     <tr><td><code>script</code></td><td>A <code>.galaxy</code> file with the functions the buttons run</td></tr>
     <tr><td><code>init</code></td><td>A function of the script, with no parameters, called as the map initializes</td></tr>
     <tr><td><code>side</code></td><td><code>right</code>, the default, or <code>left</code></td></tr>
+    <tr><td><code>dropdowns</code></td><td>The names of the groups to show as dropdowns, up to 15 options each</td></tr>
     <tr><td><code>buttons</code></td><td>The buttons, in order</td></tr>
   </tbody>
 </table>

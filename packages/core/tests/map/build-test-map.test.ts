@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildTestMap, readTestMapSpec } from "../../src/map/build-test-map.js";
-import { debugMenuScript, DebugMenuSchema, menuColumns, orderedButtons } from "../../src/triggers/debug-menu.js";
+import { debugMenuScript, DebugMenuSchema, menuColumns, orderedButtons, titleLines } from "../../src/triggers/debug-menu.js";
 import { nativeCallFindings } from "../../src/triggers/native-calls.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 
@@ -65,6 +65,54 @@ describe("the Debug Menu's Galaxy", () => {
     const columns = menuColumns(DebugMenuSchema.parse({ title: "T", buttons: [...many(14), button("Last", { group: "G" })] }).buttons);
     expect(columns.map((column) => column.length)).toEqual([14, 2]);
     expect(() => menuColumns(DebugMenuSchema.parse({ title: "T", buttons: many(61) }).buttons)).toThrow("more buttons than the screen has room for");
+  });
+
+  it("shows a group as one row when it is a dropdown, its options in a list of their own", () => {
+    const menu = DebugMenuSchema.parse({ title: "T", dropdowns: ["Two"], buttons: [["A", "One"], ["B", "Two"], ["C", "Two"], ["D"]].map(([label, group]) => button(label!, { group, run: "Wait(1.0, c_timeGame)" })) });
+    expect(menuColumns(menu.buttons, menu.dropdowns)).toEqual([[{ button: 0 }, { heading: "One" }, { button: 1 }, { dropdown: "Two" }]]);
+    const script = debugMenuScript(menu, (name) => name);
+    expect(script).toContain('dbgm_head[0] = DebugMenu_Button(dbgm_panel, "+ Two", "Opens or closes a list: B, C."');
+    expect(script).toContain('dbgm_button[3] = DebugMenu_Button(dbgm_list[0], "C", "What C does"');
+    // Picking closes the list and runs the option, every time it is pressed.
+    expect(script).toContain("if (control == dbgm_button[i]) { DebugMenu_OpenList(-1); TriggerExecute(dbgm_run[i], true, false); return true; }");
+    expect(nativeCallFindings(script)).toEqual([]);
+  });
+
+  it("opens a dropdown's list beside the panel, no lower than the menu bar", () => {
+    const options = Array.from({ length: 15 }, (_, index) => button(`B${index}`, { group: "G" }));
+    const list = (above: number) => {
+      const buttons = [...Array.from({ length: above }, (_, index) => button(`A${index}`)), ...options];
+      return /dbgm_list\[0\] = DialogCreate\((\d+), (\d+), c_anchorTopRight, (\d+), (\d+), false\)/.exec(debugMenuScript(DebugMenuSchema.parse({ title: "T", dropdowns: ["G"], buttons }), (name) => name))!.slice(1).map(Number);
+    };
+    expect(list(0)).toEqual([280, 720, 320, 140]);
+    expect(list(14)).toEqual([280, 720, 320, 150]);
+  });
+
+  it("leaves room for a title that wraps, on a panel too narrow for it", () => {
+    // Seen in the game on one column: the first wrapped onto the heading under it.
+    expect(titleLines("Dropdown edges", 1)).toBe(2);
+    expect(titleLines("Dropdowns", 1)).toBe(1);
+    expect(titleLines("Dropdown edges", 2)).toBe(1);
+    const rows = (title: string, count: number) => debugMenuScript(DebugMenuSchema.parse({ title, buttons: Array.from({ length: count }, (_, index) => button(`B${index}`)) }), (name) => name);
+    expect(rows("Dropdowns", 1)).toContain('"What B0 does", 220, 30, 70);');
+    expect(rows("Dropdown edges", 1)).toContain('"What B0 does", 220, 30, 104);');
+    expect(rows("Dropdowns", 15)).toContain("DialogCreate(290, 830,");
+    // With the title's second line, a full column is one row too many: two columns, where the title fits on one line.
+    expect(rows("Dropdown edges", 15)).toContain("DialogCreate(520, 786,");
+    expect(() => rows("W".repeat(32), 60)).not.toThrow();
+  });
+
+  it("makes the same Galaxy as before for a menu without dropdowns", () => {
+    const script = debugMenuScript(DebugMenuSchema.parse({ title: "T", buttons: [button("A", { group: "G" })] }), (name) => name);
+    expect(script).not.toMatch(/dbgm_list|dbgm_head|OpenList/);
+  });
+
+  it.each([
+    ["a group no button has", ["Nope"], 1, "No button's group is Nope"],
+    ["a group with more options than fit", ["G"], 16, "has 16 options and room for 15"],
+  ])("refuses a dropdown of %s", (_, dropdowns, count, message) => {
+    const menu = DebugMenuSchema.parse({ title: "T", dropdowns, buttons: Array.from({ length: count }, (_, index) => button(`B${index}`, { group: "G" })) });
+    expect(() => debugMenuScript(menu, (name) => name)).toThrow(message);
   });
 
   it.each([
@@ -130,6 +178,7 @@ describe("a test map", () => {
     ["a map that isn't there with no base", { base: undefined }, "give base"],
     ["a trigger the map doesn't have", { buttons: [{ label: "A", description: "a", trigger: "Nope" }] }, "no trigger named Nope"],
     ["a trigger with the map's replaced", { triggers: "replace", buttons: [{ label: "A", description: "a", trigger: "Send Wave" }] }, 'when triggers is "replace"'],
+    ["a dropdown no button is in", { dropdowns: ["Nope"] }, "No button's group is Nope"],
     ["an init the script doesn't have", { init: "Other" }, "no function void Other ()"],
   ])("refuses %s, writing nothing", async (_, fields, message) => {
     const { spec, map } = await setup(fields);
