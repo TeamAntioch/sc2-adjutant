@@ -7,9 +7,11 @@ name: Publish
 #   - When core's version is already on npm, the job opens or updates the Version Packages pull
 #     request, on the branch changeset-release/main: it runs `pnpm run version-packages`
 #     (scripts/version-packages.mjs): one new version for the public packages and the plugin, its
-#     section in CHANGELOG.md, and the changesets deleted. A pull request made with this workflow's
-#     token starts no other workflow, so the job then starts CI on its branch by hand
-#     (workflow_dispatch is the one event that token can start), which gives it main's required checks.
+#     section in CHANGELOG.md, and the changesets deleted. It pushes the branch and opens the
+#     pull request with the release GitHub App's token (docs/releasing.md), so the pull request's CI
+#     starts by itself. With this workflow's own token its runs would wait for a person to approve
+#     them, and a CI run started by hand (workflow_dispatch) doesn't count towards a pull request's
+#     required checks.
 #   - When it isn't, the Version Packages pull request has just merged, and the plugin has reached
 #     mappers with it. The job runs the build and the tests, then `npm publish --provenance --access
 #     public` for each public package in dependency order, core first (scripts/publish-packages.mjs,
@@ -19,9 +21,10 @@ name: Publish
 #     failed part way can be re-run.
 #
 # Every Monday morning (and by hand: `gh workflow run publish.yml`), it merges the Version Packages
-# pull request, then publishes as above in the same run: a merge made with this workflow's token
-# starts no workflow, so the push it makes wouldn't. No pull request: nothing to do. One whose
-# checks haven't passed: the run fails, so a stuck release shows.
+# pull request, then publishes as above in the same run. It merges with this workflow's own token,
+# whose push starts no workflow, so this run is the only one that publishes. Never merge with the
+# App's token here: its push would start a second run to publish the same version. No pull request:
+# nothing to do. One whose checks haven't passed: the run fails, so a stuck release shows.
 #
 # On a pull request it runs `npm publish --dry-run` for each package instead, which publishes nothing
 # and needs no token, so a bad name, a private package or a missing `files` entry fails before a
@@ -53,11 +56,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      # The Version Packages pull request's branch, and the release's tag.
+      # Merging the Version Packages pull request, and the release's tag. The App's token opens it.
       contents: write
       pull-requests: write
-      # Starting CI on the Version Packages pull request's branch.
-      actions: write
       # npm publishes with the workflow's OIDC token, which also signs the provenance statement.
       id-token: write
     steps:
@@ -68,13 +69,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pr=$(gh pr list --head changeset-release/main --base main --state open --json number,mergeStateStatus --jq '.[0] // empty')
-          if [ -z "$pr" ]; then
+          number=$(gh pr list --head changeset-release/main --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
             echo "No Version Packages pull request: nothing to release."
             exit 0
           fi
-          number=$(jq -r .number <<<"$pr")
-          state=$(jq -r .mergeStateStatus <<<"$pr")
+          # GitHub works the merge state out when it's first asked for, and says UNKNOWN until it has.
+          for _ in 1 2 3 4 5 6; do
+            state=$(gh pr view "$number" --json mergeStateStatus --jq .mergeStateStatus)
+            [ "$state" = UNKNOWN ] || break
+            sleep 10
+          done
           if [ "$state" != CLEAN ]; then
             echo "::error::Version Packages (#$number) can't merge: its merge state is $state (checks failing or still running, or a conflict)."
             exit 1
@@ -112,11 +117,9 @@ jobs:
 
       # Not changesets/action, which builds its pull request's body from each package's own
       # CHANGELOG.md: this repo has one, at the root, and the body is its new section.
-      - name: Open or update the Version Packages pull request
+      - name: Commit the release's versions
         id: version
         if: github.event_name == 'push' && steps.pending.outputs.publish == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           before=$(node -p "require('./packages/core/package.json').version")
           git switch -C changeset-release/main
@@ -130,21 +133,35 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -q -m "Version Packages: $version"
-          git push --force origin changeset-release/main
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Made only now, so nothing that runs the repo's dependencies has the App's token.
+      - name: Get the release App's token
+        id: app
+        if: steps.version.outputs.version
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or update the Version Packages pull request
+        if: steps.version.outputs.version
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # actions/checkout left this workflow's own token in git's config as an extra header, which
+          # git would send instead of the App's: the empty extraheader drops it for this push.
+          git -c http.https://github.com/.extraheader= -c credential.helper= -c credential.helper='!gh auth git-credential' \
+            push --force origin changeset-release/main
           awk '/^## /{n++} n==1' CHANGELOG.md > "$RUNNER_TEMP/body.md"
-          title="Version Packages: $version"
+          title="Version Packages: $VERSION"
           number=$(gh pr list --head changeset-release/main --base main --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh pr edit "$number" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else
             gh pr create --base main --head changeset-release/main --title "$title" --body-file "$RUNNER_TEMP/body.md"
           fi
-          echo "opened=true" >> "$GITHUB_OUTPUT"
-      - name: Run CI on the Version Packages pull request
-        if: steps.version.outputs.opened == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --ref changeset-release/main
 
       # A compile turns placeholder voices into Ogg Vorbis with ffmpeg, as on an author's machine.
       - name: Install ffmpeg
