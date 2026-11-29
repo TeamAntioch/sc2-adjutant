@@ -16,3 +16,8 @@ allowBuilds:
   esbuild: true
   onnxruntime-node: true
   protobufjs: true
+
+# pnpm refuses a version published less than a day ago. Our own packages are adopted as soon as they
+# are released, as .github/dependabot.yml's cooldown has it.
+minimumReleaseAgeExclude:
+  - "@team-antioch/*"
