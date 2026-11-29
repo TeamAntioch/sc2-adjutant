@@ -58,10 +58,11 @@ export const SECTIONS: Section[] = [
   {
     title: "Utilities",
     href: "/utilities/",
-    blurb: "Optional tools a Workspace adds, such as the animation and sound testbed.",
+    blurb: "Optional tools a Workspace adds, such as the animation and sound testbed, and the built-in Debug Menu.",
     pages: [
       { title: "All utilities", href: "/utilities/" },
       { title: "Anim Testbed", href: "/utilities/anim-testbed/" },
+      { title: "Debug Menu", href: "/utilities/debug-menu/" },
     ],
   },
 ];

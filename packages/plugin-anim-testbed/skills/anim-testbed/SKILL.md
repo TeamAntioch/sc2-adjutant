@@ -5,6 +5,8 @@ description: Builds an animation and sound test map from a spec, with a dialog i
 
 The anim-testbed Utility turns one **spec** into a test map. The spec lists the units with their animations, the action sequences to judge and the variations to compare. The map has a trigger dialog: Unit, Sequence and Variation dropdowns, the variation's timeline as a row per element with a bar to scale, Play, Stop, Loop, steppers that move the selected element's start and stop, a box per row that mutes it, and a Send box. Every change in the game is saved to the spec's tuning bank; `--apply` writes the changes into the spec. Build it with `node {{PLUGIN_FOLDER}}/dist/testbed.js <spec.json>`; `--check` validates without writing. The spec format and what the build checks: [README.md]({{PLUGIN_FOLDER}}/README.md). A spec to start from: [examples/stock-units.json]({{PLUGIN_FOLDER}}/examples/stock-units.json).
 
+To try out behaviour instead (upgrades, spawns, a whole fight), use the plugin's `debug-menu` skill. Never add chat commands to a test map.
+
 ## Leading words
 
 - **Action sequence**: something that happens to a unit that you want to judge (an attack, its impact, a hit, a death, a voice line). It is only a name; the spec's optional `sequences` list orders the dropdown, and each unit's `sequences` holds its variations. It is not a model's own sequence (an `.m3` clip), which is an animation.

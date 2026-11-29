@@ -1,0 +1,41 @@
+// build_test_map over MCP: a spec in the Workspace, its test map built and handed to the author, and paths outside it refused.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { connect, copyOf, text } from "./harness.js";
+
+async function setup(fields: Record<string, unknown> = {}) {
+  const root = await copyOf("field");
+  const dir = path.join(root, "missions", "lava-field");
+  const client = await connect(root);
+  const compiled = await client.callTool({ name: "compile_map", arguments: { mission: "lava-field" } });
+  expect(compiled.isError).toBeFalsy();
+  await mkdir(path.join(dir, "tests"), { recursive: true });
+  await writeFile(
+    path.join(dir, "tests", "waves.json"),
+    JSON.stringify({ title: "Waves", base: "../Lava-Field.SC2Map", map: "../output/Waves.SC2Map", buttons: [{ label: "Pause", description: "Waits a second", run: "Wait(1.0, c_timeGame)" }], ...fields }),
+  );
+  return { dir, client };
+}
+
+describe("build_test_map", () => {
+  it("builds the map and hands over playing it", async () => {
+    const { dir, client } = await setup();
+    const reply = await client.callTool({ name: "build_test_map", arguments: { spec: "missions/lava-field/tests/waves.json", play: true } });
+    expect(reply.isError).toBeFalsy();
+    const map = path.join(dir, "output", "Waves.SC2Map");
+    expect(reply.structuredContent).toMatchObject({ map, buttons: 1, warnings: [] });
+    expect((reply.structuredContent as { steps: string[] }).steps.at(-1)).toContain("hover over one");
+    expect(await readFile(path.join(map, "MapScript.galaxy"), "utf8")).toContain("DebugMenu_Start");
+    expect(await readFile(path.join(dir, "Lava-Field.SC2Map", "MapScript.galaxy"), "utf8")).not.toContain("DebugMenu");
+  });
+
+  it("refuses a path that leaves the Workspace", async () => {
+    const { client } = await setup({ map: "../../../../output/Out.SC2Map" });
+    const reply = await client.callTool({ name: "build_test_map", arguments: { spec: "missions/lava-field/tests/waves.json" } });
+    expect(reply.isError).toBe(true);
+    expect(text(reply)).toContain("must be inside the Workspace");
+  });
+});

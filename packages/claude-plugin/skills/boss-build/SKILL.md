@@ -87,6 +87,10 @@ Stone (`nova07`) shows the recipe, in Nova Covert Ops' data:
 - **One damage type per hero**: a hidden buff with a damage response of `ModifyFraction` 0, gated by a validator on the attacker's player, makes a unit immune to one hero (StarCraft II co-op's `MutatorImmunetoPlayer1` and `MutatorImmunetoPlayer2`).
 - **Set pieces**: take the companion under script control for intros, transitions and invulnerable windows, so it doesn't attack what can't be hurt or walk into the arena first.
 
+## Try it in the game
+
+A test map for a boss gets a Debug Menu (the `debug-menu` skill), not chat commands: a button per attack, per phase cut, and for the reset, so the author can judge one thing at a time.
+
 ## Review a built boss
 
 1. **Find the controller and its data.** List the boss's triggers, its unit, abilities, effects and behaviours. Done when every attack in the plan maps to an ability and an order in the controller.

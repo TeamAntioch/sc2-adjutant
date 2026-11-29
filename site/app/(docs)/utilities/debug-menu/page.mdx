@@ -1,0 +1,91 @@
+export const metadata = { title: "Debug Menu" };
+
+# Debug Menu
+
+Some things can only be judged by trying them in the game: whether an upgrade switches a weapon, how an
+attack feels, how many enemies are too many. A **Debug Menu** is a floating panel in a test map with a
+button for each thing to try. Hover over a button and it says what it does, so there are no chat commands
+to type or remember.
+
+It's part of sc2-adjutant, not a Utility, so there's nothing to install or list in your Workspace config.
+
+## Using it
+
+Ask Claude for a test map ("make me a map to try the Marine against Zerglings"). Claude follows the
+[`debug-menu`](/skills/debug-menu/) skill: it writes the test and calls
+[`build_test_map`](/tools/build_test_map/), which copies your Mission's map into its `output/` folder and
+puts the menu in the copy. Your Mission's own map never changes. Where your Host Adapter can, it runs Test
+Document too. Otherwise, open the test map's `ComponentList.SC2Components` in the Editor and choose
+**File > Test Document**.
+
+[A Debug Menu for a test](/tutorials/debug-menu/) walks through one from start to finish.
+
+## The panel
+
+- **Hover** over a button to read what it does and what to expect.
+- **Click** it to run it.
+- Buttons can sit under **group** headings.
+- **Hide** folds the panel away to a small **Debug** button, which brings it back.
+- It floats at the right of the screen, or the left with `"side": "left"`.
+
+Close the test map in the Editor before Claude builds it again: rewriting a map the Editor has open can
+crash it.
+
+## The spec
+
+A test map is built from a JSON spec, with paths relative to the spec's own folder:
+
+```json
+{
+  "title": "Zergling rush",
+  "base": "../Ashfall-Relay.SC2Map",
+  "map": "../output/Rush.SC2Map",
+  "triggers": "replace",
+  "script": "rush.galaxy",
+  "init": "Rush_Init",
+  "buttons": [
+    { "group": "Enemies", "label": "3 Zerglings", "description": "Sends 3 Zerglings at the Marine.", "run": "Rush_Spawn(3)" },
+    { "group": "You", "label": "New Marine", "description": "Puts a fresh Marine at the start.", "run": "Rush_Marine()" }
+  ]
+}
+```
+
+<table className="fields">
+  <thead>
+    <tr><th>Field</th><th>What it is</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>title</code></td><td>What is being tested, the panel's title</td></tr>
+    <tr><td><code>base</code></td><td>The Map Package to copy. Leave it out to add the menu to a test map another script has just built</td></tr>
+    <tr><td><code>map</code></td><td>The test map, a <code>.SC2Map</code> inside an <code>output/</code> folder. With <code>base</code>, anything there is replaced</td></tr>
+    <tr><td><code>triggers</code></td><td><code>keep</code>, the default, plays the map's own triggers with the menu over them. <code>replace</code> runs only the test's script and the menu</td></tr>
+    <tr><td><code>script</code></td><td>A <code>.galaxy</code> file with the functions the buttons run</td></tr>
+    <tr><td><code>init</code></td><td>A function of the script, with no parameters, called as the map initializes</td></tr>
+    <tr><td><code>side</code></td><td><code>right</code>, the default, or <code>left</code></td></tr>
+    <tr><td><code>buttons</code></td><td>The buttons, in order</td></tr>
+  </tbody>
+</table>
+
+Each button has:
+
+<table className="fields">
+  <thead>
+    <tr><th>Field</th><th>What it is</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>label</code></td><td>The button's text, up to 24 characters</td></tr>
+    <tr><td><code>description</code></td><td>What shows on hover, up to 400 characters</td></tr>
+    <tr><td><code>group</code></td><td>The heading it goes under, if any</td></tr>
+    <tr><td><code>run</code></td><td>Galaxy statements. They run in a trigger of their own, so they may Wait</td></tr>
+    <tr><td><code>trigger</code></td><td>In place of <code>run</code>: one of the map's triggers, by its Editor name. Its conditions are checked, and its event responses are empty</td></tr>
+  </tbody>
+</table>
+
+The screen has room for 4 columns of 15 rows, headings counted.
+
+## What it checks
+
+The build refuses a spec with a missing description, a trigger the map doesn't have, an `init` the script
+doesn't define, or a `map` outside an `output/` folder, and writes nothing. It warns of a call in the
+test's script to a function nothing defines, or with the wrong number of arguments: either stops the whole
+map script from loading.

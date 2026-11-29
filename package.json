@@ -39,6 +39,7 @@
     "tune-kept": "pnpm run build && node packages/core/dist/cli/tune-kept.js",
     "edit-terrain": "pnpm run build && node packages/core/dist/cli/edit-terrain.js",
     "texture-usage": "pnpm run build && node packages/core/dist/cli/texture-usage.js",
+    "build-test-map": "pnpm run build && node packages/core/dist/cli/build-test-map.js",
     "paint-region": "pnpm run build && node packages/core/dist/cli/paint-region.js",
     "texture-sheet": "pnpm run build && node packages/core/dist/cli/texture-sheet.js",
     "search-doodads": "pnpm run build && node packages/core/dist/cli/search-doodads.js",

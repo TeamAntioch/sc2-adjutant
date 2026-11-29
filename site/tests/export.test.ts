@@ -81,6 +81,15 @@ describe("the static export", () => {
     for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
   });
 
+  it("has the Debug Menu page under Utilities, which says it needs no install", () => {
+    expect(page("utilities")).toContain('href="/utilities/debug-menu/"');
+    const html = page("utilities/debug-menu");
+    expect(html).toContain('<h2 id="the-spec">The spec</h2>');
+    expect(html).toMatch(/<table class="fields">[\s\S]*<code>buttons<\/code>/);
+    expect(html).toContain("nothing to install");
+    for (const link of ["/tools/build_test_map/", "/skills/debug-menu/", "/tutorials/debug-menu/"]) expect(html).toContain(`href="${link}"`);
+  });
+
   it("folds a long tool call's arguments to their first lines, with a link that opens the rest", () => {
     const html = page("tutorials/height-tuning");
     const call = /<div[^>]*data-tool-call="capture_shots"[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
