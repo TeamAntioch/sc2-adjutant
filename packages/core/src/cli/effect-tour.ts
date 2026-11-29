@@ -10,10 +10,13 @@
 //     writes them), plans its frames from its animations and bounds, and writes batch maps of <n>
 //     effects each (120 by default) into <out>/batch-NN/, with a manifest of their frames.
 //     Glazes are left out: a glaze is a material laid on another model, and draws nothing alone.
-//   npm run effect-tour -- make --folder <folder> --base <map> --out <folder> [--batch <n>] [--only <regex>] [--limit <n>]
+//   npm run effect-tour -- make --folder <folder> --base <map> --out <folder> [--placements <json>] [--batch <n>] [--only <regex>] [--limit <n>]
 //     films every .m3 under <folder>/Assets/Effects instead, models not in the game (Heroes of the
 //     Storm's, converted for StarCraft II): each batch map imports its models, at their paths under
-//     <folder>, and the textures they name, from <folder>/Assets/Textures.
+//     <folder>, and the textures they name, from <folder>/Assets/Textures. --placements names a file
+//     shaped like data/effect-sites.json ({"effects": {<path>: {site, missile?, ribbons?}}}), so
+//     missiles and ribbon models are moved fast as the game's are; a model it doesn't name is
+//     attached at Ref_Origin and moved slowly. A path in it that isn't in <folder> is an error.
 //   npm run effect-tour -- capture <out> [--batches <a>-<b>] [--freeze] [--video] [--redo] [--quit-other-games]
 //     films each batch through the Editor Broker (Test Document; the game's window is
 //     screenshotted at each frame), into <out>/batch-NN/frames/, and writes its index.html. A
@@ -68,6 +71,7 @@ import { withCustomScript } from "../triggers/custom-script.js";
 const USAGE = [
   "Usage: effect-tour base [<folder>]",
   "       effect-tour make --models <folder> --base <map> --out <folder> [--batch <n>] [--only <regex>] [--limit <n>]",
+  "       effect-tour make --folder <folder> --base <map> --out <folder> [--placements <json>] [--batch <n>] [--only <regex>] [--limit <n>]",
   "       effect-tour capture <out> [--batches <a>-<b>] [--freeze] [--video] [--redo] [--quit-other-games]",
   "       effect-tour pick <out> [--batches <a>-<b>]",
   "       effect-tour recut <tour> <out> [--batches <a>-<b>] [--jobs <n>] [--redo]",
@@ -156,6 +160,15 @@ async function storageFiles(folder: string): Promise<Map<string, string>> {
 /** Core's data/effect-sites.json: where the game attaches each effect, and the hosts' attachment points. */
 type EffectSites = { readonly hosts: Readonly<Record<string, { readonly model: string; readonly sites: HostSites }>>; readonly effects: Readonly<Record<string, EffectPlacement>> };
 const effectSites = async (): Promise<EffectSites> => JSON.parse(await readFile(new URL("../../data/effect-sites.json", import.meta.url), "utf8")) as EffectSites;
+/** A --placements file's placements by lower-cased path; throws on one whose model isn't among `models`. */
+export function folderPlacements(text: string, models: readonly string[]): Map<string, EffectPlacement> {
+  const { effects } = JSON.parse(text) as Partial<Pick<EffectSites, "effects">>;
+  if (!effects) throw new Error('A placements file holds {"effects": {<path>: {site, missile?, ribbons?}}}');
+  const known = new Set(models.map((file) => file.toLowerCase()));
+  const strangers = Object.keys(effects).filter((file) => !known.has(file.toLowerCase()));
+  if (strangers.length) throw new Error(`Placed models not in the folder (${strangers.length}): ${strangers.slice(0, 12).join(", ")}${strangers.length > 12 ? ", …" : ""}`);
+  return new Map(Object.entries(effects).map(([file, placement]) => [file.toLowerCase(), placement]));
+}
 /** The tour's host, a Marine: its attachment points, which each effect's site is checked against. */
 const hostSites = async (): Promise<HostSites> => (await effectSites()).hosts["Marine"]!.sites;
 
@@ -185,7 +198,8 @@ async function make(args: string[]): Promise<void> {
   const folder = option(args, "folder");
   const baseMap = option(args, "base");
   const out = option(args, "out");
-  if ((!models && !folder) || !baseMap || !out) throw new Error(USAGE);
+  const placementsFile = option(args, "placements");
+  if ((!models && !folder) || !baseMap || !out || (placementsFile && !folder)) throw new Error(USAGE);
   const size = count(option(args, "batch"), 120, "batch")!;
   const only = option(args, "only");
   const limit = count(option(args, "limit"), undefined, "limit");
@@ -194,8 +208,11 @@ async function make(args: string[]): Promise<void> {
   const gameModels = folder
     ? [...files.entries()].filter(([key]) => key.startsWith("assets/effects/") && key.endsWith(".m3")).map(([, full]) => storagePath(full)!).sort()
     : (JSON.parse(await readFile(new URL("../../data/game-models.json", import.meta.url), "utf8")) as string[]);
-  // A folder's models aren't the game's: no actor says where to attach them, so they go at Ref_Origin.
-  const placements = folder ? {} : (await effectSites()).effects;
+  // A folder's models aren't the game's: no actor says where to attach them, so they go at Ref_Origin
+  // unless a --placements file says otherwise.
+  const placements = placementsFile
+    ? folderPlacements(await readFile(placementsFile, "utf8"), gameModels)
+    : new Map(folder ? [] : Object.entries((await effectSites()).effects).map(([file, placement]) => [file.toLowerCase(), placement]));
   const host = await hostSites();
   const effects: TourEffect[] = [];
   const missing: string[] = [];
@@ -212,7 +229,7 @@ async function make(args: string[]): Promise<void> {
     try {
       const data = new Uint8Array(await readFile(found));
       const { min, max } = readM3Footprint(data);
-      const placement = placements[file];
+      const placement = placements.get(file.toLowerCase());
       effects.push({ file, sequences: readM3Sequences(data), min, max, ...(placement ? { placement } : {}) });
     } catch (error) {
       unreadable.push(`${file} (${(error as Error).message})`);
