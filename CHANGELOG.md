@@ -2,6 +2,12 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.2.1 (2026-11-29)
+
+### Fixes
+
+- **Faster trigger writing.** Writing, rewriting and outlining a trigger read the libraries' presets and function names once, not on every write ([#179](https://github.com/TeamAntioch/sc2-adjutant/pull/179)).
+
 ## 0.2.0 (2026-11-28)
 
 ### Features

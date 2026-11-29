@@ -20,7 +20,7 @@
     "@mdx-js/react": "3.1.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@next/mdx": "16.4.5",
-    "@team-antioch/sc2-adjutant": "^0.2.0",
+    "@team-antioch/sc2-adjutant": "^0.2.1",
     "next": "16.4.5",
     "react": "19.2.9",
     "react-dom": "19.2.9"
