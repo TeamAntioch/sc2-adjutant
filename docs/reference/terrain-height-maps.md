@@ -103,6 +103,12 @@ ShakurasCity2, `-level 28%,100%` zeroes a quarter of the tile, while the same 28
 height zeroes almost nothing. The research's `scrush` (level 28%) is the tuner's `crush:25`, and
 `scrush2` (level 34%) is `crush:43`.
 
+**Fold crush** turns only the top of the height upside down. With *c* the level the highest *m*% starts
+at, every value above *c* becomes 2*c* − value; then the gaps' share is crushed as above and *c* goes to the stock top. The
+base shows in the gaps and on the tallest stones' tops, with a rim of stone between. The second share
+is what is flipped, not what reaches 0: on ShakurasCity2, 25/20 puts 27% of the tile at 0 (the gaps, plus
+about 2% of tops) and 25/40 puts 40%.
+
 ## Taste: what the author picked (that map, 2026-11-27)
 
 - **Crush, for a texture the ground should grow through.** ShakurasCity2 over BelShirGrassLightEx2
@@ -114,6 +120,12 @@ height zeroes almost nothing. The research's `scrush` (level 28%) is the tuner's
   sits on the tops and the stone reads as sunken, with deep, dark crevices. The author: "we can
   do cool things with the inverted crush, though. That actually gives us a ton of depth to a
   texture." It is a look of its own, not a fix.
+- **Fold crush, for mossy stone** (2026-11-30, ShakurasCity2 over BelShirGrassLightEx2 on
+  AiurTempleJungle, BelShirSunset light, judged from captured strips). `fold-crush:25/40` is the author's pick: grass in the cracks
+  and moss on the bigger stones, with more even coverage than the inverted crush. 25/20 showed little moss on
+  the tops. Cutting the tops straight to 0 instead of flipping them (the highest 10% or 20%) was tried beside it and dropped: at
+  20% the stones broke into small dark fragments. Fold crush has less depth than the inverted crush,
+  whose dark crevices it fills with the base.
 - The hard clump outlines ShakurasCity2 first showed on that map came from the variety painter's
   rules (small patches, full-strength cores, short fades), not from its height. Most of its texels
   were painted at 3-7/15, with the grass under them.

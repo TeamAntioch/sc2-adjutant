@@ -2,7 +2,7 @@
 // flattening a tile's broad bands and crushing a share of it to 0.
 import { describe, expect, it } from "vitest";
 
-import { correlation, crushShare, downsampled, flattenBands, type Height, integrateNormal, inverted, readRed, wrapBlur, zeroShare } from "../heights.ts";
+import { foldShare, correlation, crushShare, downsampled, flattenBands, type Height, integrateNormal, inverted, readRed, wrapBlur, zeroShare } from "../heights.ts";
 
 const SIZE = 64;
 
@@ -99,5 +99,16 @@ describe("downsampled", () => {
   it("averages each block, as a mip level does", () => {
     const { values } = downsampled({ size: 2, values: Float32Array.from([0, 1, 0.5, 0.5]) }, 1);
     expect(values[0]).toBeCloseTo(0.5);
+  });
+});
+
+describe("foldShare", () => {
+  const ramp: Height = { size: 10, values: Float32Array.from({ length: 100 }, (_, i) => i / 99) };
+
+  it("fold: the gaps at 0, the crest at top, and the highest texels falling as steeply as they rose", () => {
+    const { values } = foldShare(ramp, 0.25, 0.2, 0.9);
+    expect(values[25]).toBe(0);
+    expect(values[80]).toBeCloseTo(0.9, 5);
+    expect(values[99]).toBeCloseTo(values[61]!, 5);
   });
 });

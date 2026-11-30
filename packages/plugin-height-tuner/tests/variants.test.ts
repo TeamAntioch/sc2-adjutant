@@ -20,9 +20,20 @@ describe("parseVariants", () => {
     expect(variantSuffix(scaled!)).toBe("Crush25S2O0p3");
   });
 
+  it("reads a fold's gaps and tops, and refuses one without both", () => {
+    const [, fold] = parseVariants("fold-crush:25/20");
+    expect(fold).toEqual({ kind: "fold-crush", share: 0.25, tops: 0.2 });
+    expect(variantName(fold!)).toBe("fold-crush:25/20");
+    expect(variantLabel(fold!)).toBe("fold crush 25% / 20%");
+    expect(variantSuffix(fold!)).toBe("FoldCrush25T20");
+    expect(() => parseVariants("fold-crush:25")).toThrow(/two %/);
+    expect(() => parseVariants("crush:25/10")).toThrow(/second %/);
+    expect(() => parseVariants("fold-crush:60/40")).toThrow(/less than 100/);
+  });
+
   it("refuses a crush without its share, a share on another kind, a repeat and more than 7 strips", () => {
     expect(() => parseVariants("crush")).toThrow(/% of the tile/);
-    expect(() => parseVariants("flat:20")).toThrow(/only crush/);
+    expect(() => parseVariants("flat:20")).toThrow(/only the crushes/);
     expect(() => parseVariants("crush:25,crush:25")).toThrow(/twice/);
     expect(() => parseVariants("crush:10,crush:20,crush:30,crush:40,crush:50,crush:60,crush:70")).toThrow(/holds 7/);
     expect(() => parseVariants("bumpy")).toThrow(/isn't a variant/);

@@ -51,7 +51,7 @@ runs all of it, with one subagent per texture when there are several.
 
 ## Variants
 
-A variant is a word: `<kind>[:<% at 0>][*<HeightMapScale>][+<HeightMapOffset>]`. The default list is
+A variant is a word: `<kind>[:<% at 0>[/<% tops>]][*<HeightMapScale>][+<HeightMapOffset>]`. The default list is
 `stock,crush:15,crush:25,crush:40,inverted-crush:15,inverted-crush:25,inverted-crush:40`. A map holds 7
 strips: its texture set's 8 textures, less the base. `stock` is always the first strip.
 
@@ -60,6 +60,7 @@ strips: its texture set's 8 textures, less the base. `stock` is always the first
 | `stock` | The texture's own normal map. With a scale or offset, a copy with only those changed |
 | `crush:<n>` | The source height with the tile's broad bands flattened, then the lowest *n*% of the tile at 0 and the rest stretched up to the stock top. The base texture grows in the gaps between the stones |
 | `inverted-crush:<n>` | The same, upside down: the highest *n*% (the stone tops) at 0. The base sits on the tops and the stone reads as sunken, with deep crevices |
+| `fold-crush:<n>/<m>` | `crush:<n>`, with only the highest *m*% of the tile turned upside down: the height rises to the stock top where that *m*% starts, then falls as steeply as it rose. The base grows in the gaps and, as moss, on the tops of the tallest stones, with a rim of stone between. The flip puts only part of the *m*% at 0: on ShakurasCity2, `fold-crush:25/20` has 27% of the tile at 0 and `fold-crush:25/40` has 40% |
 | `flat` | The source height with the broad bands flattened, at the stock top |
 | `relevel` | The source height stretched to 0..1 |
 

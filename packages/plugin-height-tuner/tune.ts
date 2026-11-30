@@ -16,7 +16,7 @@ import { DEFAULT_VARIANTS, parseVariants } from "./variants.ts";
 
 const USAGE = `Usage: node dist/tune.js <Mission blueprint.json> <texture> [--base <texture>] [--variants <list>] [--pitch <degrees>] [--install <StarCraft II folder>]
   --base      the texture under the strips (default ${DEFAULT_BASE})
-  --variants  comma-separated, each <kind>[:<% at 0>][*<scale>][+<offset>], kinds stock, crush, inverted-crush, flat, relevel
+  --variants  comma-separated, each <kind>[:<% at 0>[/<% tops>]][*<scale>][+<offset>], kinds stock, crush, inverted-crush, fold-crush (as fold-crush:<% gaps at 0>/<% tops flipped>), flat, relevel
               (default ${DEFAULT_VARIANTS}); stock is always the first strip, and a map holds 7`;
 
 async function main(): Promise<void> {

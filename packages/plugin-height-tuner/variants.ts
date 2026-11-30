@@ -1,6 +1,6 @@
 // The candidate heights a test map compares, one strip each. A variant is written as a word:
 //
-//   <kind>[:<% at 0>][*<HeightMapScale>][+<HeightMapOffset>]
+//   <kind>[:<% at 0>[/<% tops>]][*<HeightMapScale>][+<HeightMapOffset>]
 //
 // stock                     the texture as the game has it (always the first strip)
 // stock*2                   its own height at HeightMapScale 2
@@ -12,20 +12,24 @@
 // for each texture from its own height (a quantile), so it means the same on any texture. On
 // ShakurasCity2, crush:25 is the research's level 28% (scrush, the author's pick) and crush:43 its
 // level 34% (scrush2).
+// fold-crush:25/40          crush:25 with only the highest 40% of the tile turned upside down: the base grows in the
+//                           gaps and on the tallest stones' tops
 // flat                      only the tile's broad bands taken out
 // relevel                   the stock height stretched to 0..1
 //
 // Each variant but a stock one with no scale or offset is a CTerrainTex copy of its own.
 
-import { crushShare, type Height, inverted, levelled, scaled } from "./heights.ts";
+import { crushShare, foldShare, type Height, inverted, levelled, scaled } from "./heights.ts";
 
-export const VARIANT_KINDS = ["stock", "crush", "inverted-crush", "flat", "relevel"] as const;
+export const VARIANT_KINDS = ["stock", "crush", "inverted-crush", "fold-crush", "flat", "relevel"] as const;
 export type VariantKind = (typeof VARIANT_KINDS)[number];
 
 export type Variant = {
   readonly kind: VariantKind;
-  /** crush and inverted-crush: the share of the tile, 0..1, that goes to 0. */
+  /** Every crush: the share of the tile, 0..1, that goes to 0 (fold-crush: the gaps' share). */
   readonly share?: number;
+  /** fold-crush: the share of the tile, the highest, turned upside down. */
+  readonly tops?: number;
   readonly scale?: number;
   readonly offset?: number;
 };
@@ -36,7 +40,7 @@ export const DEFAULT_VARIANTS = "stock,crush:15,crush:25,crush:40,inverted-crush
 /** A test map's set holds 8 textures: the base, then a strip each. */
 export const MAX_VARIANTS = 7;
 
-const WORD = /^(stock|crush|inverted-crush|flat|relevel)(?::(\d+(?:\.\d+)?))?(?:\*(\d+(?:\.\d+)?))?(?:\+(-?\d+(?:\.\d+)?))?$/;
+const WORD = /^(stock|crush|inverted-crush|fold-crush|flat|relevel)(?::(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?)?(?:\*(\d+(?:\.\d+)?))?(?:\+(-?\d+(?:\.\d+)?))?$/;
 
 /** The variants of a comma-separated list, stock first whether it's named or not. Throws on a word it can't read. */
 export function parseVariants(list: string): Variant[] {
@@ -57,14 +61,18 @@ export function parseVariants(list: string): Variant[] {
 function parseVariant(word: string): Variant {
   const match = WORD.exec(word);
   if (!match) throw new Error(`${JSON.stringify(word)} isn't a variant: write <kind>[:<% at 0>][*<scale>][+<offset>], with a kind of ${VARIANT_KINDS.join(", ")}`);
-  const [, kind, share, scale, offset] = match as unknown as [string, VariantKind, string?, string?, string?];
-  const crushing = kind === "crush" || kind === "inverted-crush";
+  const [, kind, share, tops, scale, offset] = match as unknown as [string, VariantKind, string?, string?, string?, string?];
+  const topped = kind === "fold-crush";
+  const crushing = topped || kind === "crush" || kind === "inverted-crush";
   if (crushing && share === undefined) throw new Error(`${word}: a ${kind} needs the % of the tile that goes to 0 (as crush:25)`);
-  if (!crushing && share !== undefined) throw new Error(`${word}: only crush and inverted-crush take a %`);
+  if (!crushing && share !== undefined) throw new Error(`${word}: only the crushes take a %`);
+  if (topped !== (tops !== undefined)) throw new Error(topped ? `${word}: a ${kind} needs two %, the gaps' and the tops' (as ${kind}:25/20)` : `${word}: only fold-crush takes a second %`);
   if (share !== undefined && !(Number(share) > 0 && Number(share) < 100)) throw new Error(`${word}: the share at 0 is a % between 0 and 100`);
+  if (tops !== undefined && !(Number(tops) > 0 && Number(share) + Number(tops) < 100)) throw new Error(`${word}: the gaps' and the tops' % are each above 0 and come to less than 100 together`);
   return {
     kind,
     ...(share !== undefined ? { share: Number(share) / 100 } : {}),
+    ...(tops !== undefined ? { tops: Number(tops) / 100 } : {}),
     ...(scale !== undefined ? { scale: Number(scale) } : {}),
     ...(offset !== undefined ? { offset: Number(offset) } : {}),
   };
@@ -77,7 +85,7 @@ export const needsNormalMap = (variant: Variant): boolean => variant.kind !== "s
 
 /** The variant as its word: `crush:28*2`. */
 export function variantName(variant: Variant): string {
-  const share = variant.share !== undefined ? `:${round(variant.share * 100)}` : "";
+  const share = variant.share !== undefined ? `:${round(variant.share * 100)}${variant.tops !== undefined ? `/${round(variant.tops * 100)}` : ""}` : "";
   const scale = variant.scale !== undefined ? `*${variant.scale}` : "";
   const offset = variant.offset !== undefined ? `+${variant.offset}` : "";
   return `${variant.kind}${share}${scale}${offset}`;
@@ -85,7 +93,7 @@ export function variantName(variant: Variant): string {
 
 /** The variant for a person: `crush 28%, scale 2`. */
 export function variantLabel(variant: Variant): string {
-  const parts = [`${variant.kind.replace("-", " ")}${variant.share !== undefined ? ` ${round(variant.share * 100)}%` : ""}`];
+  const parts = [`${variant.kind.replace("-", " ")}${variant.share !== undefined ? ` ${round(variant.share * 100)}%${variant.tops !== undefined ? ` / ${round(variant.tops * 100)}%` : ""}` : ""}`];
   if (variant.scale !== undefined) parts.push(`scale ${variant.scale}`);
   if (variant.offset !== undefined) parts.push(`offset ${variant.offset}`);
   return parts.join(", ");
@@ -94,7 +102,7 @@ export function variantLabel(variant: Variant): string {
 /** The variant in a CTerrainTex id or file name: `Crush28S2`. */
 export function variantSuffix(variant: Variant): string {
   const kind = variant.kind.split("-").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("");
-  const share = variant.share !== undefined ? String(round(variant.share * 100)).replace(".", "p") : "";
+  const share = variant.share !== undefined ? String(round(variant.share * 100)).replace(".", "p") + (variant.tops !== undefined ? `T${String(round(variant.tops * 100)).replace(".", "p")}` : "") : "";
   const scale = variant.scale !== undefined ? `S${String(variant.scale).replace(".", "p")}` : "";
   const offset = variant.offset !== undefined ? `O${String(variant.offset).replace(".", "p").replace("-", "m")}` : "";
   return `${kind}${share}${scale}${offset}`;
@@ -109,6 +117,8 @@ export function variantRecipe(variant: Variant): string {
       return `the stones kept; the lowest ${round(variant.share! * 100)}% of the tile at 0, where the base texture grows in the gaps`;
     case "inverted-crush":
       return `the height upside down; the highest ${round(variant.share! * 100)}% of the tile (the stone tops) at 0, so the base sits on them and the stone reads as sunken`;
+    case "fold-crush":
+      return `the lowest ${round(variant.share! * 100)}% of the tile at 0, and only the highest ${round(variant.tops! * 100)}% upside down, so the base grows in the gaps and on the tallest stones' tops`;
     case "flat":
       return "the tile's broad light and dark bands taken out, the stones kept";
     case "relevel":
@@ -134,6 +144,8 @@ export function variantHeight(variant: Variant, source: Height, flattened: Heigh
       return crushShare(flattened, variant.share!, top);
     case "inverted-crush":
       return crushShare(inverted(flattened), variant.share!, top);
+    case "fold-crush":
+      return foldShare(flattened, variant.share!, variant.tops!, top);
   }
 }
 
