@@ -69,6 +69,8 @@ export type EffectPlan = {
   readonly lead: number;
   /** The host's attachment point it is attached at. */
   readonly site: string;
+  /** Whether the host is hidden: a missile or a model with ribbons, which the host stands in the way of. */
+  readonly hideHost: boolean;
   /** Half its Death, when the death frame is taken; 0 when it has none. */
   readonly death: number;
   /**
@@ -151,7 +153,8 @@ const round = (value: number): number => Math.round(value * 100) / 100;
  * as Birth ends, or at once when it has no Birth either.
  * It is attached where the game attaches it (attachSite), and the camera looks at that point. A
  * missile or a model with ribbons moves fast (FAST_SPEED for FAST_MOVE seconds) with the camera
- * pulled back and following, so a trail has room to form.
+ * pulled back and following, so a trail has room to form, and its host hidden, which would stand
+ * in its way.
  * `firstStop` is the first stop number; the plan numbers its frames on from it.
  */
 export function planEffect(effect: TourEffect, firstStop: number, hostSites?: HostSites): EffectPlan {
@@ -176,7 +179,8 @@ export function planEffect(effect: TourEffect, firstStop: number, hostSites?: Ho
   const labels: EffectShotLabel[] = [...(birth ? (["birth"] as const) : []), "stand", ...(moves ? (["moving"] as const) : []), "after-destroy", ...(death ? (["death"] as const) : [])];
   const stops = { birth: 0, stand: 0, moving: 0, "after-destroy": 0, death: 0 };
   labels.forEach((label, n) => (stops[label] = firstStop + n));
-  const fast = moves && Boolean(effect.placement?.missile || effect.placement?.ribbons);
+  const hideHost = Boolean(effect.placement?.missile || effect.placement?.ribbons);
+  const fast = moves && hideHost;
   const moveDistance = fast ? Math.max(distance, FAST_DISTANCE) : distance;
   const site = attachSite(effect.placement, hostSites);
   return {
@@ -190,6 +194,7 @@ export function planEffect(effect: TourEffect, firstStop: number, hostSites?: Ho
     moveDistance,
     lead: moves ? round(moveDistance * 0.21) : 0,
     site,
+    hideHost,
     death: death ? round(Math.min(MAX_PART, Math.max(death.durationMs / 2000, 0.1))) : 0,
     play,
     loop,
@@ -252,7 +257,7 @@ export const DEFAULT_HOLD = 1.5;
 export type EffectTourOptions = {
   /** Where on the map the pad is, in cells. */
   readonly pad?: readonly [number, number];
-  /** The unit the effects are attached to; a Marine by default, which also shows their scale. */
+  /** The unit the effects are attached to; a Marine by default, which also shows the scale of those it isn't hidden for. */
   readonly host?: string;
   /** The host player's colour index, for the parts that take team colour; 8 (light pink) by default. */
   readonly teamColor?: number;
@@ -293,7 +298,7 @@ export function effectTourScript(batch: EffectBatch, options: EffectTourOptions 
   const data = batch.plans.map((plan, i) =>
     [
       `    fxModel[${i}] = ${galaxyString(batch.ids[i]!)}; fxPlay[${i}] = ${galaxyString(plan.play)}; fxLoop[${i}] = ${galaxyString(animProps(plan.loop))};`,
-      `fxSite[${i}] = ${galaxyString(plan.site)}; fxFast[${i}] = ${plan.fast ? "true" : "false"};`,
+      `fxSite[${i}] = ${galaxyString(plan.site)}; fxFast[${i}] = ${plan.fast ? "true" : "false"}; fxHide[${i}] = ${plan.hideHost ? "true" : "false"};`,
       `fxBirth[${i}] = ${fx(plan.birth)}; fxStand[${i}] = ${fx(plan.standShot)}; fxMove[${i}] = ${fx(plan.move)}; fxMoveCells[${i}] = ${fx(plan.moveCells)}; fxDeath[${i}] = ${fx(plan.death)};`,
       `fxDistance[${i}] = ${fx(plan.distance)}; fxHeight[${i}] = ${fx(plan.height)}; fxMoveDistance[${i}] = ${fx(plan.moveDistance)}; fxLead[${i}] = ${fx(plan.lead)};`,
       `fxShot[${i}][0] = ${plan.stops.birth}; fxShot[${i}][1] = ${plan.stops.stand}; fxShot[${i}][2] = ${plan.stops.moving}; fxShot[${i}][3] = ${plan.stops["after-destroy"]}; fxShot[${i}][4] = ${plan.stops.death};`,
@@ -312,6 +317,7 @@ string[fxCount] fxPlay;
 string[fxCount] fxLoop;
 string[fxCount] fxSite;
 bool[fxCount] fxFast;
+bool[fxCount] fxHide;
 fixed[fxCount] fxMoveDistance;
 fixed[fxCount] fxLead;
 fixed[fxCount] fxBirth;
@@ -349,8 +355,13 @@ void FxTour_Shot(int stop) {
     }
 }
 
-// Puts the host back on the pad, clears every particle left over, and points the camera.
+// Puts the host back on the pad, hidden or not, clears every particle left over, and points the camera.
 void FxTour_Reset(int i) {
+    if (fxHide[i]) {
+        ActorSend(libNtve_gf_MainActorofUnit(fxHost), libNtve_gf_SetOpacity(0.0, 0.0));
+    } else {
+        ActorSend(libNtve_gf_MainActorofUnit(fxHost), libNtve_gf_SetOpacity(1.0, 0.0));
+    }
     ActorWorldParticleFXDestroy();
     UnitSetPosition(fxHost, fxPad, false);
     UnitSetFacing(fxHost, 270.0, 0.0);
