@@ -2,6 +2,12 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.3.1 (2026-11-30)
+
+### Fixes
+
+- The effect tour hides the Marine for missiles and models with ribbons, so it no longer stands in their way ([#207](https://github.com/TeamAntioch/sc2-adjutant/pull/207)).
+
 ## 0.3.0 (2026-11-29)
 
 ### Features
