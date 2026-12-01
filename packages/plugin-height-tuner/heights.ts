@@ -215,6 +215,17 @@ export function levelAtShare({ values }: Height, share: number): number {
 /** `height` with `share` of its texels (the lowest) crushed to 0, the rest stretched to 0..`top`. */
 export const crushShare = (height: Height, share: number, top: number): Height => crush(height, levelAtShare(height, share), top);
 
+/**
+ * `height` with its lowest `gaps` share of texels at 0 and only its highest `tops` share turned upside
+ * down: it rises to `top` at the level `tops` starts, and above that falls as steeply as it rose, so
+ * the base texture shows in the gaps and, where the fall reaches far enough, on the tops.
+ */
+export function foldShare(height: Height, gaps: number, tops: number, top: number): Height {
+  const [low, crest] = [levelAtShare(height, gaps), levelAtShare(height, 1 - tops)];
+  const span = crest - low;
+  return { size: height.size, values: height.values.map((value) => (span <= 0 ? 0 : (top * Math.max(0, (value > crest ? 2 * crest - value : value) - low)) / span)) };
+}
+
 /** `height` upside down: its highs low and its lows high. */
 export const inverted = ({ size, values }: Height): Height => ({ size, values: values.map((value) => 1 - value) });
 

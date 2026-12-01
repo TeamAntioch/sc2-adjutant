@@ -129,6 +129,21 @@ Claude publishes the page as in [Reviewing stills in game](/tutorials/still-revi
   <figcaption>Inverted crush 25%, the same half: the grass sits on the stone tops, and the stone reads as sunken, with deep crevices.</figcaption>
 </figure>
 
+A third look has both: grass in the gaps, and moss on the stones. `fold-crush:25/40` is `crush:25` with only the highest 40% of the tile turned upside down. The default list doesn't have it, so ask for it:
+
+<You>Show me a strip with moss on the stones as well as in the gaps.</You>
+
+```sh
+node node_modules/@team-antioch/sc2-adjutant-height-tuner/dist/tune.js missions/ashfall-relay/blueprint.json ShakurasCity2 --variants crush:25,inverted-crush:25,fold-crush:25/20,fold-crush:25/40
+```
+
+Claude captures and reviews these strips as a new set, as the next objective does. The first number is the share of the tile in the gaps, at 0. The second is the share that is flipped, and a bigger one grows moss on more stones. Only the tallest part of it falls all the way to 0, so the moss fades in towards each stone's top.
+
+<figure>
+  <img src="/height-tuning/fold25-40.jpg" alt="Fold crush 25% / 40% at 50-100%: stones with grass in the cracks between them, and green on the tops of the bigger stones inside a rim of stone" />
+  <figcaption>Fold crush 25% / 40%, the same half: grass in the cracks, and moss on the bigger stones.</figcaption>
+</figure>
+
 Claude reads your feedback back and sums it up, one line per strip you left feedback on. On a Mission of their own, the author picked `crush:25` for this stone over this grass ("exactly what I'm looking for"), and kept the inverted crush in mind as a way to give a texture depth.
 
 </Objective>

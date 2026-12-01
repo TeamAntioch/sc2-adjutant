@@ -101,7 +101,7 @@ describe("the static export", () => {
 
   it("shows the height-tuning tutorial's Still Review page, with its screenshots beside it", () => {
     const images = [...page("tutorials/height-tuning").matchAll(/<img [^>]*src="(\/height-tuning\/[^"]+)"/g)].map((m) => m[1]!);
-    expect(images).toEqual(["/height-tuning/page.jpg", "/height-tuning/crush25.jpg", "/height-tuning/inverted25.jpg"]);
+    expect(images).toEqual(["/height-tuning/page.jpg", "/height-tuning/crush25.jpg", "/height-tuning/inverted25.jpg", "/height-tuning/fold25-40.jpg"]);
     for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
   });
 
