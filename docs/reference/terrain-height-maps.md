@@ -130,11 +130,10 @@ about 2% of tops) and 25/40 puts 40%.
   rules (small patches, full-strength cores, short fades), not from its height. Most of its texels
   were painted at 3-7/15, with the grass under them.
 
-## What sc2-adjutant can't do yet
+## Carrying a pick into a Campaign
 
-- A Mission Blueprint has no catalog entries and no height declaration. A tuned texture reaches a
-  Mission only through a hand-made map-local `TerrainTexData.xml` entry and normal map, or a Campaign
-  Mod Generic Entry with the normal map in the Asset Mod.
-- A tuned normal map is derived from Blizzard's file, so it isn't committed (ADR-0027), and the
-  `game` Asset Source takes only a model's member. A declared height would need a derived step
-  that makes the normal map on each machine from the stock one.
+A tuned texture is an Asset Mod file and a Campaign Mod entry, like any custom texture: the Asset
+Mod makes the normal map on each machine from the stock one with the `height` step, so Blizzard's
+file stays out of git (ADR-0027), and the Campaign Mod declares the CTerrainTex copy that names it.
+A Mission names the copy in its textures or a texture set. The tuner's `tune.json` gives both
+declarations for each strip ([asset-sources.md](./asset-sources.md#tuned-terrain-heights)).

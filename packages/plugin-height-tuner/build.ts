@@ -14,18 +14,29 @@ import path from "node:path";
 
 import {
   compileMission,
-  decodeDds,
-  ddsLayout,
-  recolourDdsAt,
+  extract,
+  filesByLowerPath,
+  findExtracted,
+  gameFile,
+  heightOf,
+  meanOf,
+  needsNormalMap,
+  readNormalHeights,
+  type RedReading,
   TEXELS_PER_CELL,
+  type Variant,
+  variantLabel,
+  variantName,
+  variantRecipe,
+  variantSuffix,
+  withHeight,
   workspaceFor,
   writeT3SyncTextureInfo,
   writeT3TextureMasks,
+  zeroShare,
 } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
-import { correlation, downsampled, flattenBands, type Height, integrateNormal, meanOf, readRed, type RedReading, redHeight, zeroShare } from "./heights.ts";
-import { CATALOG_PATTERNS, extract, filesByLowerPath, findExtracted, gameFile, readCatalogs, stockHeightMapEnabled, stockTexture, type StockTexture } from "./stock.ts";
-import { needsNormalMap, type Variant, variantHeight, variantLabel, variantName, variantRecipe, variantSuffix } from "./variants.ts";
+import { CATALOG_PATTERNS, readCatalogs, stockHeightMapEnabled, stockTexture, type StockTexture } from "./stock.ts";
 
 /** The texture the strips are painted over unless told otherwise: the Bel'Shir grass the first texture was tuned on. */
 export const DEFAULT_BASE = "BelShirGrassLightEx2";
@@ -82,7 +93,18 @@ export type StripReport = {
   readonly zeroShare: number;
   /** [left, bottom, right, top] in cells: weight 0 at the left, 15/15 at the right. */
   readonly rect: readonly [number, number, number, number];
+  /**
+   * To carry the variant into a Campaign: its CTerrainTex as a Generic Entry for the Campaign Mod's
+   * `entries`, and, for a variant with a height of its own, its normal map as an asset for the
+   * Asset Mod's `assets`. Unset for the stock strip, which is the game's own texture.
+   */
+  readonly campaign?: { readonly entry: GenericTextureEntry; readonly asset?: HeightAsset };
 };
+
+/** A CTerrainTex as a Mod Blueprint's Generic Entry. */
+export type GenericTextureEntry = { readonly catalog: "TerrainTex"; readonly class: "CTerrainTex"; readonly id: string; readonly fields: Readonly<Record<string, string>> };
+/** A normal map as an Asset Mod's asset, made on each machine from the stock one by the height step. */
+export type HeightAsset = { readonly path: string; readonly source: { readonly derived: "height"; readonly from: { readonly game: string }; readonly height: string } };
 
 export type TuneReport = {
   readonly texture: string;
@@ -166,20 +188,41 @@ export const variantNormalPath = (texture: string, variant: Variant): string => 
 
 const xmlAttribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
+/** Whether a variant is a CTerrainTex copy of its own: any but the plain stock one. */
+const ownsEntry = (variant: Variant): boolean => needsNormalMap(variant) || variant.scale !== undefined || variant.offset !== undefined;
+
+/** A variant's CTerrainTex fields: the stock entry's that make it look and blend as the stock one does, with `normalMap` (when it has a height of its own), its scale and offset. */
+function variantFields(stock: StockTexture, variant: Variant, normalMap: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const name of COPIED_FIELDS) if (stock.fields[name] !== undefined) fields[name] = stock.fields[name]!;
+  if (needsNormalMap(variant)) fields.Normalmap = normalMap;
+  if (variant.scale !== undefined) fields.HeightMapScale = String(variant.scale);
+  if (variant.offset !== undefined) fields.HeightMapOffset = String(variant.offset);
+  return fields;
+}
+
 /** The map-local TerrainTexData.xml: a full copy of the stock entry per variant, with its own normal map, scale and offset. */
 export function variantCatalog(stock: StockTexture, variants: readonly Variant[]): string {
-  const entries = variants
-    .filter((variant) => needsNormalMap(variant) || variant.scale !== undefined || variant.offset !== undefined)
-    .map((variant) => {
-      const fields: Record<string, string> = {};
-      for (const name of COPIED_FIELDS) if (stock.fields[name] !== undefined) fields[name] = stock.fields[name]!;
-      if (needsNormalMap(variant)) fields.Normalmap = variantNormalPath(stock.id, variant);
-      if (variant.scale !== undefined) fields.HeightMapScale = String(variant.scale);
-      if (variant.offset !== undefined) fields.HeightMapOffset = String(variant.offset);
-      const lines = Object.entries(fields).map(([name, value]) => `        <${name} value="${xmlAttribute(value)}"/>`);
-      return [`    <CTerrainTex id="${variantTextureId(stock.id, variant)}">`, ...lines, "    </CTerrainTex>"].join("\n");
-    });
+  const entries = variants.filter(ownsEntry).map((variant) => {
+    const lines = Object.entries(variantFields(stock, variant, variantNormalPath(stock.id, variant))).map(([name, value]) => `        <${name} value="${xmlAttribute(value)}"/>`);
+    return [`    <CTerrainTex id="${variantTextureId(stock.id, variant)}">`, ...lines, "    </CTerrainTex>"].join("\n");
+  });
   return ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...entries, "</Catalog>", ""].join("\n");
+}
+
+/**
+ * A variant as a Campaign carries it: its CTerrainTex for the Campaign Mod, a full copy of the
+ * stock entry, and its normal map for the Asset Mod, made from the stock one by the height step
+ * (the variant without its scale and offset, which are the entry's). Undefined for plain stock.
+ */
+export function campaignVariant(stock: StockTexture, variant: Variant): StripReport["campaign"] {
+  if (!ownsEntry(variant)) return undefined;
+  const heightOnly: Variant = { kind: variant.kind, ...(variant.share !== undefined ? { share: variant.share } : {}), ...(variant.tops !== undefined ? { tops: variant.tops } : {}) };
+  const normalMap = `Assets\\Textures\\${stock.id}_Ht${variantSuffix(heightOnly)}_normal.dds`;
+  const entry: GenericTextureEntry = { catalog: "TerrainTex", class: "CTerrainTex", id: variantTextureId(stock.id, variant), fields: variantFields(stock, variant, normalMap) };
+  if (!needsNormalMap(variant)) return { entry };
+  const game = stock.fields.Normalmap!.split(/[\\/]+/).join("/");
+  return { entry, asset: { path: `Base.SC2Assets/${normalMap.split("\\").join("/")}`, source: { derived: "height", from: { game }, height: variantName(heightOnly) } } };
 }
 
 /** `xml`'s tileset override (the compile's map-local CTerrain) with the 8 slots `names` and height blending on. */
@@ -249,9 +292,6 @@ export function testBlueprint(mission: { readonly campaignId: string; readonly t
   };
 }
 
-/** The level the highest stones keep in a variant: the stock red's top for a real height, else a little under 1, as the stock tops are. */
-const topLevel = (red: RedReading): number => (red.kind === "height" ? red.max / 255 : 0.96);
-
 /** Builds one texture's test map and its Shots; returns what it wrote. */
 export async function buildTestMap(options: TuneOptions): Promise<TuneReport> {
   const log = options.log ?? (() => undefined);
@@ -289,24 +329,11 @@ export async function buildTestMap(options: TuneOptions): Promise<TuneReport> {
     if (!normalFile) throw new Error(`${texture}'s normal map ${normalGamePath} isn't in ${options.install}'s storage (13 stock textures name files that aren't)`);
   }
 
-  // The heights.
+  // The heights, read once from the stock normal map for every variant.
   const normalData = new Uint8Array(await readFile(normalFile));
-  const layout = ddsLayout(normalData);
-  if (layout.width !== layout.height) throw new Error(`${normalGamePath} is ${layout.width}×${layout.height}; the tuner reads square normal maps`);
-  const top = decodeDds(normalData)[0]!;
-  const red = readRed(top.rgba);
-  const integrate = (): Height => integrateNormal(top.rgba, top.width);
-  const source = red.kind === "height" ? redHeight(top.rgba, top.width) : integrate();
-  const heightSource = red.kind === "height" ? "red channel" : "integrated from the normal";
-  let integratedAgreement: number | undefined;
-  if (red.kind === "height") {
-    // The sign check the research asked for: the integrated height should agree with Blizzard's.
-    integratedAgreement = correlation(integrate(), source);
-    if (integratedAgreement < 0.5) warnings.push(`${texture}'s height integrated from its normal agrees with its red channel at only ${integratedAgreement.toFixed(2)}: its red channel may not be the height its normal shows`);
-  } else {
-    warnings.push(`${texture}'s red channel is ${red.kind === "flat" ? `flat (${Math.round(red.mean)} everywhere)` : "a copy of its normal's Y, not a height"}: the variants' heights are integrated from its normal instead`);
-  }
-  const flattened = flattenBands(source);
+  const heights = readNormalHeights(normalData, texture);
+  const { red, heightSource, integratedAgreement } = heights;
+  warnings.push(...heights.warnings);
 
   // The test map.
   const blueprintFile = path.join(folder, "blueprint.json");
@@ -321,20 +348,17 @@ export async function buildTestMap(options: TuneOptions): Promise<TuneReport> {
   const slotNames = [base];
   const assets = path.join(mapPath, "Assets", "Textures");
   for (const [index, variant] of variants.entries()) {
-    const own = needsNormalMap(variant) || variant.scale !== undefined || variant.offset !== undefined;
-    const textureId = own ? variantTextureId(texture, variant) : texture;
+    const textureId = ownsEntry(variant) ? variantTextureId(texture, variant) : texture;
     slotNames.push(textureId);
-    const height = variantHeight(variant, source, flattened, topLevel(red));
+    const height = heightOf(heights, variant);
     let normalMap = normalGamePath;
     if (height) {
       normalMap = variantNormalPath(texture, variant);
-      const levels = new Map<number, Height>();
-      const atSize = (size: number): Height => levels.get(size) ?? (levels.set(size, downsampled(height, size)), levels.get(size)!);
-      const written = recolourDdsAt(normalData, ([, g, b], x, y, width) => [atSize(width).values[y * width + x]! * 255, g, b]);
       await mkdir(assets, { recursive: true });
-      await writeFile(path.join(assets, path.basename(normalMap.split("\\").join("/"))), written);
+      await writeFile(path.join(assets, path.basename(normalMap.split("\\").join("/"))), withHeight(normalData, height));
     }
-    const shown = height ?? source;
+    const shown = height ?? heights.source;
+    const campaign = campaignVariant(stock, variant);
     strips.push({
       variant: variantName(variant),
       label: variantLabel(variant),
@@ -346,6 +370,7 @@ export async function buildTestMap(options: TuneOptions): Promise<TuneReport> {
       heightMean: round(meanOf(shown)),
       zeroShare: round(zeroShare(shown)),
       rect: stripRect(index),
+      ...(campaign ? { campaign } : {}),
     });
   }
   while (slotNames.length < 8) slotNames.push("");

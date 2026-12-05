@@ -30,6 +30,8 @@ import { binary, cleanupMods, declare, type Mod, put } from "./mod-fixture.js";
 import { zip } from "./zip-fixture.js";
 import { readM3MaterialTextures } from "../../src/catalog/m3-textures.js";
 import { decodeDds } from "../../src/catalog/dds.js";
+import { tunedNormalMap } from "../../src/catalog/height-normal-map.js";
+import { parseVariant } from "../../src/catalog/height-variants.js";
 import { m3 } from "../fixtures/m3.js";
 import { BGRA, bgra, dds } from "../fixtures/dds.js";
 
@@ -509,8 +511,83 @@ describe("a game file", () => {
     await expect(compileMod(art.blueprintPath, { host: gameHost(), derive })).rejects.toThrow(/retexture points an \.m3's texture paths elsewhere, but its source makes a \.dds file/);
     await declare(art, { assets: [{ path: RED_DIFFUSE, source: { derived: "recolour", hue: 90, gradient: ["#000000", "#ffffff"], from: { game: STORM, member: DIFFUSE } } }] });
     await expect(compileMod(art.blueprintPath, { host: gameHost(), derive })).rejects.toThrow(/a hue shift .* or a gradient, not both and not neither/);
-    await declare(art, { assets: [{ path: RED_DIFFUSE, source: { game: "Assets/Textures/PsiStorm_Diffuse.dds" } }] });
-    await expect(compileMod(art.blueprintPath, { host: gameHost(), derive })).rejects.toThrow(/`game` is a model, an \.m3/);
+    await declare(art, { assets: [{ path: RED_DIFFUSE, source: { game: "Assets/Textures/PsiStorm_Diffuse.dds", member: DIFFUSE } }] });
+    await expect(compileMod(art.blueprintPath, { host: gameHost(), derive })).rejects.toThrow(/Only a model's game file takes a `member`/);
+  });
+});
+
+describe("a game file that isn't a model", () => {
+  const NORMAL = "Assets/Textures/ShakurasCity_2Normal.dds";
+  const TUNED = "Base.SC2Assets/Assets/Textures/ShakurasCity2_HtFoldCrush25T40_normal.dds";
+  const SIZE = 32;
+  /** A normal map whose red channel holds stones (a real height), with the normal in G and A. */
+  const stones = dds(
+    { width: SIZE, height: SIZE, format: BGRA },
+    bgra(SIZE, SIZE, (x, y) => [Math.round(127 + 100 * Math.sin((4 * Math.PI * x) / SIZE) * Math.sin((4 * Math.PI * y) / SIZE)), 120 + (x % 7), 0, 90 + (y % 5)]),
+  );
+  /** Reads the game's storage, recording each read. */
+  const storage =
+    (reads: string[] = []) =>
+    async (storagePath: string): Promise<Buffer> => {
+      reads.push(storagePath);
+      if (storagePath !== NORMAL) throw new Error(`the game's storage has no ${storagePath}`);
+      return Buffer.from(stones);
+    };
+
+  it("is read from the game's storage, once however many assets take it, and kept out of git", async () => {
+    const { art } = await harbourWithArt();
+    await declare(art, {
+      assets: [
+        { path: "Base.SC2Assets/Assets/Textures/ShakurasCopy.dds", source: { game: NORMAL } },
+        { path: TUNED, source: { derived: "height", from: { game: NORMAL }, height: "fold-crush:25/40" } },
+      ],
+    });
+    const reads: string[] = [];
+
+    const compiled = await compileMod(art.blueprintPath, { host: speakingHost(), derive, readGameFile: storage(reads) });
+
+    expect(reads).toEqual([NORMAL]);
+    expect(await inArt(art, "Base.SC2Assets/Assets/Textures/ShakurasCopy.dds")).toEqual(Buffer.from(stones));
+    expect(compiled.record.entries).toContainEqual({ kind: "uncommitted", path: TUNED });
+    expect(await readFile(path.join(art.modDir, ".gitignore"), "utf8")).toContain(TUNED);
+  });
+
+  it("takes a height step: the tuner's variant in the red channel, the normal's G and A kept", async () => {
+    const { art } = await harbourWithArt();
+    await declare(art, { assets: [{ path: TUNED, source: { derived: "height", from: { game: NORMAL }, height: "fold-crush:25/40" } }] });
+
+    await compileMod(art.blueprintPath, { host: speakingHost(), derive, readGameFile: storage() });
+
+    const made = await inArt(art, TUNED);
+    expect(made).toEqual(Buffer.from(tunedNormalMap(stones, parseVariant("fold-crush:25/40"), "x").bytes));
+    const [before, after] = [decodeDds(stones)[0]!.rgba, decodeDds(made)[0]!.rgba];
+    let zero = 0;
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      if (after[4 * i] === 0) zero++;
+      expect([after[4 * i + 1], after[4 * i + 3]]).toEqual([before[4 * i + 1], before[4 * i + 3]]);
+    }
+    // fold-crush:25/40 puts the gaps and part of the flipped tops at 0: more than a quarter of the tile.
+    expect(zero / (SIZE * SIZE)).toBeGreaterThan(0.25);
+  });
+
+  it("says when the game's storage can't give the file", async () => {
+    const { art } = await harbourWithArt();
+    await declare(art, { assets: [{ path: TUNED, source: { game: "Assets/Textures/Nope.dds" } }] });
+    await expect(compileMod(art.blueprintPath, { host: speakingHost(), derive, readGameFile: storage() })).rejects.toThrow(/assets\.0 .*the game's Assets\/Textures\/Nope\.dds couldn't be read: the game's storage has no/);
+  });
+
+  it("is refused by the Blueprint for a height step it can't write", async () => {
+    const { art } = await harbourWithArt();
+    const step = (height: string, from: object = { game: NORMAL }) => ({ assets: [{ path: TUNED, source: { derived: "height", from, height } }] });
+    const options = { host: speakingHost(), derive, readGameFile: storage() };
+    await declare(art, step("stock"));
+    await expect(compileMod(art.blueprintPath, options)).rejects.toThrow(/stock is the texture's own normal map/);
+    await declare(art, step("crush:25*2"));
+    await expect(compileMod(art.blueprintPath, options)).rejects.toThrow(/give the height step crush:25 and set the entry's HeightMapScale/);
+    await declare(art, step("squash:25"));
+    await expect(compileMod(art.blueprintPath, options)).rejects.toThrow(/"squash:25" isn't a variant/);
+    await declare(art, step("crush:25", { game: "Assets/Effects/PsiStorm/PsiStorm.m3" }));
+    await expect(compileMod(art.blueprintPath, options)).rejects.toThrow(/height rewrites a terrain normal map, a \.dds, but its source makes a \.m3 file/);
   });
 });
 

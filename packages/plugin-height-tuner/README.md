@@ -41,7 +41,7 @@ It writes `missions/<id>/output/height-tuner/<texture>/`:
 |---|---|
 | `HeightTune<texture>.SC2Map` | The test map, on the Mission's tileset and lighting |
 | `shots.json` | Two Shots a strip, for `capture_shots`: every strip's low half (`<n>. <variant>, 0-50%`), then every strip's high half (`, 50-100%`) |
-| `tune.json` | What each strip is: its variant, CTerrainTex id, normal map, scale and offset, mean height and share at 0; what the stock red channel holds; warnings |
+| `tune.json` | What each strip is: its variant, CTerrainTex id, normal map, scale and offset, mean height and share at 0, and `campaign`, its declarations for a Campaign; what the stock red channel holds; warnings |
 | `blueprint.json` | The generated Blueprint the map is compiled from |
 | `extract/` | The stock catalogs and normal map, from the install |
 
@@ -79,7 +79,24 @@ Each non-stock variant is a map-local `CTerrainTex` named `<texture>_Ht<Variant>
 TilingFreq, POMScale and HeightMapScale/Offset (but not its DoodadEntry), with its own normal map at
 `Assets\Textures\HeightTune_<texture>_<Variant>.dds`. That normal map is the stock file with only its red channel
 rewritten at every mip level. Its alpha (the normal's X) is kept byte for byte, and its green (Y)
-is re-encoded with the red, in the same DXT colour block (core's `recolourDdsAt`).
+is re-encoded with the red, in the same DXT colour block (core's `withHeight`, which the Asset
+Mod's `height` step uses too).
+
+## Carrying a pick into a Campaign
+
+Each strip but stock has a `campaign` in `tune.json`, ready to paste:
+
+- `asset` goes in the Asset Mod's `assets`. It makes the variant's normal map on each machine from
+  the stock one, with the `height` step (`{ "derived": "height", "from": { "game": <stock normal map> }, "height": "fold-crush:25/40" }`),
+  so it is never committed.
+- `entry` goes in one of the Campaign Mod's `entries` files, a Generic Entry. It is the CTerrainTex
+  copy, named `<texture>_Ht<Variant>` like the strip's, with the stock entry's fields and the new
+  normal map, and the variant's scale and offset when it has them. A variant that only changes the
+  scale (`stock*2`) has an entry and no asset.
+
+Compile the Asset Mod, then the Campaign Mod, and name the entry's id in the Mission's textures or
+texture set in place of the stock texture. [asset-sources.md](../../docs/reference/asset-sources.md#tuned-terrain-heights)
+has the `height` step's rules.
 
 ## How the map is made
 
@@ -115,7 +132,9 @@ These facts are in [terrain-height-maps.md](../../docs/reference/terrain-height-
 |---|---|
 | `tune.ts` | The command |
 | `build.ts` | The test map: the Blueprint, the compile, the slots, masks and data |
-| `heights.ts` | The heights: reading the red channel, integrating a normal, flattening, crushing |
-| `variants.ts` | The variant words and what each makes |
-| `stock.ts` | The extractor, and reading the stock catalogs |
+| `stock.ts` | Reading the stock catalogs |
+
+The variant words, the heights and the normal maps they make are core's (`catalog/height-variants.ts`,
+`catalog/heights.ts`, `catalog/height-normal-map.ts`), and so is the CASC extractor (`host/casc.ts`),
+since an Asset Mod's `height` step makes the same files.
 | `skills/height-tuner/` | The skill |

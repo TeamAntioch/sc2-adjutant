@@ -54,7 +54,7 @@ import { workspaceFor, workspaceModsFor, type Workspace } from "../plugins/works
 import { stringLines } from "../map/package-elements.js";
 import { triggerItemTexts } from "../triggers/splice-triggers.js";
 import { isInside } from "../util/inside.js";
-import { type Derive, type Fetch, makeAssets, type Placeholder, PLACEHOLDERS_DIR, planAssets, trackedByGit } from "./asset-sources.js";
+import { type Derive, type Fetch, makeAssets, type Placeholder, PLACEHOLDERS_DIR, planAssets, type ReadGameFile, trackedByGit } from "./asset-sources.js";
 import { genericEntries, includesListFor, ownedStringsProblems, packageEol, readRawEntries, StringsTable } from "./declared-parts.js";
 import { shapeEntries } from "./characters.js";
 import { type FoundFile, hostGameModels, modDoodadWarnings, modFileFinder, samePath } from "./custom-doodads.js";
@@ -98,6 +98,8 @@ export type CompileModOptions = {
   readonly fetch?: Fetch;
   /** Makes a derived Asset Source by its named step; ffmpeg when not given. */
   readonly derive?: Derive;
+  /** Reads a game file that isn't a model from the game's storage; the CASC extractor's, from the machine's sc2Path, when not given. */
+  readonly readGameFile?: ReadGameFile;
   /** The UI Components the Blueprint's `ui` turns on come from; core's when not given. */
   readonly uiComponents?: readonly UiComponent[];
 };
@@ -393,6 +395,7 @@ export async function compileMod(blueprintPath: string, options: CompileModOptio
     // ffmpeg, cached by content in the machine's cache, so an unchanged placeholder isn't encoded
     // again: only the machine config is read for it, never the Host Adapter.
     derive: options.derive ?? (async (step, input) => machineDerive(options.host?.machine ?? (await (machine ??= loadMachineConfig())))(step, input)),
+    ...(options.readGameFile ? { readGameFile: options.readGameFile } : {}),
   });
   // A recording this machine doesn't have leaves its voice file as the package has it, and its record entry as the last compile wrote it.
   const held = new Set(assets.files.flatMap((asset) => (asset.held ? [asset.path] : [])));

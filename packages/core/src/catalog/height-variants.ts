@@ -1,4 +1,5 @@
-// The candidate heights a test map compares, one strip each. A variant is written as a word:
+// The candidate heights for a terrain texture: one strip each on the height-tuner's test map, and
+// what an Asset Mod's height step writes (height-normal-map.ts). A variant is written as a word:
 //
 //   <kind>[:<% at 0>[/<% tops>]][*<HeightMapScale>][+<HeightMapOffset>]
 //
@@ -19,7 +20,7 @@
 //
 // Each variant but a stock one with no scale or offset is a CTerrainTex copy of its own.
 
-import { crushShare, foldShare, type Height, inverted, levelled, scaled } from "./heights.ts";
+import { crushShare, foldShare, type Height, inverted, levelled, scaled } from "./heights.js";
 
 export const VARIANT_KINDS = ["stock", "crush", "inverted-crush", "fold-crush", "flat", "relevel"] as const;
 export type VariantKind = (typeof VARIANT_KINDS)[number];
@@ -58,7 +59,8 @@ export function parseVariants(list: string): Variant[] {
   return variants;
 }
 
-function parseVariant(word: string): Variant {
+/** One variant word. Throws on a word it can't read. */
+export function parseVariant(word: string): Variant {
   const match = WORD.exec(word);
   if (!match) throw new Error(`${JSON.stringify(word)} isn't a variant: write <kind>[:<% at 0>][*<scale>][+<offset>], with a kind of ${VARIANT_KINDS.join(", ")}`);
   const [, kind, share, tops, scale, offset] = match as unknown as [string, VariantKind, string?, string?, string?, string?];
@@ -76,6 +78,20 @@ function parseVariant(word: string): Variant {
     ...(scale !== undefined ? { scale: Number(scale) } : {}),
     ...(offset !== undefined ? { offset: Number(offset) } : {}),
   };
+}
+
+/**
+ * The variant an Asset Mod's height step writes into a normal map: a word that changes the file.
+ * Throws on a stock word, and on a scale or offset, which are fields of the CTerrainTex entry, not
+ * of its normal map.
+ */
+export function parseHeightStep(word: string): Variant {
+  const variant = parseVariant(word);
+  if (variant.kind === "stock") throw new Error(`${word}: stock is the texture's own normal map, so there is no height to write: name the game file itself, and set a scale or offset in the CTerrainTex entry`);
+  if (variant.scale !== undefined || variant.offset !== undefined) {
+    throw new Error(`${word}: a scale or offset isn't in the normal map but in the texture's CTerrainTex entry: give the height step ${variantName({ kind: variant.kind, ...(variant.share !== undefined ? { share: variant.share } : {}), ...(variant.tops !== undefined ? { tops: variant.tops } : {}) })} and set the entry's HeightMapScale or HeightMapOffset`);
+  }
+  return variant;
 }
 
 const isPlainStock = (variant: Variant): boolean => variant.kind === "stock" && variant.scale === undefined && variant.offset === undefined;

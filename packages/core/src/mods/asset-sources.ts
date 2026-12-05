@@ -7,11 +7,13 @@
 //                     there once, refused unless the download has the SHA-256 recorded
 //   generated (tts)   the line's placeholder, written by the machine's Host Adapter in the voice its
 //                     character declares (silence without one) into placeholders/ in the mod's folder
-//   game file         exported from the machine's game by its Host Adapter (model.export, with
-//                     its textures), once a model in a compile, however many files are taken from it
+//   game file         a model exported from the machine's game by its Host Adapter (model.export,
+//                     with its textures), once a model in a compile, however many files are taken
+//                     from it; any other file read from the game's storage by the CASC extractor
+//                     SC2_CASC_TOOL names (host/casc.ts), once a file in a compile
 //   derived           its source, made by the named step: wav-to-ogg with ffmpeg (host/derive.ts);
-//                     retexture (catalog/m3-retexture.ts) and recolour (catalog/dds.ts,
-//                     catalog/recolour.ts) in core
+//                     retexture (catalog/m3-retexture.ts), recolour (catalog/dds.ts,
+//                     catalog/recolour.ts) and height (catalog/height-normal-map.ts) in core
 //
 // For a voice, the recording wins: a line gets a placeholder only when the Blueprint declares no
 // recording for it. Whether a file is committed follows from the Blueprint alone: a file made from
@@ -29,6 +31,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { decodeDds, recolourDds } from "../catalog/dds.js";
+import { tunedNormalMap } from "../catalog/height-normal-map.js";
+import { parseHeightStep } from "../catalog/height-variants.js";
 import { retextureM3 } from "../catalog/m3-retexture.js";
 import { readM3TexturePaths } from "../catalog/m3-textures.js";
 import { meanChroma, recolourTexel } from "../catalog/recolour.js";
@@ -42,11 +46,13 @@ import {
   isEncoded,
   isGameFile,
   isGenerated,
+  isModel,
   sameStoragePath,
   type WorkspaceFileSource,
   workspaceFilesOf,
 } from "../domain/asset-source.js";
 import type { ModBlueprint } from "../domain/mod-blueprint.js";
+import { readGameFile } from "../host/casc.js";
 import type { Derive } from "../host/derive.js";
 import type { Host } from "../host/host.js";
 import { hostContext } from "../host/machine-config.js";
@@ -172,7 +178,12 @@ export type MakeAssetsOptions = {
   readonly host: () => Promise<Host>;
   readonly fetch: Fetch;
   readonly derive: Derive;
+  /** Reads a game file that isn't a model (a storage path); the CASC extractor's, from the machine's sc2Path, when not given. */
+  readonly readGameFile?: ReadGameFile;
 };
+
+/** Reads one file from the game's storage by its storage path (`Assets/Textures/X.dds`). */
+export type ReadGameFile = (storagePath: string) => Promise<Buffer>;
 
 /**
  * Each planned file's bytes, by its path, and advice for the author; placeholders are written (or
@@ -191,7 +202,7 @@ export async function makeAssets(plan: AssetPlan, options: MakeAssetsOptions): P
   ];
   const out = new Map<string, Buffer>();
   // Each community archive's members, by its SHA-256, read once however many members are taken from it; each game model's export, likewise.
-  const made: Made = { placeholders, archives: new Map(), games: new Map(), warnings: [] };
+  const made: Made = { placeholders, archives: new Map(), games: new Map(), files: new Map(), warnings: [] };
   // The storage paths this Asset Mod makes, for a retexture's new paths: a package path's part from Assets/ on.
   const makes = new Set(plan.files.map((file) => sameStoragePath(storagePathOf(file.path))));
   for (const file of plan.files) {
@@ -221,10 +232,12 @@ const storagePathOf = (packagePath: string): string => /(?:^|\/)(assets\/.*)$/i.
 const derivedSteps = (source: AssetSource): Extract<AssetSource, { derived: string }>[] => (isDerived(source) ? [source, ...derivedSteps(source.from)] : []);
 
 /** What a compile's files are made with: the placeholders, the community archives and game models read so far, and the warnings. */
-type Made = { readonly placeholders: ReadonlyMap<string, string>; readonly archives: Archives; readonly games: GameModels; readonly warnings: string[] };
+type Made = { readonly placeholders: ReadonlyMap<string, string>; readonly archives: Archives; readonly games: GameModels; readonly files: GameFiles; readonly warnings: string[] };
 
 /** A compile's community archives, each's members by name, keyed by the archive's SHA-256. */
 type Archives = Map<string, Map<string, () => Buffer>>;
+/** A compile's game files that aren't models, each read once, by their storage path compared as the game does. */
+type GameFiles = Map<string, Promise<Buffer>>;
 /** A compile's game models, each exported once: its .m3 and the textures it names, by their storage path compared as the game does. */
 type GameModels = Map<string, Promise<{ readonly m3: Buffer; readonly textures: ReadonlyMap<string, Buffer> }>>;
 
@@ -240,6 +253,15 @@ async function make(source: AssetSource, options: MakeAssetsOptions, made: Made,
         throw new Error(`retexture: ${(error as Error).message}`, { cause: error });
       }
     }
+    if (source.derived === "height") {
+      try {
+        const { bytes, warnings } = tunedNormalMap(input, parseHeightStep(source.height), "its normal map");
+        made.warnings.push(...warnings.map((warning) => `${where}: ${warning}`));
+        return Buffer.from(bytes);
+      } catch (error) {
+        throw new Error(`height: ${(error as Error).message}`, { cause: error });
+      }
+    }
     try {
       const recolour = recolourTexel(source);
       // Only a hue turn is lost on grey; a saturation or lightness change still does what it says.
@@ -253,16 +275,21 @@ async function make(source: AssetSource, options: MakeAssetsOptions, made: Made,
   }
   if (isGenerated(source)) return readFile(made.placeholders.get(source.sound)!);
   if (isCommunityAsset(source)) return communityAsset(source, options, made.archives);
-  if (isGameFile(source)) return gameFile(source, options, made.games);
+  if (isGameFile(source)) return gameFile(source, options, made.games, made.files);
   return workspaceFile(source, options.modDir);
 }
 
 /** A texture's mean chroma below which a hue shift is warned about. */
 const GREY = 0.02;
 
-/** The game file from the machine's game, its model exported with its textures through the Host Adapter the first time the compile needs it. */
-async function gameFile(source: GameFileSource, options: MakeAssetsOptions, games: GameModels): Promise<Buffer> {
+/** The game file from the machine's game: a model exported with its textures through the Host Adapter, any other file read from its storage, each the first time the compile needs it. */
+async function gameFile(source: GameFileSource, options: MakeAssetsOptions, games: GameModels, files: GameFiles): Promise<Buffer> {
   const key = sameStoragePath(source.game);
+  if (!isModel(source.game)) {
+    let read = files.get(key);
+    if (!read) files.set(key, (read = readStockFile(source.game, options)));
+    return read;
+  }
   let job = games.get(key);
   if (!job) games.set(key, (job = exportGameModel(source.game, options)));
   const { m3, textures } = await job;
@@ -275,6 +302,16 @@ async function gameFile(source: GameFileSource, options: MakeAssetsOptions, game
       ? `the game's ${source.game} names ${source.member}, but the Host Adapter's export didn't write it`
       : `the game's ${source.game} doesn't name ${source.member}: it names ${named.join(", ") || "no texture"}`,
   );
+}
+
+/** A game file that isn't a model, read from the game's storage. */
+async function readStockFile(storagePath: string, options: MakeAssetsOptions): Promise<Buffer> {
+  try {
+    if (options.readGameFile) return await options.readGameFile(storagePath);
+    return await readGameFile(hostContext((await options.host()).machine).requirePath("sc2Path"), storagePath);
+  } catch (error) {
+    throw new Error(`the game's ${storagePath} couldn't be read: ${(error as Error).message}`, { cause: error });
+  }
 }
 
 async function exportGameModel(model: string, options: MakeAssetsOptions): Promise<{ readonly m3: Buffer; readonly textures: ReadonlyMap<string, Buffer> }> {
