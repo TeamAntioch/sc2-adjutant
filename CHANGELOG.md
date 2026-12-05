@@ -2,6 +2,17 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.4.0 (2026-12-05)
+
+### Features
+
+- **Mossy stone in the Height Tuner.** A new variant, `fold-crush:25/40`, flips only the highest parts of a texture's height, so the ground under it grows in the gaps and as moss on the stones' tops ([#209](https://github.com/TeamAntioch/sc2-adjutant/pull/209)).
+- **Tuned textures in your Missions.** A Height Tuner pick can now be used in a Campaign. The Asset Mod makes the tuned normal map on each machine with a new `height` step (`{ "derived": "height", "from": { "game": <stock normal map> }, "height": "fold-crush:25/40" }`), and the Campaign Mod declares the texture that names it. `tune.json` gives both, ready to paste. An Asset Mod's `game` file can now be any stock file, such as a terrain normal map, not only a model or a texture a model names; one that isn't a model is read with the CASC extractor `SC2_CASC_TOOL` names ([#211](https://github.com/TeamAntioch/sc2-adjutant/pull/211)).
+
+### Fixes
+
+- From a checkout of sc2-adjutant, the update skill, the server's messages, the `core_path` option and the install page now say to run `pnpm install`, which the checkout needs: `npm install` refuses to run there ([#212](https://github.com/TeamAntioch/sc2-adjutant/pull/212)).
+
 ## 0.3.1 (2026-11-30)
 
 ### Fixes
