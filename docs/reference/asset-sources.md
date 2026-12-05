@@ -69,6 +69,8 @@ On a tileset that height-blends, how a terrain texture shows over the one under 
 
 The tuner's `tune.json` gives both for each strip, under `campaign`, ready to paste.
 
+**Checked in the game** (`capture_shots` on the Mac client, 2026-12-05): a Campaign's `ShakurasCity2_HtFoldCrush25T40`, its CTerrainTex in the Campaign Mod and its normal map made by the `height` step in the Asset Mod, painted as a variety texture over Bel'Shir grass on AiurTempleJungle, showed the strip's look: separate stones with grass in the gaps and moss on some tops. The game loads the mod packages its `Mods` folder holds, so a test from a worktree needs that folder's links pointing at the worktree's packages; with the main checkout's (which lacked the entry) the texture rendered black.
+
 - **height** takes a `.dds` normal map and writes the variant's height into its red channel, at every mip level (`catalog/height-normal-map.ts`). Its alpha (the normal's X) is copied byte for byte, and its green (Y) is encoded again with the red, in the same DXT colour block. The height comes from the file alone: its red channel when that is a height, else a height integrated from the normal's slopes (with a warning), as the tuner reads it, so the step gives the same file the tuner's strip used. The word is checked when the Blueprint is read. `stock` is refused, since it changes nothing, and so are a `*scale` and a `+offset`, since `HeightMapScale` and `HeightMapOffset` are fields of the CTerrainTex entry, not of its normal map.
 
 A file made from a game file is uncommitted, whatever steps it goes through.
