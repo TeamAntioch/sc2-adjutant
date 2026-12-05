@@ -17,6 +17,8 @@ An Asset Mod holds a Campaign's art and audio files and nothing else ([ADR-0011]
   { "path": "Base.SC2Assets/Assets/Sounds/Radio.wav", "source": { "generated": "tts", "sound": "H-01-003-DOCKHAND" } },
   // A game file: a stock model, or a texture it names as its member, exported from this machine's game.
   { "path": "Base.SC2Assets/Assets/Textures/PsiStorm_Copy.dds", "source": { "game": "Assets/Effects/PsiStorm/PsiStorm.m3", "member": "Assets/Textures/PsiStorm_Diffuse.dds" } },
+  // A game file that isn't a model, such as a terrain texture's normal map, read from this machine's game.
+  { "path": "Base.SC2Assets/Assets/Textures/ShakurasCity_2Normal.dds", "source": { "game": "Assets/Textures/ShakurasCity_2Normal.dds" } },
   // A derived file: another Asset Source, made by a named step.
   { "path": "Base.SC2Assets/Assets/Sounds/Gull.ogg", "source": { "derived": "wav-to-ogg", "from": { "file": "sounds/Gull.wav", "sha256": "…" } } }
 ]
@@ -27,8 +29,8 @@ An Asset Mod holds a Campaign's art and audio files and nothing else ([ADR-0011]
 | Workspace file | the file in the mod's folder, refused unless its SHA-256 is the recorded one (`check-workspace` reports it too) | yes |
 | community asset | `<cacheDir>/community-assets/<sha256>/<name>` in the machine's cache, fetched there the first time; a download with another SHA-256 is refused and not cached | no |
 | generated | `mods/<id>/placeholders/<Sound>.wav`, written by the machine's Host Adapter (`tts.speak`, the macOS one uses `say`) in the voice the speaker's [character](./characters.md) declares, or silence of the line's length on a machine that can't speak or when speaking a line fails (with a warning; a placeholder it spoke before is kept); a manifest there skips unchanged lines and makes a changed one again, as `npm run tts` does for a Mission | no |
-| game file | the machine's game, through its Host Adapter's `model.export` with the model's textures ([ADR-0027](../adr/0027-stock-files-made-on-each-machine.md)): exported once a compile however many files are taken from the model. A `member` the model doesn't name is refused, listing the ones it does, and so is a machine whose Host Adapter has no `model.export` | no |
-| derived | its source, made by the step: `retexture` and `recolour` (below), or `wav-to-ogg`, which encodes Vorbis with ffmpeg (libvorbis when ffmpeg has it, else its own encoder, in stereo), with no metadata, so the same input gives the same file; each output is cached by its input's SHA-256 in `<cacheDir>/derived/` (the system's temporary folder without a cacheDir), so it is encoded once, and a Mission's voice files are made by the same step ([screenplay-format.md](../screenplay-format.md#voice-files)). ffmpeg's own Vorbis encoder never finishes a WAV with no samples: it writes output, about 1.2 MB a second, until it is killed, and ignores SIGTERM, so the step gives it one silent sample frame instead. Every run is bounded, so a run that goes wrong some other way is stopped: a timeout of a minute plus twice the input's length, then SIGKILL; an output cap the kernel enforces (`ulimit -f`), well past what the input could make; and the run is killed when the process that started it ends, however it ends | as its source |
+| game file | the machine's game ([ADR-0027](../adr/0027-stock-files-made-on-each-machine.md)). A model (`.m3`) comes through its Host Adapter's `model.export` with the model's textures: exported once a compile however many files are taken from the model. A `member` the model doesn't name is refused, listing the ones it does, and so is a machine whose Host Adapter has no `model.export`. Any other file is read from the game's storage of the machine config's `sc2Path` by the CASC extractor `SC2_CASC_TOOL` names ([tools/README.md](../../tools/README.md#a-casc-extractor)), once a compile, the last stock mod's copy when two have it. A machine without the extractor stops with its install steps, and only a model takes a `member` | no |
+| derived | its source, made by the step: `retexture`, `recolour` and `height` (below), or `wav-to-ogg`, which encodes Vorbis with ffmpeg (libvorbis when ffmpeg has it, else its own encoder, in stereo), with no metadata, so the same input gives the same file; each output is cached by its input's SHA-256 in `<cacheDir>/derived/` (the system's temporary folder without a cacheDir), so it is encoded once, and a Mission's voice files are made by the same step ([screenplay-format.md](../screenplay-format.md#voice-files)). ffmpeg's own Vorbis encoder never finishes a WAV with no samples: it writes output, about 1.2 MB a second, until it is killed, and ignores SIGTERM, so the step gives it one silent sample frame instead. Every run is bounded, so a run that goes wrong some other way is stopped: a timeout of a minute plus twice the input's length, then SIGKILL; an output cap the kernel enforces (`ulimit -f`), well past what the input could make; and the run is killed when the process that started it ends, however it ends | as its source |
 
 ### Recoloured copies of stock models
 
@@ -47,6 +49,29 @@ A texture swap changes a stock model's texture without a copy, but only in a sta
 
 - **retexture** takes an `.m3` and maps texture paths its layers name (any case, either slash) to new storage paths of any length (`catalog/m3-retexture.ts`). A path no layer names is refused, listing the ones they do. The compile warns about a new path the Asset Mod doesn't make, since the model shows it only if the game or another loaded mod has it.
 - **recolour** takes a `.dds` and either turns each texel's hue by `hue` degrees, optionally scaling its HSL `saturation` and `lightness`, or maps its brightness onto a `gradient` of 2 to 16 `#rrggbb` colours from dark to light. Use one mode or the other, not both. It reads DXT1, DXT3, DXT5 and 24- or 32-bit uncompressed textures, every mip level and cube face, and writes the same format back: an alpha half is copied byte for byte, DXT1's transparent texels stay transparent, and the colour half is encoded again the same way every time (`catalog/dds.ts`). BC4/BC5, DX10 and volume textures are refused by name. A hue shift of a texture that is all but grey changes almost nothing, so the compile warns and suggests a gradient, which is how a greyscale effect texture is tinted.
+
+### Tuned terrain heights
+
+On a tileset that height-blends, how a terrain texture shows over the one under it depends on the red channel of its normal map ([terrain-height-maps.md](./terrain-height-maps.md)). The height-tuner Utility finds the look on a test map, as a variant word such as `fold-crush:25/40`. A Campaign carries the pick as two ordinary declarations, with nothing Mission-specific: the Asset Mod makes the normal map with the `height` step, and the Campaign Mod declares a CTerrainTex that names it. A Mission then names that texture like any other, in its `textures` or a texture set.
+
+```jsonc
+// The Asset Mod's assets: the stock normal map with its red channel rewritten.
+{ "path": "Base.SC2Assets/Assets/Textures/ShakurasCity2_HtFoldCrush25T40_normal.dds",
+  "source": { "derived": "height", "from": { "game": "Assets/Textures/ShakurasCity_2Normal.dds" }, "height": "fold-crush:25/40" } }
+```
+
+```jsonc
+// A Generic Entry of the Campaign Mod's: a full copy of the stock entry's fields, with the new normal map.
+{ "catalog": "TerrainTex", "class": "CTerrainTex", "id": "ShakurasCity2_HtFoldCrush25T40",
+  "fields": { "Texture": "Assets\\Textures\\ShakurasCity_2.dds", "EditorIcon": "…", "PhysicsMaterial": "…",
+              "Normalmap": "Assets\\Textures\\ShakurasCity2_HtFoldCrush25T40_normal.dds" } }
+```
+
+The tuner's `tune.json` gives both for each strip, under `campaign`, ready to paste.
+
+**Checked in the game** (`capture_shots` on the Mac client, 2026-12-05): a Campaign's `ShakurasCity2_HtFoldCrush25T40`, its CTerrainTex in the Campaign Mod and its normal map made by the `height` step in the Asset Mod, painted as a variety texture over Bel'Shir grass on AiurTempleJungle, showed the strip's look: separate stones with grass in the gaps and moss on some tops. The game loads the mod packages its `Mods` folder holds, so a test from a worktree needs that folder's links pointing at the worktree's packages; with the main checkout's (which lacked the entry) the texture rendered black.
+
+- **height** takes a `.dds` normal map and writes the variant's height into its red channel, at every mip level (`catalog/height-normal-map.ts`). Its alpha (the normal's X) is copied byte for byte, and its green (Y) is encoded again with the red, in the same DXT colour block. The height comes from the file alone: its red channel when that is a height, else a height integrated from the normal's slopes (with a warning), as the tuner reads it, so the step gives the same file the tuner's strip used. The word is checked when the Blueprint is read. `stock` is refused, since it changes nothing, and so are a `*scale` and a `+offset`, since `HeightMapScale` and `HeightMapOffset` are fields of the CTerrainTex entry, not of its normal map.
 
 A file made from a game file is uncommitted, whatever steps it goes through.
 

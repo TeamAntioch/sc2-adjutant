@@ -1,7 +1,7 @@
 // The variant words: what a test map's strips are.
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_VARIANTS, parseVariants, variantLabel, variantName, variantSuffix } from "../variants.ts";
+import { DEFAULT_VARIANTS, parseVariants, variantLabel, variantName, variantSuffix } from "../../src/catalog/height-variants.js";
 
 describe("parseVariants", () => {
   it("reads the defaults: stock, then the crush and inverted crush at three shares each", () => {

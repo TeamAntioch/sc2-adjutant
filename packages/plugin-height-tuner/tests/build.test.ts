@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { buildTestMap, mapSize, STEPS, stripRect, stripWeights, withSlots, withSlotNames } from "../build.ts";
 import { catalogEntries, stockHeightMapEnabled, stockTexture } from "../stock.ts";
-import { DEFAULT_VARIANTS, parseVariants } from "../variants.ts";
+import { DEFAULT_VARIANTS, parseVariants } from "@team-antioch/sc2-adjutant/src/catalog/height-variants.js";
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -218,6 +218,30 @@ describe("buildTestMap", () => {
     expect([high[0]! - low[0]!, high[1]]).toEqual([32, low[1]]);
     for (const { rect } of shots.shots) expect(rect[0]! >= 0 && rect[1]! >= 0 && rect[2]! <= width && rect[3]! <= height).toBe(true);
     expect(existsSync(path.join(path.dirname(report.shotsPath), "tune.json"))).toBe(true);
+
+    // Each variant comes with what a Campaign declares to use it: the stock strip with nothing.
+    expect(report.strips[0]!.campaign).toBeUndefined();
+    expect(report.strips[2]!.campaign).toEqual({
+      entry: {
+        catalog: "TerrainTex",
+        class: "CTerrainTex",
+        id: "ShakurasCity2_HtCrush25",
+        fields: expect.objectContaining({ Texture: "Assets\\Textures\\ShakurasCity_2.dds", Normalmap: "Assets\\Textures\\ShakurasCity2_HtCrush25_normal.dds" }),
+      },
+      asset: { path: "Base.SC2Assets/Assets/Textures/ShakurasCity2_HtCrush25_normal.dds", source: { derived: "height", from: { game: "Assets/Textures/ShakurasCity_2Normal.dds" }, height: "crush:25" } },
+    });
+  });
+
+  it("carries a scale into the Campaign's entry, not into its normal map's height step", async () => {
+    const { root, blueprint } = await workspace();
+    const { install, tool } = await fakeInstall(root);
+    const report = await buildTestMap({ blueprintPath: blueprint, texture: "ShakurasCity2", variants: parseVariants("stock*2,fold-crush:25/40*2"), install, tool });
+
+    const [plain, scaled, folded] = report.strips.map((strip) => strip.campaign);
+    expect(plain).toBeUndefined();
+    expect(scaled).toEqual({ entry: expect.objectContaining({ id: "ShakurasCity2_HtStockS2", fields: expect.objectContaining({ HeightMapScale: "2", Normalmap: "Assets\\Textures\\ShakurasCity_2Normal.dds" }) }) });
+    expect(folded!.entry).toMatchObject({ id: "ShakurasCity2_HtFoldCrush25T40S2", fields: { HeightMapScale: "2", Normalmap: "Assets\\Textures\\ShakurasCity2_HtFoldCrush25T40_normal.dds" } });
+    expect(folded!.asset!.source.height).toBe("fold-crush:25/40");
   });
 
   it("refuses a texture the stock catalogs don't have, and the base as the texture to tune", async () => {

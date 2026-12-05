@@ -14,12 +14,16 @@
 //                                            its character declares; made on each machine, never committed
 //   { game, member? }                        a stock file from the game: the model at `game`, or
 //                                            the texture it names as `member`, exported by the
-//                                            machine's Host Adapter (model.export); made on each
-//                                            machine, never committed (ADR-0027)
+//                                            machine's Host Adapter (model.export); any other file
+//                                            at `game` (a terrain normal map) read from the game's
+//                                            storage by the CASC extractor SC2_CASC_TOOL names;
+//                                            made on each machine, never committed (ADR-0027)
 //   { derived: "wav-to-ogg", from }          a file made from another Asset Source by a named step:
 //   { derived: "retexture", from, textures } wav-to-ogg encodes with ffmpeg; retexture points an
 //   { derived: "recolour", from, hue |       .m3's texture paths at other files; recolour shifts a
-//     gradient, saturation?, lightness? }    .dds texture's hue or maps its greyscale onto a gradient
+//     gradient, saturation?, lightness? }    .dds texture's hue or maps its greyscale onto a gradient;
+//   { derived: "height", from, height }      height writes a terrain normal map's red channel (its
+//                                            height) as the height-tuner's variant word says
 //
 // `voices` declares a conversation's voice files at once: one per line, the recording when there
 // is one, else a placeholder (a recording wins over a generated placeholder).
@@ -28,12 +32,13 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import { parseHeightStep } from "../catalog/height-variants.js";
 import { CatalogId } from "./mod-screenplay.js";
 
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/, "A SHA-256 is 64 lower-case hex digits");
 
 /** The named steps a derived Asset Source can be made by. */
-export const DERIVE_STEPS = ["wav-to-ogg", "retexture", "recolour"] as const;
+export const DERIVE_STEPS = ["wav-to-ogg", "retexture", "recolour", "height"] as const;
 export type DeriveStep = (typeof DERIVE_STEPS)[number];
 /** The steps the machine's ffmpeg makes (host/derive.ts); the others are core's own. */
 export type EncodeStep = "wav-to-ogg";
@@ -94,14 +99,17 @@ const StoragePath = z
 /**
  * A stock file from the game: the model at `game` (an .m3 storage path), with its animations
  * merged in, or, as `member`, one texture that model names, as the machine's Host Adapter exports
- * them (model.export). Blizzard's files stay out of git: each machine exports its own.
+ * them (model.export); or any other file at `game`, such as a terrain texture's normal map, read
+ * from the game's storage by the machine's CASC extractor. Blizzard's files stay out of git: each
+ * machine makes its own.
  */
 const GameFileSchema = z
-  .object({
-    game: StoragePath.refine((value) => /\.m3$/i.test(value), "A game file's `game` is a model, an .m3; a texture is the `member` of a model that names it"),
-    member: StoragePath.optional(),
-  })
-  .strict();
+  .object({ game: StoragePath, member: StoragePath.optional() })
+  .strict()
+  .refine((source) => source.member === undefined || isModel(source.game), { path: ["member"], message: "Only a model's game file takes a `member`, a texture it names: name any other file as `game` itself" });
+
+/** Whether a storage path is a model, which the Host Adapter exports with its textures. */
+export const isModel = (storagePath: string): boolean => /\.m3$/i.test(storagePath);
 
 export type GameFileSource = z.infer<typeof GameFileSchema>;
 export type WorkspaceFileSource = z.infer<typeof WorkspaceFileSchema>;
@@ -124,7 +132,9 @@ export type Recolour = {
 };
 /** A .dds texture from another, recoloured. */
 export type RecolourSource = { readonly derived: "recolour"; readonly from: AssetSource } & Recolour;
-export type DerivedSource = EncodedSource | RetextureSource | RecolourSource;
+/** A terrain normal map from another, its red channel (its height) the height-tuner's variant word `height`, such as fold-crush:25/40. */
+export type HeightSource = { readonly derived: "height"; readonly from: AssetSource; readonly height: string };
+export type DerivedSource = EncodedSource | RetextureSource | RecolourSource | HeightSource;
 export type AssetSource = WorkspaceFileSource | CommunityAssetSource | GeneratedSource | GameFileSource | DerivedSource;
 
 const Colour = z.string().regex(/^#[0-9a-fA-F]{6}$/, "A gradient's colour is #rrggbb");
@@ -168,6 +178,18 @@ export const AssetSourceSchema: z.ZodType<AssetSource> = z.lazy(() =>
           context.addIssue({ code: "custom", path: [], message: "recolour takes a hue shift (hue, with saturation and lightness if wanted) or a gradient, not both and not neither" });
         }
       }),
+    z
+      .object({ derived: z.literal("height"), from: AssetSourceSchema, height: z.string().min(1) })
+      .strict()
+      .superRefine((source, context) => {
+        const made = madeFormat(source.from);
+        if (made !== "dds") context.addIssue({ code: "custom", path: ["from"], message: `height rewrites a terrain normal map, a .dds, but its source makes a .${made || "(no extension)"} file` });
+        try {
+          parseHeightStep(source.height);
+        } catch (error) {
+          context.addIssue({ code: "custom", path: ["height"], message: (error as Error).message });
+        }
+      }),
   ]),
 );
 
@@ -198,7 +220,7 @@ export function madeFormat(source: AssetSource): string {
 }
 
 /** The format each named step makes. */
-const DERIVED_FORMATS: Record<DeriveStep, string> = { "wav-to-ogg": "ogg", retexture: "m3", recolour: "dds" };
+const DERIVED_FORMATS: Record<DeriveStep, string> = { "wav-to-ogg": "ogg", retexture: "m3", recolour: "dds", height: "dds" };
 
 /** The Workspace files `source` is made from. */
 export const workspaceFilesOf = (source: AssetSource): WorkspaceFileSource[] => (isDerived(source) ? workspaceFilesOf(source.from) : isWorkspaceFile(source) ? [source] : []);

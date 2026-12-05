@@ -3,7 +3,8 @@
 // contributes its own primitives with, the types a Campaign Pack names its Screenplays with, the
 // types a Style Pack's rules fill the dresser's and painter's slots with, and what a Host
 // Adapter's capabilities take, return and read and write images with, and the WhiteoutFlakes
-// viewer driver the macOS and Windows Host Adapters render and export models with.
+// viewer driver the macOS and Windows Host Adapters render and export models with, the CASC
+// extractor's game-file reads, and the terrain heights the height-tuner Utility makes.
 
 export { type GameSystem, ownedGame, QUIT_GRACE_SECONDS, quitForeignGames, quitOwnedGame, refuseForeignGame, sameGame, stillRuns } from "../host/game-ownership.js";
 export {
@@ -103,4 +104,22 @@ export { writeT3TextureMasks } from "../terrain/write-t3-texture-masks.js";
 export { writeT3SyncTextureInfo } from "../terrain/write-t3-sync-texture-info.js";
 export { TEXELS_PER_CELL } from "../terrain/texture-grid.js";
 export { ddsLayout, decodeDds, recolourDdsAt, type DdsImage } from "../catalog/dds.js";
+export { CASC_TOOL_VARIABLE, cascTool, extract, filesByLowerPath, findExtracted, gameFile, readGameFile, STOCK_MODS, storagePattern } from "../host/casc.js";
+export { correlation, downsampled, flattenBands, type Height, meanOf, readRed, type RedReading, zeroShare } from "../catalog/heights.js";
+export {
+  DEFAULT_VARIANTS,
+  MAX_VARIANTS,
+  needsNormalMap,
+  parseHeightStep,
+  parseVariant,
+  parseVariants,
+  type Variant,
+  VARIANT_KINDS,
+  type VariantKind,
+  variantLabel,
+  variantName,
+  variantRecipe,
+  variantSuffix,
+} from "../catalog/height-variants.js";
+export { heightOf, type NormalHeights, readNormalHeights, tunedNormalMap, withHeight } from "../catalog/height-normal-map.js";
 export { hostContext } from "../host/machine-config.js";

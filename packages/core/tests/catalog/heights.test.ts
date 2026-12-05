@@ -2,7 +2,7 @@
 // flattening a tile's broad bands and crushing a share of it to 0.
 import { describe, expect, it } from "vitest";
 
-import { foldShare, correlation, crushShare, downsampled, flattenBands, type Height, integrateNormal, inverted, readRed, wrapBlur, zeroShare } from "../heights.ts";
+import { foldShare, correlation, crushShare, downsampled, flattenBands, type Height, integrateNormal, inverted, readRed, wrapBlur, zeroShare } from "../../src/catalog/heights.js";
 
 const SIZE = 64;
 

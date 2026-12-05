@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 import { hostContext, loadMachineConfig } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { buildTestMap, DEFAULT_BASE, reviewSet } from "./build.ts";
-import { DEFAULT_VARIANTS, parseVariants } from "./variants.ts";
+import { DEFAULT_VARIANTS, parseVariants } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 const USAGE = `Usage: node dist/tune.js <Mission blueprint.json> <texture> [--base <texture>] [--variants <list>] [--pitch <degrees>] [--install <StarCraft II folder>]
   --base      the texture under the strips (default ${DEFAULT_BASE})

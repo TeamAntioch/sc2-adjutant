@@ -158,6 +158,50 @@ node node_modules/@team-antioch/sc2-adjutant-height-tuner/dist/tune.js missions/
 
 The new strips are new variants at the old strips' places, so Claude reviews them as a new set, `height-shakurascity2-2`. With several textures to tune, ask for all of them at once. Claude starts one subagent per texture, each building its map, capturing it and building its page. The captures queue one at a time through the Editor Broker.
 
-When you've settled on a variant, Claude tells you its word, its texture entry and its normal map, all from `tune.json`. A Mission's Blueprint can't declare a tuned height yet, so carrying the pick into the Mission is a hand-made map-local entry for now. The reference note [terrain-height-maps.md](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/reference/terrain-height-maps.md) explains how the engine reads heights, and how each variant is made.
+When you've settled on a variant, Claude tells you its word and its texture's id, both from `tune.json`. The reference note [terrain-height-maps.md](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/reference/terrain-height-maps.md) explains how the engine reads heights, and how each variant is made.
+
+</Objective>
+
+<Objective id="campaign" title="Use the tuned texture in a Mission">
+
+The test map's copy lives only in the test map. To use the pick in a Mission, your Campaign makes it as it makes any custom texture: the **Asset Mod** makes the normal map, and the **Campaign Mod** declares the texture that names it. Then any of its Missions can paint with it.
+
+This needs an Asset Mod that your Campaign Mod depends on. The example Campaign from [Your first Mission](/tutorials/first-mission/) has a Campaign Mod and no Asset Mod, so follow along in a Campaign of your own that has both.
+
+<You>Use fold-crush 25/40 for ShakurasCity2 in this Mission.</You>
+
+Each strip in `tune.json` has a `campaign` with both declarations, ready to paste. Claude adds the normal map to the Asset Mod's `assets`. It names the stock normal map as a `game` file and the variant's word as a `height` step:
+
+```json
+{
+  "path": "Base.SC2Assets/Assets/Textures/ShakurasCity2_HtFoldCrush25T40_normal.dds",
+  "source": { "derived": "height", "from": { "game": "Assets/Textures/ShakurasCity_2Normal.dds" }, "height": "fold-crush:25/40" }
+}
+```
+
+The file is made from Blizzard's, so it is never committed. Each machine that compiles the Asset Mod makes its own, through the same CASC extractor the tuner uses. Then Claude adds the texture to one of the Campaign Mod's `entries` files. It is a copy of the stock entry's fields, with the new normal map:
+
+```json
+{
+  "catalog": "TerrainTex",
+  "class": "CTerrainTex",
+  "id": "ShakurasCity2_HtFoldCrush25T40",
+  "fields": { "Texture": "Assets\\Textures\\ShakurasCity_2.dds", "Normalmap": "Assets\\Textures\\ShakurasCity2_HtFoldCrush25T40_normal.dds" }
+}
+```
+
+The real entry has every field the stock one has (its icon, physics material, tiling and the rest), which `tune.json` already gives. Claude compiles the Asset Mod first, then the Campaign Mod:
+
+<ToolCall name="compile_mod" args={{ mod: "my-assets" }}>makes the tuned normal map from the stock one</ToolCall>
+
+<ToolCall name="compile_mod" args={{ mod: "my-campaign" }}>declares the ShakurasCity2_HtFoldCrush25T40 texture</ToolCall>
+
+Now `ShakurasCity2_HtFoldCrush25T40` is a texture like any other. Claude names it in the Mission's `textures`, or in the texture set where `ShakurasCity2` was, then compiles the Mission and checks the Workspace:
+
+<ToolCall name="compile_map" args={{ mission: "my-mission" }} />
+
+<ToolCall name="check_workspace" args={{}} />
+
+The other Missions keep the stock `ShakurasCity2` until they name the tuned one too. A variant with a scale, such as `crush:25*2`, puts `HeightMapScale` in the entry and leaves it out of the `height` step, since the scale is a field of the texture, not of its normal map.
 
 </Objective>
