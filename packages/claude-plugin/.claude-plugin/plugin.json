@@ -18,7 +18,7 @@
     "core_path": {
       "type": "directory",
       "title": "sc2-adjutant checkout",
-      "description": "Where sc2-adjutant is cloned and built (npm install). Leave it empty when the plugin runs from that checkout, or when your Workspace installs sc2-adjutant itself.",
+      "description": "Where sc2-adjutant is cloned and built (pnpm install). Leave it empty when the plugin runs from that checkout, or when your Workspace installs sc2-adjutant itself.",
       "default": ""
     }
   }

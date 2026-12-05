@@ -177,7 +177,7 @@ sc2-adjutant: the MCP server didn't start.
 Found sc2-adjutant core in /path/to/sc2-adjutant/packages/core (the core_path option), but it isn't built: no /path/to/sc2-adjutant/packages/core/dist/mcp/main.js.
 ```
 
-Only from a checkout: run `npm install`, or `npm run build`, in it.
+Only from a checkout: run `pnpm install`, or `pnpm run build`, in it.
 
 ### Versions don't match
 
@@ -248,10 +248,11 @@ For contributors running the plugin from a clone of sc2-adjutant, which serves t
    ```sh
    git clone https://github.com/TeamAntioch/sc2-adjutant.git
    cd sc2-adjutant
-   npm install
+   corepack enable
+   pnpm install
    ```
 
-   `npm install` builds core. After pulling changes, run `npm run build` again.
+   The checkout installs with pnpm, at the version its `package.json` names, which `corepack enable` gets; `npm install` refuses to run there. `pnpm install` builds core. After pulling changes, run `pnpm install` again.
 
 2. Add the checkout as a plugin marketplace, and install the plugin from it:
 

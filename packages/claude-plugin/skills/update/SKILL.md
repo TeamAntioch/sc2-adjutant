@@ -35,7 +35,7 @@ Tell the author what's behind, with each version and `latest`, and the commands 
 First run `claude plugin list --json`. If its `sc2-adjutant@sc2-adjutant` entry has a `readFromFolder`, the marketplace is a local clone: treat the install as `checkout`, with that folder's repo as the checkout.
 
 - `marketplace`: run `commands.plugin` in order: `claude plugin marketplace update sc2-adjutant`, then `claude plugin update sc2-adjutant@sc2-adjutant`. If the update asks to confirm a command the marketplace declares, show it to the author and run it again with `-y` only on their yes. Then `claude plugin list --json` shows the version installed under `sc2-adjutant@sc2-adjutant`.
-- `checkout`: the plugin is the author's clone of sc2-adjutant, which may hold work of their own, so don't pull it. Tell them to run `git pull`, then `npm install` and `npm run build`, in that checkout. The same goes for core when `core.from` is the `core_path` option or the checkout around the plugin.
+- `checkout`: the plugin is the author's clone of sc2-adjutant, which may hold work of their own, so don't pull it. Tell them to run `git pull`, then `pnpm install`, which also builds, in that checkout. The checkout installs with pnpm and `npm install` refuses to run there; `corepack enable` gets pnpm if they don't have it. The same goes for core when `core.from` is the `core_path` option or the checkout around the plugin.
 - `other`: say where the plugin is (`plugin.root`), and that it updates the way it was installed.
 
 ## 4. Update core

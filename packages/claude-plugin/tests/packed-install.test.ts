@@ -68,7 +68,7 @@ describe("the plugin, with sc2-adjutant installed from its packed tarballs into 
   let launcherErr = "";
 
   beforeAll(async () => {
-    for (const folder of PACKED) expect(existsSync(path.join(PACKAGES, folder, "dist")), `packages/${folder} isn't built: run npm run build`).toBe(true);
+    for (const folder of PACKED) expect(existsSync(path.join(PACKAGES, folder, "dist")), `packages/${folder} isn't built: run pnpm run build`).toBe(true);
     // By its real path, as Node resolves packages (a Mac's temp folder is behind a symlink). A new
     // folder each run, so npx never reuses an install of an older tarball at the same path.
     scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), "sc2-adjutant-packed-")));

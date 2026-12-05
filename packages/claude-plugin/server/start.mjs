@@ -41,7 +41,7 @@ const setting = expanded(process.env.SC2_ADJUTANT_CORE);
 if (setting && core.from !== "the core_path option") console.error(`sc2-adjutant: the core_path option, ${setting}, holds no sc2-adjutant core; using ${core.folder} (${core.from}) instead.`);
 const mismatch = versionWarning({ plugin: pluginVersion(pluginRoot), core: core.version, folder: core.folder, from: core.from });
 if (mismatch) console.error(mismatch);
-if (!core.built) fail([`Found sc2-adjutant core in ${core.folder} (${core.from}), but it isn't built: no ${core.entry}.`, "Build it: run npm install, or npm run build, in the sc2-adjutant checkout that holds it."]);
+if (!core.built) fail([`Found sc2-adjutant core in ${core.folder} (${core.from}), but it isn't built: no ${core.entry}.`, "Build it: run pnpm install, or pnpm run build, in the sc2-adjutant checkout that holds it."]);
 
 // Core's server reads the Workspace from its first argument. A core built before --follow-roots ignores the flag.
 process.argv = [process.argv[0], core.entry, workspace, "--follow-roots"];
