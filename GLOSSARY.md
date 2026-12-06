@@ -208,6 +208,10 @@ _Avoid_: Screenshot area, view, capture rect; "shot" for a cutscene's camera sho
 The author judging versions of a map from the same Shots, captured on each version and laid side by side on a page published as an artifact, where they pick the best version per Shot, tag it and leave notes. A **set** fixes the Shots (`shots_for_zones` gives one per Zone); each **round** of it is one page (`build_still_review`), and its feedback (`record_still_feedback`) is shown beside each Shot in the next round. Every frame is checked against a reference capture first, so a frame of the wrong place (captured late, after the camera moved on) is left off the page and retaken.
 _Avoid_: Screenshot comparison, A/B page
 
+**Mark**:
+A rectangle the author draws on a Still Review frame, with a note on what to do there ("move this so it hugs the cliff"). It is kept as fractions of the frame, so it sits on every version's frame of its Shot alike, and recorded with the ground it covers, in cells, through that Shot's camera on flat ground. It is not a Paint Region, though a Mark about a texture often becomes one, nor an Anchor, a named entity on the map.
+_Avoid_: Annotation, pin, region (for a Mark)
+
 **Combat Test**:
 A fight a Mission Blueprint declares in `tests.combats`: two sides, each a player's units at a place, fought a number of times in the game, each fight ending when one side has no unit left or a time limit passes, and passing when enough fights end as the author expects. It runs in a test copy of the Map Package whose triggers are the fights', never in the Mission's own package, and its results come back through a bank the copy saves (ADR-0029). It is not a route test, which walks the terrain without the game, nor an encounter, which is the Mission's own fight.
 _Avoid_: Battle sim, unit test, matchup

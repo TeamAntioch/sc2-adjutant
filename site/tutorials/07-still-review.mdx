@@ -1,6 +1,6 @@
 export const meta = {
   title: "Reviewing stills in game",
-  summary: "Name a Mission's places, capture the same in-game Shots on two versions of its map, retake a late frame, judge them side by side on a published page, and have your picks and notes read back for the next round.",
+  summary: "Name a Mission's places, capture the same in-game Shots on two versions of its map, retake a late frame, judge them side by side on a published page, mark places on a frame, and have your picks, notes and Marks read back for the next round.",
   minutes: 30,
 };
 
@@ -183,6 +183,7 @@ On the page:
 - **Side by side** shows each Shot's versions in a row. **Flip** shows one version at a time in the same place, so a change stands out: the buttons, or keys 1 to 9, pick the version. Click a frame to see it full size.
 - **Lift shadows** brightens every frame. It changes only how the page shows them.
 - Under each Shot, pick its **best** version, or **No change**, choose any **tags** (Too busy, Too flat, Seams, Wrong colour, Good) and write a **note**.
+- To point at one place in a Shot, **mark** it: click a frame to open it full size, drag a rectangle over the place, and say what to do there in the note box beside it. A Shot can have several **Marks**, numbered in the order you drew them. They show on every version's frame of the Shot, since every version frames it through the same camera, and under the Shot, where you can change a Mark's note or remove it.
 - Under **Overall**, a note on the whole round. Then press **Done reviewing**.
 
 Each choice is saved as you make it. Say, as an example, that you pick `washes` for the flats and tag it Seams, leave the other Shots alone, and write this note:
@@ -190,6 +191,22 @@ Each choice is saved as you make it. Say, as an example, that you pick `washes` 
 ```text
 TODO(author): the author's own note on the flats Shot
 ```
+
+Then you open the flats frame of `washes` and mark one place on it, in its right half, with this note:
+
+```text
+TODO(author): the author's own note on the marked place
+```
+
+<figure>
+  <img src="/still-review/r1-mark.jpg" alt="The flats frame of washes open full size, cracked dark concrete, with a yellow rectangle numbered 1 in its right half. Beside it a panel, Shot 2 (flats) · washes, holds Mark 1's note box and a Remove button" />
+  <figcaption>The flats frame of `washes` open full size, with Mark 1 drawn on it and its note beside it.</figcaption>
+</figure>
+
+<figure>
+  <img src="/still-review/r1-shot.jpg" alt="Shot 2, flats, in round 1: the before frame, grey stone slabs, beside the washes frame, cracked concrete, both with Mark 1 at the same place. Under them washes is picked as best, the Seams tag is on, and the note and Mark 1's note are filled in" />
+  <figcaption>The flats Shot after your picks. The Mark shows on both versions' frames, since both frame the same place.</figcaption>
+</figure>
 
 </Objective>
 
@@ -205,18 +222,27 @@ Claude reads the page's database with its ArtifactData tool, every document in `
   args={{
     round: "missions/ashfall-relay/output/stills/ground/r1",
     rows: [
-      { path: "shots/2", data: { best: "washes", tags: ["seams"], note: "TODO(author): the author's own note on the flats Shot" } },
+      {
+        path: "shots/2",
+        data: {
+          best: "washes",
+          tags: ["seams"],
+          note: "TODO(author): the author's own note on the flats Shot",
+          marks: [{ box: [0.62, 0.3, 0.84, 0.58], note: "TODO(author): the author's own note on the marked place", version: "washes" }],
+        },
+      },
       { path: "review/overall", data: { note: "TODO(author): the author's own note on the round" } },
       { path: "review/status", data: { done: true } },
     ],
   }}
 >
-  writes feedback.json and feedback.md in the round's folder
+  writes feedback.json and feedback.md in the round's folder, with the ground each Mark covers and the frame with the Marks drawn in
 </ToolCall>
 
 Round 1 of `ground`, as you left it:
 
 - **flats:** `washes` is better, tagged Seams. In your words: TODO(author), the note above.
+  - **Mark 1**, on the east side of the flats, around cell (55, 21): TODO(author), the note on the marked place.
 - **pad**, **mesa** and **relay:** no feedback.
 
 Overall: TODO(author), your note on the round. Is that right?
@@ -230,7 +256,7 @@ For your note on the flats, I'd change the Ash Flats in the Blueprint: TODO(auth
 
 <You>Yes.</You>
 
-[`record_still_feedback`](/tools/record_still_feedback/) writes `feedback.json`, which the next round reads, and `feedback.md`, the same for you to read. Claude acts on the feedback only after you confirm its summary. It says what it would change in the Blueprint for each note, as above, and changes it only on your yes. The change is a new version for a next round, not a fix to this one.
+[`record_still_feedback`](/tools/record_still_feedback/) writes `feedback.json`, which the next round reads, and `feedback.md`, the same for you to read. Each Mark is recorded with the ground it covers, in cells, worked out through the camera of the frame you drew it on, and a Shot with Marks gets `marks/<shot>.jpg`, its frame with the Marks drawn in, which Claude looks at beside the cells. The cells assume flat ground at the height the camera looks at, so a Mark on a cliff top or down in a pit, seen at a slant, can be off by a cell or two: the drawn frame settles where you meant. A Mark about how much of a texture shows goes straight to [`paint_region`](/tools/paint_region/) as a box on that frame. Claude acts on the feedback only after you confirm its summary. It says what it would change in the Blueprint for each note, as above, and changes it only on your yes. The change is a new version for a next round, not a fix to this one.
 
 </Objective>
 
@@ -285,7 +311,12 @@ One more capture, about three minutes: leave the screen alone until it's done. S
 Every frame is on the page. Here's round 2 of `ground`.
 </Claude>
 
-Round 2's page has three versions side by side, and under each Shot a line with what you said in round 1: its best version, its tags and your note. Under Overall is your note on round 1. Review it as before, and press Done reviewing. Each round is its own artifact, so round 1's page stays as you left it.
+Round 2's page has three versions side by side, and under each Shot a line with what you said in round 1: its best version, its tags, your note and your Marks' notes. Round 1's Marks show dashed on the frames, labelled `r1·1` and so on, so you can see whether each place was dealt with. Under Overall is your note on round 1. Each Shot also says how much it changed since round 1: `washes-2`, new this round, is compared with round 1's last version, `washes`. The Changed first toggle in the bar sorts the changed Shots to the top, so you can start with what Claude changed. Sunrays or water move between any two captures, so a Shot with them can show a change nobody made. Review it as before, and press Done reviewing. Each round is its own artifact, so round 1's page stays as you left it.
+
+<figure>
+  <img src="/still-review/r2-shot.jpg" alt="Shot 2, flats, in round 2, labelled changed 15% since round r1: before, washes and washes-2 side by side, each with round 1's Mark dashed and labelled r1·1. The captions read 0% changed, 0% changed and 15% changed from washes. Under the Shot, round 1's feedback: best washes, Seams, the note and Mark 1's note" />
+  <figcaption>The flats Shot in round 2, first with Changed first on. `washes-2` is 15% changed from `washes`. Round 1's Mark is dashed, and round 1's feedback is under the Shot.</figcaption>
+</figure>
 
 When a version wins every Shot you care about, it's the one to keep. Claude merges its branch, compiles it in place, as in [Your first Mission](/tutorials/first-mission/), so the committed Map Package is that version, and commits the package with its compile record. Placeholder voice files the compile wrote stay untracked. Then it deletes the set's branches, asking first for one that holds your own change if that version wasn't kept. The rounds, copies and pages stay under `output/`, out of git, with the committed map's captures. The other versions' captures stay in `cacheDir`.
 
