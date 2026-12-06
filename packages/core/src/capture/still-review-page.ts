@@ -3,7 +3,9 @@
 // frames/<file>). The round's data is carried in the page as JSON (#review-data); the author's
 // choices are kept in the artifact's db, one document per thing they set:
 //
-//   shots/<n>       { best, tags, note }   best: a version's label, or "no-change"
+//   shots/<n>       { best, tags, note, marks }   best: a version's label, or "no-change"
+//                   marks: [{ box, note, version }], rectangles drawn on the Shot's frame in the
+//                   frame viewer, box [left, top, right, bottom] as fractions of the frame
 //   review/overall  { note }
 //   review/status   { done }
 //
@@ -12,6 +14,8 @@
 // viewer can't write, the page is read-only. The page script follows the artifact runtime's
 // contract: capabilities come only from `await claude.use(name)`, which may resolve null, and
 // anything the author typed is set with textContent or a control's value, never as HTML.
+// After a previous round, each Shot shows how much it changed since then, and "Changed first"
+// (view state, not kept) orders the Shots by that change, most first.
 
 import type { StillPageData } from "./still-review.js";
 
@@ -30,14 +34,17 @@ export function stillReviewPage(data: StillPageData): string {
     `<div class="seg" role="group" aria-label="Layout"><button type="button" id="mode-side" aria-pressed="true">Side by side</button><button type="button" id="mode-flip" aria-pressed="false">Flip</button></div>`,
     `<div class="seg" role="group" aria-label="Version shown" id="flip-picks" hidden></div>`,
     `<label class="check"><input type="checkbox" id="lift"> Lift shadows</label>`,
-    `<span class="hint">Keys 1–9 flip to a version</span>`,
+    `<label class="check" id="changed-row" hidden><input type="checkbox" id="changed-first"> Changed first</label>`,
+    `<span class="hint">Keys 1–9 flip to a version · open a frame to mark a place on it</span>`,
     `<span class="save" id="save-state" role="status" aria-live="polite"></span>`,
     `</div></div>`,
     `<main class="wrap"><section class="summary" id="summary"></section><div id="shots"></div>`,
     `<section class="overall"><h2>Overall</h2><p class="prev" id="prev-overall" hidden></p><label class="field" for="overall-note">Note on the whole round</label><textarea id="overall-note" rows="4"></textarea>`,
     `<div class="done-row"><button type="button" class="primary" id="done">Done reviewing</button><span id="done-state"></span></div></section></main>`,
     `</div>`,
-    `<div class="lightbox" id="lightbox" hidden><button type="button" class="close" id="lightbox-close">Close</button><img id="lightbox-img" alt=""><p id="lightbox-caption"></p></div>`,
+    `<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption" hidden><button type="button" class="close" id="lightbox-close">Close</button>`,
+    `<div class="lb-body"><div class="lb-view"><div class="stage" id="lightbox-stage"><img id="lightbox-img" alt="" draggable="false"><div class="marks" id="lightbox-marks"></div><div class="mark-box draft" id="lightbox-draft" hidden></div></div></div>`,
+    `<aside class="lb-side"><p class="lb-caption" id="lightbox-caption"></p><p class="lb-hint" id="lightbox-hint"></p><ol class="mark-list" id="lightbox-list"></ol></aside></div></div>`,
     `<script type="application/json" id="review-data">${json}</script>`,
     `<script>${SCRIPT}</script>`,
   ].join("\n");
@@ -95,10 +102,14 @@ main { display: grid; gap: 24px; padding-block: 24px 48px; }
 figure { margin: 0; display: grid; gap: 4px; min-width: 0; }
 figcaption { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
 figcaption b { color: var(--fg); font-family: var(--mono); font-weight: 600; }
-.frame { width: 100%; aspect-ratio: 16 / 9; max-width: 100%; object-fit: cover; border-radius: 4px; background: var(--gap); cursor: zoom-in; display: block; }
+.shotframe { position: relative; border-radius: 4px; overflow: hidden; background: var(--gap); }
+.frame { width: 100%; height: auto; max-width: 100%; display: block; cursor: zoom-in; }
 .lifted .frame, .lifted #lightbox-img { filter: brightness(1.45) contrast(0.88); }
 .gap { aspect-ratio: 16 / 9; max-width: 100%; border-radius: 4px; background: var(--gap); border: 1px dashed var(--line); display: grid; place-items: center; text-align: center; padding: 12px; color: var(--muted); font-size: 0.9rem; }
 .badge { background: var(--warn-bg); color: var(--warn); border-radius: 999px; padding: 0 8px; font-size: 0.75rem; }
+.change { border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 0 8px; font-size: 0.75rem; }
+.change.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+figcaption .since { color: var(--muted); font-size: 0.75rem; }
 .pick { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; border: 0; margin: 0; padding: 0; }
 .pick legend, .field { font-size: 0.85rem; color: var(--muted); padding: 0; }
 .pick label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
@@ -111,10 +122,31 @@ textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg);
 .done-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .primary { background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 6px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; }
 button:disabled, textarea:disabled, input:disabled { opacity: 0.55; cursor: not-allowed; }
-.lightbox { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 48px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px)); }
-.lightbox img { max-width: 100%; max-height: 80vh; }
-.lightbox p { color: #e6e9ed; margin: 0; }
+.lightbox { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; gap: 8px; overflow: auto; padding: calc(env(safe-area-inset-top, 0px) + 48px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px)); }
+.lightbox img { max-width: 100%; max-height: 80vh; display: block; }
+.lightbox p { margin: 0; }
 .lightbox .close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); right: max(16px, env(safe-area-inset-right, 0px)); background: #e6e9ed; color: #111418; border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+/* Marks: rectangles over a frame, placed in fractions of it, so they sit on every version's frame alike. */
+.marks { position: absolute; inset: 0; pointer-events: none; }
+.mark-box { position: absolute; box-sizing: border-box; border: 2px solid #ffd400; box-shadow: 0 0 0 1px #111, inset 0 0 0 1px #111; }
+.mark-box span { position: absolute; left: -2px; top: -2px; min-width: 1.4em; padding: 0 3px; background: #ffd400; color: #111; font: 700 0.75rem/1.4 var(--font); text-align: center; }
+.mark-box.previous { border-style: dashed; border-color: #8fd3ff; }
+.mark-box.previous span { background: #8fd3ff; }
+.mark-box.active { border-width: 3px; background: rgba(255, 212, 0, 0.14); }
+.mark-box.draft { border-style: dashed; }
+.mark-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.mark-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; }
+.mark-num { background: #ffd400; color: #111; font-weight: 700; border-radius: 4px; min-width: 1.6em; text-align: center; padding: 2px 4px; }
+.mark-list textarea { min-height: 2.4em; }
+.remove { border: 1px solid var(--line); background: transparent; color: var(--fg); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.lightbox .lb-body { display: grid; gap: 16px; width: 100%; max-width: 1800px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1000px) { .lightbox .lb-body { grid-template-columns: minmax(0, 1fr) 340px; } }
+.lb-view { display: grid; place-items: center; min-width: 0; }
+.stage { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; line-height: 0; }
+.stage.drawable { cursor: crosshair; }
+.lb-side { background: var(--surface); color: var(--fg); border-radius: 8px; padding: 12px; display: grid; gap: 8px; max-height: 80vh; overflow: auto; }
+.lb-side .lb-caption { color: var(--fg); font-weight: 600; }
+.lb-side .lb-hint { color: var(--muted); font-size: 0.85rem; }
 @media (prefers-reduced-motion: no-preference) { .frame { transition: filter 0.15s; } }
 `;
 
@@ -124,6 +156,8 @@ const SCRIPT = `
   "use strict";
   var data = JSON.parse(document.getElementById("review-data").textContent);
   var NO_CHANGE = data.noChange;
+  var sinceRound = data.previous ? "round " + data.previous.round : "the last round";
+  var percent = function (share) { return Math.round(share * 100) + "%"; };
   var TAG_NAMES = { "too-busy": "Too busy", "too-flat": "Too flat", "seams": "Seams", "wrong-colour": "Wrong colour", "good": "Good" };
   var WHY = { missing: "No frame", late: "Captured late, so left off", wrong: "Shows another Shot's place, so left off" };
   var $ = function (id) { return document.getElementById(id); };
@@ -141,12 +175,14 @@ const SCRIPT = `
 
   // What the author has set, as the db holds it (or will, once written).
   var feedback = { shots: {}, overall: { note: "" }, status: { done: false } };
-  data.shots.forEach(function (shot) { feedback.shots[shot.shot] = { best: "", tags: [], note: "" }; });
+  data.shots.forEach(function (shot) { feedback.shots[shot.shot] = { best: "", tags: [], note: "", marks: [] }; });
   var writable = false;
   var db = null;
   var mode = "side";
   var flipIndex = 0;
   var controls = {};
+  // The frame viewer's Shot and version, while it is open.
+  var viewing = null;
 
   // Header and summary.
   $("eyebrow").textContent = "Still Review · set " + data.set;
@@ -178,9 +214,13 @@ const SCRIPT = `
   // The Shots.
   data.shots.forEach(function (shot) {
     var framesBox = el("div", { class: "frames" });
-    var c = { frames: framesBox, best: {}, tags: {}, note: null };
+    var c = { frames: framesBox, best: {}, tags: {}, note: null, overlays: [], markList: null, markHint: null, active: -1 };
     controls[shot.shot] = c;
     var head = el("div", { class: "shot-head" }, [el("span", { class: "num", text: "Shot " + shot.shot }), el("h3", { text: shot.label || "" })]);
+    if (shot.change !== undefined) {
+      var changedOne = shot.change >= data.changed;
+      head.appendChild(el("span", { class: changedOne ? "change on" : "change", text: changedOne ? "changed " + percent(shot.change) + " since " + sinceRound : "no change seen since " + sinceRound }));
+    }
     var pick = el("fieldset", { class: "pick" }, [el("legend", { text: "Best" })]);
     data.versions.map(function (v) { return v.label; }).concat([NO_CHANGE]).forEach(function (value, i) {
       var id = "best-" + shot.shot + "-" + i;
@@ -205,12 +245,15 @@ const SCRIPT = `
     var note = el("textarea", { id: noteId, rows: "2" });
     note.addEventListener("input", function () { change(shot.shot, { note: note.value }, true); });
     c.note = note;
-    var parts = [head, framesBox, pick, tags, el("label", { class: "field", for: noteId, text: "Note" }), note];
+    c.markList = el("ol", { class: "mark-list", "aria-label": "Marks on " + shotName(shot) });
+    c.markHint = el("p", { class: "hint" });
+    var parts = [head, framesBox, pick, tags, el("label", { class: "field", for: noteId, text: "Note" }), note, el("p", { class: "field", text: "Marks" }), c.markHint, c.markList];
     if (shot.previous) {
       var before = [];
       if (shot.previous.best) before.push("best " + (shot.previous.best === NO_CHANGE ? "no change" : shot.previous.best));
       if (shot.previous.tags.length) before.push(shot.previous.tags.map(function (t) { return TAG_NAMES[t] || t; }).join(", "));
       if (shot.previous.note) before.push(shot.previous.note);
+      (shot.previous.marks || []).forEach(function (mark, i) { before.push("mark " + (i + 1) + (mark.note ? ": " + mark.note : "")); });
       if (before.length) parts.push(el("p", { class: "prev", text: "Round " + (data.previous ? data.previous.round : "before") + ": " + before.join(" · ") }));
     }
     $("shots").appendChild(el("section", { class: "shot", id: "shot-" + shot.shot }, parts));
@@ -220,20 +263,93 @@ const SCRIPT = `
     var caption = el("figcaption", null, [el("b", { text: entry.version })]);
     if (!entry.frame) return el("figure", null, [el("div", { class: "gap", text: WHY[entry.status] || "No frame" }), caption]);
     var img = el("img", { class: "frame", src: entry.frame, alt: shotName(shot) + ", " + entry.version, loading: "lazy", tabindex: "0" });
-    var open = function () { openLightbox(entry.frame, shotName(shot) + " · " + entry.version); };
+    var open = function () { openLightbox(shot, entry); };
     img.addEventListener("click", open);
     img.addEventListener("keydown", function (event) { if (event.key === "Enter") open(); });
     if (entry.status === "unconfirmed") caption.appendChild(el("span", { class: "badge", text: "unconfirmed place" }));
-    return el("figure", null, [img, caption]);
+    if (entry.change !== undefined) caption.appendChild(el("span", { class: "since", text: percent(entry.change) + " changed" }));
+    var overlay = el("div", { class: "marks", "aria-hidden": "true" });
+    controls[shot.shot].overlays.push(overlay);
+    return el("figure", null, [el("div", { class: "shotframe" }, [img, overlay]), caption]);
   }
   function renderFrames() {
     data.shots.forEach(function (shot) {
-      var box = controls[shot.shot].frames;
+      var c = controls[shot.shot];
+      var box = c.frames;
       box.className = mode === "flip" ? "frames flip" : "frames";
       box.textContent = "";
+      c.overlays = [];
       var entries = mode === "flip" ? [shot.frames[flipIndex]] : shot.frames;
       entries.forEach(function (entry) { box.appendChild(frameNode(shot, entry)); });
+      drawMarks(shot.shot);
     });
+  }
+
+  // Marks: drawn over every frame of their Shot, the last round's dashed, and listed with their notes.
+  var shotOf = function (n) { return data.shots.filter(function (shot) { return shot.shot === n; })[0]; };
+  function placeBox(node, box) {
+    node.style.left = (box[0] * 100) + "%";
+    node.style.top = (box[1] * 100) + "%";
+    node.style.width = ((box[2] - box[0]) * 100) + "%";
+    node.style.height = ((box[3] - box[1]) * 100) + "%";
+  }
+  function markBox(box, text, kind) {
+    var node = el("div", { class: "mark-box" + (kind ? " " + kind : "") }, [el("span", { text: text })]);
+    placeBox(node, box);
+    return node;
+  }
+  function fillOverlay(overlay, n) {
+    var shot = shotOf(n), c = controls[n];
+    overlay.textContent = "";
+    var previous = (shot.previous && shot.previous.marks) || [];
+    var round = data.previous ? data.previous.round : "before";
+    previous.forEach(function (mark, i) { overlay.appendChild(markBox(mark.box, round + "·" + (i + 1), "previous")); });
+    feedback.shots[n].marks.forEach(function (mark, i) { overlay.appendChild(markBox(mark.box, String(i + 1), i === c.active ? "active" : "")); });
+  }
+  function drawMarks(n) {
+    controls[n].overlays.forEach(function (overlay) { fillOverlay(overlay, n); });
+    if (viewing && viewing.shot === n) fillOverlay($("lightbox-marks"), n);
+  }
+  function setActive(n, i) { controls[n].active = i; drawMarks(n); }
+  // A list is rebuilt when its Marks are added or removed, else only its notes are refreshed, so typing keeps its place.
+  function syncList(list, n, where) {
+    var marks = feedback.shots[n].marks;
+    if (list.children.length !== marks.length) {
+      list.textContent = "";
+      marks.forEach(function (mark, i) {
+        var id = where + "-mark-" + n + "-" + i;
+        var note = el("textarea", { id: id, rows: "2", "aria-label": "Mark " + (i + 1) + ": what to do there" });
+        note.addEventListener("input", function () { setMark(n, i, { note: note.value }, true); });
+        note.addEventListener("focus", function () { setActive(n, i); });
+        note.addEventListener("blur", function () { setActive(n, -1); });
+        var remove = el("button", { type: "button", class: "remove", text: "Remove", "aria-label": "Remove mark " + (i + 1) });
+        remove.addEventListener("click", function () { removeMark(n, i); });
+        note.disabled = remove.disabled = !writable;
+        list.appendChild(el("li", null, [el("span", { class: "mark-num", text: String(i + 1) }), note, remove]));
+      });
+    }
+    Array.prototype.forEach.call(list.querySelectorAll("textarea"), function (note, i) { if (document.activeElement !== note) note.value = marks[i].note; });
+  }
+  function showMarks(n) {
+    var c = controls[n], count = feedback.shots[n].marks.length;
+    syncList(c.markList, n, "card");
+    c.markHint.textContent = count ? "" : "None yet. Open a frame and drag on it to mark a place, then say what to do there.";
+    c.markHint.hidden = count > 0;
+    if (viewing && viewing.shot === n) {
+      syncList($("lightbox-list"), n, "viewer");
+      $("lightbox-hint").textContent = !writable ? "Marks can't be drawn in this view." : count ? "Drag on the picture to mark another place." : "Drag on the picture to mark a place, then say what to do there.";
+    }
+    drawMarks(n);
+  }
+  function setMark(n, i, patch, typing) {
+    var marks = feedback.shots[n].marks.map(function (mark) { return { box: mark.box, note: mark.note, version: mark.version }; });
+    Object.keys(patch).forEach(function (key) { marks[i][key] = patch[key]; });
+    change(n, { marks: marks }, typing);
+  }
+  function removeMark(n, i) {
+    var marks = feedback.shots[n].marks.filter(function (mark, at) { return at !== i; });
+    controls[n].active = -1;
+    change(n, { marks: marks });
   }
   function setMode(next) {
     mode = next;
@@ -250,16 +366,80 @@ const SCRIPT = `
   $("mode-side").addEventListener("click", function () { setMode("side"); });
   $("mode-flip").addEventListener("click", function () { setFlip(flipIndex); });
   $("lift").addEventListener("change", function () { document.body.classList.toggle("lifted", $("lift").checked); });
+
+  // Changed first: the Shots in order of their change since the last round, most first; off, in Shot order.
+  if (data.shots.some(function (shot) { return shot.change !== undefined; })) {
+    $("changed-row").hidden = false;
+    $("changed-first").addEventListener("change", function () {
+      var order = data.shots.slice();
+      if ($("changed-first").checked) order.sort(function (a, b) { return (b.change || 0) - (a.change || 0) || a.shot - b.shot; });
+      order.forEach(function (shot) { $("shots").appendChild($("shot-" + shot.shot)); });
+    });
+  }
   document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && drawing) { cancelDraw(); return; }
     if (event.key === "Escape" && !$("lightbox").hidden) { closeLightbox(); return; }
+    if (!$("lightbox").hidden) return;
     var target = event.target;
     if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     var n = Number(event.key);
     if (n >= 1 && n <= 9 && n <= data.versions.length) setFlip(n - 1);
   });
-  function openLightbox(src, caption) { $("lightbox-img").src = src; $("lightbox-img").alt = caption; $("lightbox-caption").textContent = caption; $("lightbox").hidden = false; $("lightbox-close").focus(); }
-  function closeLightbox() { $("lightbox").hidden = true; }
+  var opener = null;
+  function openLightbox(shot, entry) {
+    var caption = shotName(shot) + " · " + entry.version;
+    opener = document.activeElement;
+    viewing = { shot: shot.shot, version: entry.version };
+    $("lightbox-img").src = entry.frame; $("lightbox-img").alt = caption; $("lightbox-caption").textContent = caption;
+    $("lightbox-list").textContent = "";
+    $("lightbox").hidden = false;
+    showMarks(shot.shot);
+    $("lightbox-close").focus();
+  }
+  function closeLightbox() {
+    cancelDraw();
+    var n = viewing && viewing.shot;
+    viewing = null;
+    $("lightbox").hidden = true;
+    $("lightbox-marks").textContent = "";
+    if (n) showMarks(n);
+    if (opener && opener.focus) opener.focus();
+  }
+
+  // Drawing a Mark: drag on the frame viewer's picture. A rectangle smaller than 1% of the frame each way is dropped as a slip.
+  var drawing = null;
+  var clamp = function (value) { return Math.min(1, Math.max(0, value)); };
+  function framePoint(event) {
+    var rect = $("lightbox-img").getBoundingClientRect();
+    return [clamp((event.clientX - rect.left) / rect.width), clamp((event.clientY - rect.top) / rect.height)];
+  }
+  var boxOf = function (a, b) { return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; };
+  function cancelDraw() { drawing = null; $("lightbox-draft").hidden = true; }
+  $("lightbox-stage").addEventListener("pointerdown", function (event) {
+    if (!writable || !viewing || event.button !== 0) return;
+    event.preventDefault();
+    drawing = { start: framePoint(event), pointer: event.pointerId };
+    $("lightbox-stage").setPointerCapture(event.pointerId);
+    placeBox($("lightbox-draft"), boxOf(drawing.start, drawing.start));
+    $("lightbox-draft").hidden = false;
+  });
+  $("lightbox-stage").addEventListener("pointermove", function (event) {
+    if (!drawing || event.pointerId !== drawing.pointer) return;
+    placeBox($("lightbox-draft"), boxOf(drawing.start, framePoint(event)));
+  });
+  $("lightbox-stage").addEventListener("pointerup", function (event) {
+    if (!drawing || event.pointerId !== drawing.pointer) return;
+    var box = boxOf(drawing.start, framePoint(event)).map(function (value) { return Math.round(value * 10000) / 10000; });
+    cancelDraw();
+    if (box[2] - box[0] < 0.01 || box[3] - box[1] < 0.01) return;
+    var n = viewing.shot;
+    var marks = feedback.shots[n].marks.concat([{ box: box, note: "", version: viewing.version }]);
+    change(n, { marks: marks });
+    var notes = $("lightbox-list").querySelectorAll("textarea");
+    if (notes.length) notes[notes.length - 1].focus();
+  });
+  $("lightbox-stage").addEventListener("pointercancel", cancelDraw);
   $("lightbox-close").addEventListener("click", closeLightbox);
   $("lightbox").addEventListener("click", function (event) { if (event.target === $("lightbox")) closeLightbox(); });
   renderFrames();
@@ -270,6 +450,7 @@ const SCRIPT = `
     Object.keys(c.best).forEach(function (value) { c.best[value].checked = f.best === value; });
     Object.keys(c.tags).forEach(function (tag) { c.tags[tag].setAttribute("aria-pressed", String(f.tags.indexOf(tag) >= 0)); });
     if (document.activeElement !== c.note) c.note.value = f.note;
+    showMarks(n);
   }
   function showReview() {
     if (document.activeElement !== $("overall-note")) $("overall-note").value = feedback.overall.note;
@@ -278,8 +459,10 @@ const SCRIPT = `
   }
   function setWritable(yes) {
     writable = yes;
-    var nodes = document.querySelectorAll(".pick input, .tag, .shot textarea, #overall-note, #done");
+    var nodes = document.querySelectorAll(".pick input, .tag, .shot textarea, .mark-list textarea, .mark-list button, #overall-note, #done");
     Array.prototype.forEach.call(nodes, function (node) { node.disabled = !yes; });
+    $("lightbox-stage").classList.toggle("drawable", yes);
+    if (viewing) showMarks(viewing.shot);
   }
   var saveState = function (text) { $("save-state").textContent = text; };
 
@@ -321,12 +504,20 @@ const SCRIPT = `
     var failure = paths.map(function (path) { return writers[path].failed; }).filter(Boolean)[0];
     saveState(failure || (writable ? "Saved" : "Read-only"));
   }
+  // A Mark's version is left out when it has none, since the db takes no undefined.
+  function shotBody(f) {
+    return { best: f.best, tags: f.tags.slice(), note: f.note, marks: f.marks.map(function (mark) {
+      var body = { box: mark.box.slice(), note: mark.note };
+      if (mark.version) body.version = mark.version;
+      return body;
+    }) };
+  }
   function change(n, patch, typing) {
     if (!writable) return;
     var f = feedback.shots[n];
     Object.keys(patch).forEach(function (key) { f[key] = patch[key]; });
     showShot(n);
-    queue("shots/" + n, { best: f.best, tags: f.tags.slice(), note: f.note }, typing);
+    queue("shots/" + n, shotBody(f), typing);
   }
   $("overall-note").addEventListener("input", function () { if (!writable) return; feedback.overall = { note: $("overall-note").value }; queue("review/overall", { note: feedback.overall.note }, true); });
   $("done").addEventListener("click", function () { if (!writable) return; feedback.status = { done: !feedback.status.done }; showReview(); queue("review/status", { done: feedback.status.done }); });
@@ -379,9 +570,12 @@ const SCRIPT = `
         var n = Number(doc.id);
         if (!feedback.shots[n] || !doc.exists || pending("shots/" + doc.id)) return;
         var body = doc.data() || {};
-        var next = { best: typeof body.best === "string" ? body.best : "", tags: Array.isArray(body.tags) ? body.tags.filter(function (t) { return typeof t === "string"; }) : [], note: typeof body.note === "string" ? body.note : "" };
+        var marks = Array.isArray(body.marks) ? body.marks.filter(function (mark) {
+          return mark && Array.isArray(mark.box) && mark.box.length === 4 && mark.box.every(function (v) { return typeof v === "number" && v >= 0 && v <= 1; });
+        }).map(function (mark) { return { box: mark.box.slice(), note: typeof mark.note === "string" ? mark.note : "", version: typeof mark.version === "string" ? mark.version : "" }; }) : [];
+        var next = { best: typeof body.best === "string" ? body.best : "", tags: Array.isArray(body.tags) ? body.tags.filter(function (t) { return typeof t === "string"; }) : [], note: typeof body.note === "string" ? body.note : "", marks: marks };
         feedback.shots[n] = next;
-        writer("shots/" + doc.id).last = JSON.stringify(next);
+        writer("shots/" + doc.id).last = JSON.stringify(shotBody(next));
         showShot(n);
       });
       landed("shots", snap);

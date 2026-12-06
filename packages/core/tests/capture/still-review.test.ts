@@ -258,6 +258,109 @@ describe("recordStillFeedback", () => {
     expect(existsSync(path.join(r2.roundDir, "index.html"))).toBe(true);
   });
 
+  it("records each Mark with the ground it covers, paint_region's frame for it and a copy of the frame with the Marks drawn in", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    await writeFile(blueprintPath, JSON.stringify({ mapSize: { width: 128, height: 128 } }));
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+    ]);
+    const washes = await capture(path.join(shotsDir, "washes"), "Yard-washes", [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+    ]);
+    const versions = [
+      { label: "before", captures: [before] },
+      { label: "washes", captures: [washes] },
+    ];
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions });
+    // The fixture's camera looks at cell (0, 0), so the frame's middle is there and its left half is west of it.
+    const feedback = await recordStillFeedback(r1.roundDir, [
+      {
+        path: "shots/2",
+        data: {
+          best: "washes",
+          tags: [],
+          note: "",
+          marks: [
+            { box: [0.45, 0.45, 0.55, 0.55], note: "TODO(author) a note on the middle", version: "washes" },
+            { box: [0.1, 0.4, 0.3, 0.6], note: "TODO(author) a note that ends in a stop." },
+          ],
+        },
+      },
+    ]);
+
+    const shot = feedback.shots[0]!;
+    expect(shot.marked).toBe("marks/02.jpg");
+    expect(existsSync(path.join(r1.roundDir, "marks", "02.jpg"))).toBe(true);
+    const [middle, left] = shot.marks!;
+    expect(middle).toMatchObject({ mark: 1, box: [0.45, 0.45, 0.55, 0.55], version: "washes", frame: { capture: path.join(washes, "shots.json"), shot: 2, box: [0.45, 0.45, 0.55, 0.55] } });
+    expect(Math.abs(middle!.ground!.centre.x)).toBeLessThan(0.5);
+    expect(Math.abs(middle!.ground!.centre.y)).toBeLessThan(0.5);
+    // Clipped to the map, whose cells start at 0.
+    for (const point of middle!.ground!.polygon) expect(Math.min(point.x, point.y)).toBeGreaterThanOrEqual(0);
+    // Wholly west of cell 0: off the map, so it keeps its box and says why it has no ground.
+    expect(left).toMatchObject({ mark: 2, box: [0.1, 0.4, 0.3, 0.6], groundProblem: expect.stringMatching(/off the map/) });
+    expect(left!.ground).toBeUndefined();
+
+    const markdown = await readFile(path.join(r1.roundDir, "feedback.md"), "utf8");
+    expect(markdown).toContain("Marked frame: marks/02.jpg");
+    expect(markdown).toContain("Mark 1 (drawn on washes): \"TODO(author) a note on the middle\". around cell");
+    expect(markdown).toContain("\"TODO(author) a note that ends in a stop.\" box");
+    expect(markdown).toContain(`paint_region frame { capture: "${path.join(washes, "shots.json")}", shot: 2`);
+
+    // The next round shows them, dashed, beside the Shot.
+    const r2 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions, previous: r1.roundDir });
+    const page = pageData(await readFile(path.join(r2.roundDir, "index.html"), "utf8")) as unknown as { shots: { previous?: { marks?: unknown[] } }[] };
+    expect(page.shots[1]!.previous!.marks).toEqual([
+      { box: [0.45, 0.45, 0.55, 0.55], note: "TODO(author) a note on the middle", version: "washes" },
+      { box: [0.1, 0.4, 0.3, 0.6], note: "TODO(author) a note that ends in a stop." },
+    ]);
+
+    // Recording again without Marks takes the marked frame away.
+    await recordStillFeedback(r1.roundDir, [{ path: "shots/2", data: { best: "washes", tags: [], note: "" } }]);
+    expect(existsSync(path.join(r1.roundDir, "marks", "02.jpg"))).toBe(false);
+  });
+
+  it("scores how much each frame changed since the previous round, for the page's Changed first", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const taken = [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+      [3, { place: 3 }],
+    ] as const;
+    const before = await capture(path.join(shotsDir, "before"), "Yard", taken);
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    await recordStillFeedback(r1.roundDir, []);
+
+    // A recapture where something new stands in the gate (Shot 2) and the rest is as it was.
+    const again = await capture(path.join(shotsDir, "again"), "Yard", taken);
+    const block = Buffer.from(`<svg width="200" height="140"><rect width="200" height="140" fill="#f4f4f4"/></svg>`);
+    await frame(groundImage, PLACES[1]!, path.join(again, "02-gate.jpg"), (image) => image.composite([{ input: block, left: 220, top: 110 }]));
+    const r2 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions: [{ label: "before", captures: [again] }], previous: r1.roundDir });
+
+    const [yard, gate, pit] = r2.review.shots;
+    expect(gate!.change).toBeGreaterThanOrEqual(0.02);
+    expect(gate!.frames[0]!.change).toBe(gate!.change);
+    expect(yard!.change).toBe(0);
+    expect(pit!.change).toBe(0);
+    expect(r2.summary).toMatch(/Changed since the previous round, most first[^:]*: Shot 2 \(gate\) \d+%\./);
+    const page = pageData(await readFile(path.join(r2.roundDir, "index.html"), "utf8")) as unknown as { changed: number; shots: { change?: number }[] };
+    expect(page.changed).toBe(0.02);
+    expect(page.shots.map((shot) => shot.change)).toEqual([0, gate!.change, 0]);
+
+    // A first round has nothing to compare with.
+    expect(r1.review.shots.every((shot) => shot.change === undefined)).toBe(true);
+  });
+
+  it("refuses a Mark whose box isn't on the frame, or whose version isn't the round's", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { marks: [{ box: [0.5, 0.5, 0.4, 0.6], note: "" }] } }])).rejects.toThrow(/mark 1's box/);
+    await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { marks: [{ box: [0.1, 0.1, 0.2, 0.2], note: "", version: "after" }] } }])).rejects.toThrow(/version after/);
+  });
+
   it("refuses rows it doesn't know", async () => {
     const { blueprintPath, shotsDir } = await workspace();
     const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
