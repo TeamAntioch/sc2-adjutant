@@ -351,6 +351,14 @@ describe("recordStillFeedback", () => {
 
     // A first round has nothing to compare with.
     expect(r1.review.shots.every((shot) => shot.change === undefined)).toBe(true);
+
+    // A version new this round is scored against the previous round's last version.
+    const r3 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r3", versions: [{ label: "before", captures: [before] }, { label: "gated", captures: [again] }], previous: r1.roundDir });
+    const gated = r3.review.shots[1]!.frames[1]!;
+    expect(gated.changeFrom).toBe("before");
+    expect(gated.change).toBe(gate!.change);
+    expect(r3.review.shots[1]!.frames[0]!.changeFrom).toBeUndefined();
+    expect(r3.review.shots[0]!.frames[1]!).toMatchObject({ change: 0, changeFrom: "before" });
   });
 
   it("refuses a Mark whose box isn't on the frame, or whose version isn't the round's", async () => {

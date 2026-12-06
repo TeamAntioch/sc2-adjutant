@@ -105,6 +105,12 @@ describe("the static export", () => {
     for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
   });
 
+  it("shows the still-review tutorial's Marks and round 2 screenshots", () => {
+    const images = [...page("tutorials/still-review").matchAll(/<img [^>]*src="(\/still-review\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(images).toEqual(["/still-review/r1-mark.jpg", "/still-review/r1-shot.jpg", "/still-review/r2-shot.jpg"]);
+    for (const image of images) expect(existsSync(new URL(image.slice(1), OUT)), image).toBe(true);
+  });
+
   it("renders the repo's CHANGELOG.md as the Changelog page, linked from the page tree and the footer", () => {
     const changelog = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
     const latest = /^## (.+)$/m.exec(changelog)?.[1] ?? "";

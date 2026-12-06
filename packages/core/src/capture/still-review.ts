@@ -17,7 +17,8 @@
 //
 // Given the previous round, each frame is also scored for how much it changed since that round's
 // frame of the same Shot and version (frame-change.ts), and the page can sort the Shots a
-// recapture changed to the top.
+// recapture changed to the top. A version new this round is scored against the previous round's
+// last version, the one it most likely grew from.
 
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -82,6 +83,8 @@ export type StillFrame = {
   readonly match?: { readonly shot: number; readonly score: number };
   /** How much it changed since the previous round's frame of its Shot and version (0..1), when both have one. */
   readonly change?: number;
+  /** For a version new this round: the previous round's version it was scored against, its last. */
+  readonly changeFrom?: string;
 };
 
 /** A rectangle on a frame: [left, top, right, bottom], fractions of its width and height from its top-left corner. */
@@ -310,8 +313,10 @@ export async function buildStillReview(options: BuildStillReviewOptions): Promis
     const earlier = previousFrames.get(placeKey(shot));
     const frames: StillFrame[] = [];
     for (const entry of chosen[i]!) {
-      const then = entry.frame ? earlier?.get(entry.version) : undefined;
-      frames.push(then ? { ...entry, change: await frameChange(then, path.join(roundDir, entry.frame!)) } : entry);
+      // A version the previous round didn't have is scored against that round's last.
+      const from = earlier && !earlier.has(entry.version) ? [...earlier.keys()].at(-1) : undefined;
+      const then = entry.frame ? earlier?.get(from ?? entry.version) : undefined;
+      frames.push(then ? { ...entry, change: await frameChange(then, path.join(roundDir, entry.frame!)), ...(from ? { changeFrom: from } : {}) } : entry);
     }
     const changes = frames.flatMap((entry) => (entry.change !== undefined ? [entry.change] : []));
     shots.push({ ...shot, frames, ...(before ? { previous: before } : {}), ...(changes.length ? { change: Math.max(...changes) } : {}) });

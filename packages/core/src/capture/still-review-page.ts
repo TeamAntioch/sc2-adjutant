@@ -267,7 +267,7 @@ const SCRIPT = `
     img.addEventListener("click", open);
     img.addEventListener("keydown", function (event) { if (event.key === "Enter") open(); });
     if (entry.status === "unconfirmed") caption.appendChild(el("span", { class: "badge", text: "unconfirmed place" }));
-    if (entry.change !== undefined) caption.appendChild(el("span", { class: "since", text: percent(entry.change) + " changed" }));
+    if (entry.change !== undefined) caption.appendChild(el("span", { class: "since", text: percent(entry.change) + (entry.changeFrom ? " changed from " + entry.changeFrom : " changed") }));
     var overlay = el("div", { class: "marks", "aria-hidden": "true" });
     controls[shot.shot].overlays.push(overlay);
     return el("figure", null, [el("div", { class: "shotframe" }, [img, overlay]), caption]);

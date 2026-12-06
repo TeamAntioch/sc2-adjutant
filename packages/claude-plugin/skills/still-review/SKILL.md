@@ -67,7 +67,7 @@ Offer a retake of exactly the Shots in `retakes[].shots`, per version, on that v
 
 The frames are often dark on a dark tileset. The page has a "Lift shadows" toggle that brightens every frame for judging the ground: mention it.
 
-With `previous`, each frame is scored for how much it changed since that round's frame of the same Shot and version, and the summary lists the Shots that changed, most first. Pass on that list. The page shows each Shot's change and has a "Changed first" toggle that sorts the changed Shots to the top: mention it. An animated effect, such as sunrays or drifting water, moves between any two captures, so a Shot with one can show a change nobody made. Say which of the listed Shots you edited and which only have such an effect.
+With `previous`, each frame is scored for how much it changed since that round's frame of the same Shot and version (a version new this round, against that round's last version), and the summary lists the Shots that changed, most first. Pass on that list. The page shows each Shot's change and has a "Changed first" toggle that sorts the changed Shots to the top: mention it. An animated effect, such as sunrays or drifting water, moves between any two captures, so a Shot with one can show a change nobody made. Say which of the listed Shots you edited and which only have such an effect.
 
 Done when `problems` is empty, or the author has declined the retakes left.
 
