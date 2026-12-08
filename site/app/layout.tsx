@@ -10,6 +10,8 @@ import "@fontsource/chakra-petch/600.css";
 import "@fontsource/chakra-petch/700.css";
 import "./globals.css";
 
+import { Analytics } from "@vercel/analytics/next";
+
 import { SearchSlot } from "@/components/search-slot";
 import { Tabs } from "@/components/tabs";
 import { OS_SCRIPT } from "@/lib/os";
@@ -47,6 +49,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </a>
           ))}
         </footer>
+        {/* Vercel Web Analytics: page views, sent to /_vercel/insights on the Vercel deployment only. */}
+        <Analytics />
       </body>
     </html>
   );
