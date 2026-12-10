@@ -63,6 +63,9 @@ const canCut = (() => {
   }
 })();
 
+// Each clip is three encodes, one of them libx264's slow preset: far past the default on a busy machine.
+const FFMPEG_TIMEOUT = 120_000;
+
 const probe = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,pix_fmt:format=duration", "-of", "default=nw=1", file], { encoding: "utf8" });
 const seconds = (probed: string) => Number(/duration=([0-9.]+)/.exec(probed)![1]);
 
@@ -71,7 +74,7 @@ describe("cutClips", () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cut-clips-"));
     try {
       const video = path.join(dir, "video.mp4");
-      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "8", "-c:v", "libx264", "-pix_fmt", "yuv420p", video]);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video]);
       const { made, failed } = await cutClips(
         video,
         [
@@ -101,7 +104,7 @@ describe("cutClips", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, FFMPEG_TIMEOUT);
 });
 
 const studio = fileURLToPath(new URL("../fixtures/hosts/studio/", import.meta.url));
@@ -139,7 +142,7 @@ describe("captureClips", () => {
           startSeconds: tour.startSeconds,
         });
         await mkdir(tour.outputDir, { recursive: true });
-        execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(tour.outputDir, "video.mp4")]);
+        execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(tour.outputDir, "video.mp4")]);
         await writeFile(path.join(tour.outputDir, "video-stops.txt"), "m1 2.000\n1 2.100\nm3 6.000\n3 6.100\n");
         return { frames: 2, end: "done" as const };
       }) as typeof loaded.run,
@@ -186,7 +189,7 @@ describe("captureClips", () => {
     for (const file of ["clips/01.mp4", "web/01.mp4", "web/01.jpg", "clips/03.mp4", "web/03.mp4", "web/03.jpg", "recording/video.mp4"]) expect(existsSync(path.join(outputDir, file))).toBe(true);
 
     await expect(captureClips({ mapPath: map }, { host, name: "first" })).rejects.toThrow(/already holds a clip capture/);
-  });
+  }, FFMPEG_TIMEOUT);
 
   it("refuses a test map built without clips", async () => {
     const { host, output } = await setup();

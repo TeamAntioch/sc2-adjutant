@@ -24,15 +24,18 @@ import { galaxyString, hideErrorsDuringTest } from "./capture-copy.js";
 import { runBrokeredCapture } from "./editor-broker-client.js";
 import { parseVideoStops, type VideoTimeline } from "./effect-video.js";
 import { checkCaptureName, defaultName, refuseUsedFolder } from "./stop-tour.js";
-import { cutEach, type CutOptions, encodeClip, posterFrame, videoSeconds } from "./video-cut.js";
+import { cutEach, type CutOptions, encodeClip, posterFrame, type Span, videoSeconds } from "./video-cut.js";
 
 /** How long before its mark a clip opens: the host notices a mark up to about 0.45 s late. */
 export const CLIP_LEAD = 0.5;
 /** How long past its seconds a clip may run, for an effect that lingers. */
 export const CLIP_TAIL = 1;
 
+/** A clip's span of the recording, by its mark. */
+export type ClipCut = { readonly mark: number } & Span;
+
 /** Where a clip is in the recording, in seconds into it; or missing, when its mark wasn't seen. */
-export type ClipPlace = { readonly mark: number; readonly from: number; readonly to: number } | { readonly mark: number; readonly missing: true };
+export type ClipPlace = ClipCut | { readonly mark: number; readonly missing: true };
 
 /**
  * Where each clip is in a recording of its Clip Run: from CLIP_LEAD before its mark to the next
@@ -48,8 +51,6 @@ export function clipSpans(clips: readonly ClipListing[], timeline: VideoTimeline
   });
 }
 
-/** A clip's span of the recording, for cutClips. */
-export type ClipCut = { readonly mark: number; readonly from: number; readonly to: number };
 
 /** A clip's files, relative to the capture folder: its HEVC master, its web copy and the web copy's poster. */
 export type ClipFiles = { readonly master: string; readonly web: string; readonly poster: string };
@@ -103,7 +104,7 @@ export async function clipSource(source: ClipsSource): Promise<{ readonly map: s
 /** One clip in clips.json: the clip list's entry, then where it is in the recording and its files, or why it has none. */
 export type ClipRecord = ClipListing & {
   /** Seconds into recording/video.mp4 the clip spans. */
-  readonly span?: { readonly from: number; readonly to: number };
+  readonly span?: Span;
   /** Its files, relative to the capture folder. */
   readonly files?: ClipFiles;
   /** No mark was seen for it: the run never reached it, or the recording stopped first. */
@@ -206,6 +207,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
 
   const copy = path.join(hostContext(options.host.machine).requirePath("cacheDir"), CAPTURE_MAPS_FOLDER, `${path.basename(map, ".SC2Map")} ${name}.SC2Map`);
   await writeFilmedCopy(map, copy, options.lighting);
+  if (list.clips.length === 0) throw new Error(`${listFile} lists no clips`);
   const longest = Math.max(...list.clips.map((clip) => clip.seconds));
   const capturedAt = new Date().toISOString();
   const result = await runBrokeredCapture(
@@ -217,6 +219,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
       copy: false,
       bank: list.bank,
       settings: {
+        // A still of each clip's start, as recording/NN.jpg, at the stills' usual size and JPEG quality.
         frameDigits: 2,
         width: VIDEO.width,
         quality: 85,
@@ -245,7 +248,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   const clips: ClipRecord[] = list.clips.map((clip) => {
     const place = places.find((each) => each.mark === clip.mark)!;
     if ("missing" in place) return { ...clip, missing: true };
-    const span = { from: place.from, to: place.to };
+    const span: Span = { from: place.from, to: place.to };
     const cut = made.find((each) => each.mark === clip.mark);
     if (cut) return { ...clip, span, files: { master: cut.master, web: cut.web, poster: cut.poster } };
     return { ...clip, span, failedCut: failed.find((each) => each.mark === clip.mark)?.reason ?? "not cut" };
@@ -266,13 +269,14 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
 
   const named = (clip: ClipRecord) => `${clip.mark} (${clip.label})`;
   const missing = clips.filter((clip) => clip.missing).map(named);
-  const failedNames = clips.filter((clip) => clip.failedCut !== undefined).map(named);
+  const failedClips = clips.filter((clip) => clip.failedCut !== undefined);
+  const failedNames = failedClips.map(named);
   const summary = [
     `Cut ${plural(made.length, "clip")} of ${list.clips.length} into ${outputDir}`,
     ...(result.end === "done" ? [] : [`: the run ended early (${result.end}), its copy kept at ${copy}`]),
     ...(recorded ? [] : ["; the Host Adapter left no recording"]),
     ...(missing.length ? [`; no mark seen for ${missing.join(", ")}`] : []),
-    ...(failedNames.length ? [`; couldn't cut ${clips.filter((clip) => clip.failedCut !== undefined).map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
+    ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
   ].join("");
   log(summary);
   return { summary, outputDir, clipsJson, capture, missing, failed: failedNames, copy, run: { games: result.games ?? [], ...(result.startedAt ? { startedAt: result.startedAt } : {}) } };

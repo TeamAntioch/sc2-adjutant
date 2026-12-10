@@ -104,7 +104,7 @@ export type FailedCut<Cut> = { readonly cut: Cut; readonly reason: string };
  * result in the order `cuts` gives them, and each failed one with its reason.
  */
 export async function cutEach<Cut, Result>(cuts: readonly Cut[], cut: (each: Cut) => Promise<Result>, { jobs = 1, onFailed }: { readonly jobs?: number; readonly onFailed?: (failed: FailedCut<Cut>) => void } = {}): Promise<{ readonly made: Result[]; readonly failed: FailedCut<Cut>[] }> {
-  const made: (Result | undefined)[] = [];
+  const made: { index: number; result: Result }[] = [];
   const failed: { index: number; failed: FailedCut<Cut> }[] = [];
   let next = 0;
   const worker = async () => {
@@ -112,7 +112,7 @@ export async function cutEach<Cut, Result>(cuts: readonly Cut[], cut: (each: Cut
       const index = next++;
       const each = cuts[index]!;
       try {
-        made[index] = await cut(each);
+        made.push({ index, result: await cut(each) });
       } catch (error) {
         const failure = { cut: each, reason: (error as Error).message };
         failed.push({ index, failed: failure });
@@ -121,7 +121,8 @@ export async function cutEach<Cut, Result>(cuts: readonly Cut[], cut: (each: Cut
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, jobs) }, worker));
-  return { made: made.filter((each): each is Result => each !== undefined), failed: failed.sort((a, b) => a.index - b.index).map((each) => each.failed) };
+  const inOrder = <T extends { index: number }>(list: T[]) => list.sort((a, b) => a.index - b.index);
+  return { made: inOrder(made).map((each) => each.result), failed: inOrder(failed).map((each) => each.failed) };
 }
 
 /** A recording's length in seconds, by ffprobe. */

@@ -14,7 +14,7 @@ import { captureClips } from "../capture/clips.js";
 import { loadHost } from "../host/host.js";
 import { loadMachineConfig } from "../host/machine-config.js";
 
-const USAGE = "Usage: capture-clips <spec.json | Test.SC2Map> [--name <folder>] [--lighting <id>] [--quit-other-games]";
+const USAGE = "Usage: capture-clips <spec.json | Test.SC2Map | Test-clips.SC2Map> [--name <folder>] [--lighting <id>] [--quit-other-games]";
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, lighting: { type: "string" }, "quit-other-games": { type: "boolean" } } });
