@@ -1,0 +1,201 @@
+export const meta = {
+  title: "Reviewing clips of a test",
+  summary: "Film a test map's clips in game, judge each one on a published page, have your verdicts read back, and compare the next version beside the first in round 2.",
+  minutes: 25,
+};
+
+Some things you judge by watching them happen: a Zergling rush, an attack's windup and strike, a hero walking out of it. Instead of pressing the buttons and watching yourself, Claude can film them. This is a **Clip Review**: the test map's **clips**, short videos of one thing each, filmed in the game on each version of the map, laid out one card per clip on a page published as an artifact, and your verdict on each clip read back. A **set** is one test map's clips. Each **round** of the set is one page, and the next round shows the last one's feedback under each clip.
+
+The [`clip-review`](/skills/clip-review/) skill runs it. Use the Zergling rush test from [A Debug Menu for a test](/tutorials/debug-menu/), with its three Enemies buttons: **1 Zergling**, **3 Zerglings** and the **10 Zerglings** you added. The captures need a Host Adapter that can run camera tours.
+
+The turns below are written by hand. Claude's words will differ in your session, and so will what the captures show, since they come from your machine and your map. The verdicts, tags and notes shown are examples: on your page they're yours. The tool calls are the ones Claude makes.
+
+<Objective id="clips" title="Add clips to the test">
+
+<You>I don't want to press these every time. Film the rush for me.</You>
+
+<Claude>
+I'll add a clip for each Enemies button. Each one clears the last clip's Zerglings, puts down a fresh Marine, sends the Zerglings and watches the fight:
+
+1. **1 Zergling:** expect the Marine to win.
+2. **3 Zerglings:** expect a close fight.
+3. **10 Zerglings:** expect the Marine to fall.
+
+OK?
+</Claude>
+
+<You>OK.</You>
+
+Claude adds `Rush_Clear` to `rush.galaxy`, which removes every Zergling, and `clips` to `rush.json`, beside its `buttons`:
+
+```json
+"clips": [
+  { "label": "1 Zergling", "description": "1 Zergling runs at a fresh Marine. Expect the Marine to win.",
+    "setup": "Rush_Clear(); Rush_Marine();", "button": "1 Zergling", "seconds": 6,
+    "camera": { "point": [46, 20], "distance": 18 } },
+  { "label": "3 Zerglings", "description": "3 Zerglings run at a fresh Marine. Expect a close fight.",
+    "setup": "Rush_Clear(); Rush_Marine();", "button": "3 Zerglings", "seconds": 8,
+    "camera": { "point": [46, 20], "distance": 18 } },
+  { "label": "10 Zerglings", "description": "10 Zerglings run at a fresh Marine. Expect the Marine to fall.",
+    "setup": "Rush_Clear(); Rush_Marine();", "button": "10 Zerglings", "seconds": 8,
+    "camera": { "point": [46, 20], "distance": 18 } }
+]
+```
+
+<Claude>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json" }}>builds the test map again, and beside it a clip copy, Rush-clips.SC2Map, with its clip list</ToolCall>
+</Claude>
+
+Each clip is one thing to judge. `setup` runs first and isn't filmed, so every clip starts the same, whatever ran before it. `button` runs what that Debug Menu button runs, and `seconds` is how long the clip runs once it starts. `camera` frames where it happens. A clip's `label` stays the same from round to round, since the page matches a clip's videos and feedback by it.
+
+The clip copy plays every clip in turn, with the Debug Menu hidden, for the capture to film. Your test map is unchanged: its buttons still work, so you can try anything by hand. For an attack the hero can avoid, Claude makes a walk-out clip and a stand-in clip, each ordering the hero itself, so both cases are filmed.
+
+</Objective>
+
+<Objective id="capture" title="Film the clips" needs="editor.captureTour">
+
+<Claude>
+Before I film, three things:
+
+- It takes about two minutes, plus the clips' 22 seconds.
+- The Editor comes to the front and runs the clip copy.
+- Leave the screen alone until it's done: a click or a key press lands in the game.
+</Claude>
+
+<You>Go.</You>
+
+<Claude>
+<ToolCall name="capture_clips" args={{ spec: "missions/ashfall-relay/tests/rush.json", name: "rush-before" }}>
+  plays the clip copy with the game window recorded, and cuts one video per clip
+</ToolCall>
+
+All three clips are filmed. I've looked at their posters: each shows the Marine on the Ash Flats, fighting the Zerglings.
+</Claude>
+
+[`capture_clips`](/tools/capture_clips/) writes the capture folder beside the test map, `missions/ashfall-relay/output/clip-captures/rush-before/`: the whole recording, each clip as a master and as a smaller copy for the page with a poster, and `clips.json`, which lists them. A clip whose start the recording never saw, as when the map script stopped, comes back as missing, and Claude offers to film again. A later capture fills only the clips the earlier ones lack.
+
+</Objective>
+
+<Objective id="review" title="Review the page">
+
+<Claude>
+<ToolCall
+  name="build_clip_review"
+  args={{
+    mission: "ashfall-relay",
+    set: "rush",
+    round: "r1",
+    versions: [{ label: "before", note: "The rush test as built", captures: ["missions/ashfall-relay/output/clip-captures/rush-before"] }],
+  }}
+>
+  lays the round out on a page, one card per clip
+</ToolCall>
+
+Every clip has its video. Here's round 1 of `rush`. Play each clip, give it a verdict, tag it and leave a note, then press "Done reviewing" at the end.
+</Claude>
+
+[`build_clip_review`](/tools/build_clip_review/) writes the round in `missions/ashfall-relay/output/clips/rush/r1/`: `review.json`, the page, `index.html`, and `clips/`, each version's videos and posters. Claude publishes the page as a new artifact for the round, `index.html` with every file of `clips/` beside it, and the page's database and viewer capabilities, where it keeps your verdicts. Only those files go out: `review.json`, the feedback files and the tools' replies name paths on your machine, so they stay local.
+
+On the page:
+
+- Each card is a clip: its label, what to expect, and a muted, looping video per version.
+- **Space** plays the card's videos together, from the start. **J** and **K** move to the next and previous card.
+- Under each clip, pick a **verdict**: **Good** or **Needs work** with one version, or with several the **best** version or **No change**. Choose any **tags** (No sound, Wrong sound, Marker mismatch, Hit after dodge, Too fast, Too slow, Hard to read) and write a **note**.
+- Under **Overall**, a note on the whole round. Then press **Done reviewing**.
+
+Each choice is saved as you make it. Say, as an example, that the fight in **10 Zerglings** is a blur at the edge of the frame. You mark it Needs work, tag it Hard to read, and write this note:
+
+```text
+TODO(author): the author's own note on the clip
+```
+
+<figure>
+  <img src="/clip-review/r1-card.jpg" alt="Clip 3, 10 Zerglings, in round 1: one video of a Marine swarmed by Zerglings near the left edge of a dark tiled floor. Under it the verdict Needs work is picked, the Hard to read tag is on, and the note is filled in" />
+  <figcaption>The 10 Zerglings clip after your verdict. The fight is small and off to the left.</figcaption>
+</figure>
+
+</Objective>
+
+<Objective id="feedback" title="Have the feedback read back">
+
+<You>Done.</You>
+
+Claude reads the page's database, every document in `clips` and in `review`, and records them in the round's folder.
+
+<Claude>
+<ToolCall
+  name="record_clip_feedback"
+  args={{
+    round: "missions/ashfall-relay/output/clips/rush/r1",
+    rows: [
+      { path: "clips/3", data: { verdict: "needs-work", tags: ["hard-to-read"], note: "TODO(author): the author's own note on the clip" } },
+      { path: "review/overall", data: { note: "TODO(author): the author's own note on the round" } },
+      { path: "review/status", data: { done: true } },
+    ],
+  }}
+>
+  writes feedback.json and feedback.md in the round's folder
+</ToolCall>
+
+Round 1 of `rush`, as you left it:
+
+- **10 Zerglings:** needs work, tagged Hard to read. In your words: TODO(author), the note above.
+- **1 Zergling** and **3 Zerglings:** no feedback.
+
+Overall: TODO(author), your note on the round. Is that right?
+</Claude>
+
+<You>That's right.</You>
+
+<Claude>
+Hard to read points at the camera first. The fight happens where the Marine stands, at (40, 20), left of the camera's point. I'd centre every clip's camera on (42, 20) and bring it in from 18 to 12, as a new version, `closer`. Shall I?
+</Claude>
+
+<You>Yes.</You>
+
+[`record_clip_feedback`](/tools/record_clip_feedback/) writes `feedback.json`, which the next round reads, and `feedback.md`, the same for you to read. Claude acts on the feedback only after you confirm its summary, and says what it would change for each clip before changing it. Each tag points at a cause to check first: Hard to read at the camera, then the effect itself; Marker mismatch and Hit after dodge at a forecast attack, as the [`forecast-attacks`](/skills/forecast-attacks/) skill says; No sound and Wrong sound at the sound data, once clips are filmed with the game's audio: a muted clip has none. The change is a new version for a next round.
+
+</Objective>
+
+<Objective id="round-2" title="Round 2, beside round 1" needs="editor.captureTour">
+
+The next round reuses every capture already on disk, so only the new version is filmed. Claude moves each clip's camera in `rush.json`, on its own branch, `clip/rush-r2-closer`, and keeps each clip's label, so round 1's feedback follows it.
+
+<Claude>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json" }}>builds the test map and its clip copy with the closer cameras</ToolCall>
+
+One more capture, about two minutes: leave the screen alone until it's done.
+
+<ToolCall name="capture_clips" args={{ spec: "missions/ashfall-relay/tests/rush.json", name: "rush-closer" }}>
+  films the clips again, with the closer cameras
+</ToolCall>
+
+<ToolCall
+  name="build_clip_review"
+  args={{
+    mission: "ashfall-relay",
+    set: "rush",
+    round: "r2",
+    versions: [
+      { label: "before", note: "The rush test as built", captures: ["missions/ashfall-relay/output/clip-captures/rush-before"] },
+      { label: "closer", note: "Each clip's camera closer, on the fight", captures: ["missions/ashfall-relay/output/clip-captures/rush-closer"] },
+    ],
+    previous: "missions/ashfall-relay/output/clips/rush/r1",
+  }}
+>
+  builds round 2, with round 1's feedback under each clip
+</ToolCall>
+
+Every version has a video of every clip. Here's round 2 of `rush`.
+</Claude>
+
+Round 2's page has both versions side by side on every card. Space plays them together, so you watch the same moment in each. Under each clip is what you said in round 1, and under Overall your note on round 1. Pick the best version per clip, or No change, and press Done reviewing. Each round is its own artifact, so round 1's page stays as you left it.
+
+<figure>
+  <img src="/clip-review/r2-card.jpg" alt="Clip 3, 10 Zerglings, in round 2: before, with the fight small at the left edge, beside closer, with the Zerglings round the Marine in the middle of the frame. closer is picked as best. Under the note, round 1's feedback: Needs work, Hard to read and the note" />
+  <figcaption>The 10 Zerglings clip in round 2. `closer` frames the fight in the middle, and round 1's feedback is under the card.</figcaption>
+</figure>
+
+When a version wins every clip you care about, it's the one to keep. Claude merges its branch, and deletes the set's branches, asking first for one that holds your own change if that version wasn't kept. The rounds, captures and pages stay under `output/`, out of git.
+
+</Objective>

@@ -43,7 +43,7 @@ If `build_test_map` isn't among the sc2-adjutant server's tools, the Workspace's
 
 ## Clips
 
-A test that is mostly "set this off and watch it" can also be filmed. Add `clips` to the spec: each is one thing to set off, in order, with what to expect.
+A test whose steps are "set this off and watch" gets clips as well as buttons: the author judges the clips on a page, side by side across versions, and still has the buttons to try things by hand. Run the filming, the page and the feedback as the `clip-review` skill says, which also says how to write clips that each show one thing. Add `clips` to the spec: each is one thing to set off, in order, with what to expect.
 
 ```json
 "clips": [
