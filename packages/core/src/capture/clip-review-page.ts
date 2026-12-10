@@ -8,11 +8,13 @@
 //   review/overall  { note }
 //   review/status   { done }
 //
-// Each card is a clip: its label and description, a muted, looping video per version (its poster
-// until played, preload metadata) or a gap saying why there is none, the verdict, tags and a note,
-// and the last round's feedback on the clip of that label. J and K move to the next and previous
-// clip, and Space plays or pauses the clip's videos together, from the start. The helpers and the
-// db's writing are review-page-kit.ts's, shared with the Still Review page.
+// Each card is a clip: its label and description, a looping video per version (its poster until
+// played, preload metadata; muted unless it has sound, #224) or a gap saying why there is none, the
+// verdict, tags and a note, and the last round's feedback on the clip of that label. J and K move
+// to the next and previous clip, and Space plays or pauses the clip's videos together, from the
+// start, with the sound of the first video that has any, so two tracks never play over each
+// other; paused, each has its own sound back. The helpers and the db's writing are
+// review-page-kit.ts's, shared with the Still Review page.
 
 import type { ClipPageData } from "./clip-review.js";
 import { escapeHtml, REVIEW_BASE_STYLE, REVIEW_HEADER, REVIEW_OVERALL, reviewDataScript, reviewScript } from "./review-page-kit.js";
@@ -31,7 +33,7 @@ export function clipReviewPage(data: ClipPageData): string {
     `<div id="app">`,
     REVIEW_HEADER,
     `<div class="bar" id="bar"><div class="wrap bar-row">`,
-    `<span class="hint">J / K: next and previous clip · Space: play the clip's videos together · videos are muted</span>`,
+    `<span class="hint">${escapeHtml(hint(data))}</span>`,
     `<span class="save" id="save-state" role="status" aria-live="polite"></span>`,
     `</div></div>`,
     `<main class="wrap"><section class="summary" id="summary"></section><div id="clips"></div>${REVIEW_OVERALL}</main>`,
@@ -41,9 +43,18 @@ export function clipReviewPage(data: ClipPageData): string {
   ].join("\n");
 }
 
+/** The bar's line on the keys, and on sound: which videos have it, and which one Space plays it from. */
+function hint(data: ClipPageData): string {
+  const entries = data.clips.flatMap((clip) => clip.versions.filter((entry) => entry.video));
+  const withSound = entries.filter((entry) => entry.audio).length;
+  const keys = "J / K: next and previous clip · Space: play the clip's videos together";
+  if (withSound === 0) return `${keys} · videos have no sound`;
+  return `${keys}, with the sound of the first version that has it${withSound < entries.length ? " · videos without sound are muted" : ""}`;
+}
+
 /** What the page is, for the artifact's search: no data of the round's, which every viewer can read. */
 const SEARCH =
-  "A review page of short game video clips from a StarCraft II test map, one card per clip with a looping, muted video for each version of the map. The reviewer gives each clip a verdict, tags and a note, then marks the round done. A video review sheet, like a dailies review.";
+  "A review page of short game video clips from a StarCraft II test map, one card per clip with a looping video, with the game's sound when it was filmed with it, for each version of the map. The reviewer gives each clip a verdict, tags and a note, then marks the round done. A video review sheet, like a dailies review.";
 
 const STYLE = `
 /* Layout: one column of cards, each a row of its versions' videos. */
@@ -103,10 +114,12 @@ const SCRIPT = `
     clip.versions.forEach(function (entry) {
       var caption = el("figcaption", null, [el("b", { text: entry.version })]);
       if (!entry.video) { videos.appendChild(el("figure", null, [el("div", { class: "gap", text: "No video: " + (WHY[entry.status] || "none was cut") }), caption])); return; }
-      var props = { src: entry.video, muted: "", loop: "", controls: "", playsinline: "", preload: "metadata", "aria-label": clipName(clip) + ", " + entry.version };
+      var props = { src: entry.video, loop: "", controls: "", playsinline: "", preload: "metadata", "aria-label": clipName(clip) + ", " + entry.version };
+      if (!entry.audio) props.muted = "";
       if (entry.poster) props.poster = entry.poster;
       var video = el("video", props);
-      video.muted = true;
+      video.muted = !entry.audio;
+      video.hasSound = !!entry.audio;
       c.videos.push(video);
       videos.appendChild(el("figure", null, [video, caption]));
     });
@@ -165,9 +178,17 @@ const SCRIPT = `
     var videos = controls[Number(card.id.slice(5))].videos;
     if (!videos.length) return;
     var playing = videos.some(function (video) { return !video.paused; });
+    // Played together, only the first video with sound is heard.
+    var heard = videos.filter(function (video) { return video.hasSound; })[0];
     videos.forEach(function (video) {
-      if (playing) video.pause();
-      else { video.currentTime = 0; var started = video.play(); if (started && started.catch) started.catch(function () {}); }
+      // Paused, each video has its own sound back, for playing it alone.
+      if (playing) { video.pause(); video.muted = !video.hasSound; }
+      else {
+        if (video.hasSound) video.muted = video !== heard;
+        video.currentTime = 0;
+        var started = video.play();
+        if (started && started.catch) started.catch(function () {});
+      }
     });
   }
   // J and K work from a verdict or a tag just picked, but not while typing; Space leaves a focused

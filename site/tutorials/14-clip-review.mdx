@@ -98,8 +98,8 @@ Every clip has its video. Here's round 1 of `rush`. Play each clip, give it a ve
 
 On the page:
 
-- Each card is a clip: its label, what to expect, and a muted, looping video per version.
-- **Space** plays the card's videos together, from the start. **J** and **K** move to the next and previous card.
+- Each card is a clip: its label, what to expect, and a looping video per version, with the game's sound. A video with no sound track is muted.
+- **Space** plays the card's videos together, from the start, with the sound of the first version that has it. To hear another version, play its video on its own with its own controls. **J** and **K** move to the next and previous card.
 - Under each clip, pick a **verdict**: **Good** or **Needs work** with one version, or with several the **best** version or **No change**. Choose any **tags** (No sound, Wrong sound, Marker mismatch, Hit after dodge, Too fast, Too slow, Hard to read) and write a **note**.
 - Under **Overall**, a note on the whole round. Then press **Done reviewing**.
 
@@ -153,7 +153,7 @@ Hard to read points at the camera first. The fight happens where the Marine stan
 
 <You>Yes.</You>
 
-[`record_clip_feedback`](/tools/record_clip_feedback/) writes `feedback.json`, which the next round reads, and `feedback.md`, the same for you to read. Claude acts on the feedback only after you confirm its summary, and says what it would change for each clip before changing it. Each tag points at a cause to check first: Hard to read at the camera, then the effect itself; Marker mismatch and Hit after dodge at a forecast attack, as the [`forecast-attacks`](/skills/forecast-attacks/) skill says; No sound and Wrong sound at the sound data, once clips are filmed with the game's audio: a muted clip has none. The change is a new version for a next round.
+[`record_clip_feedback`](/tools/record_clip_feedback/) writes `feedback.json`, which the next round reads, and `feedback.md`, the same for you to read. Claude acts on the feedback only after you confirm its summary, and says what it would change for each clip before changing it. Each tag points at a cause to check first: Hard to read at the camera, then the effect itself; Marker mismatch and Hit after dodge at a forecast attack, as the [`forecast-attacks`](/skills/forecast-attacks/) skill says; No sound and Wrong sound at the sound data, unless the clip is muted on the page, which means it has no sound track to judge. The change is a new version for a next round.
 
 </Objective>
 
@@ -189,7 +189,7 @@ One more capture, about two minutes: leave the screen alone until it's done.
 Every version has a video of every clip. Here's round 2 of `rush`.
 </Claude>
 
-Round 2's page has both versions side by side on every card. Space plays them together, so you watch the same moment in each. Under each clip is what you said in round 1, and under Overall your note on round 1. Pick the best version per clip, or No change, and press Done reviewing. Each round is its own artifact, so round 1's page stays as you left it.
+Round 2's page has both versions side by side on every card. Space plays them together, so you watch the same moment in each, with the sound of the first version that has it. Under each clip is what you said in round 1, and under Overall your note on round 1. Pick the best version per clip, or No change, and press Done reviewing. Each round is its own artifact, so round 1's page stays as you left it.
 
 <figure>
   <img src="/clip-review/r2-card.jpg" alt="Clip 3, 10 Zerglings, in round 2: before, with the fight small at the left edge, beside closer, with the Zerglings round the Marine in the middle of the frame. closer is picked as best. Under the note, round 1's feedback: Needs work, Hard to read and the note" />

@@ -3,7 +3,11 @@
 // stream-copied: a copy can only start at a keyframe, and the recorder's come about a second apart
 // (docs/reference/effect-tour.md). Every file is written under a `.partial` name and renamed last,
 // so a file under its own name is always whole, and each ffmpeg run is bounded (runBounded): a cut
-// that fails, or is stopped at its time limit, rejects and leaves nothing.
+// that fails, or is stopped at its time limit, rejects and leaves nothing. A recording's sound
+// track, when it has one (#224), is cut with the same spans. The recorder writes a frame only when
+// the window changes, so each frame keeps its own time (`-fps_mode passthrough`, on the filter's
+// time base): made constant-rate at the recording's average, a 4-minute clip's picture moved by up
+// to 60 ms against its sound.
 
 import { execFile } from "node:child_process";
 import { mkdir, rename, rm } from "node:fs/promises";
@@ -27,10 +31,29 @@ export const cutLimits = (seconds: number, maxOutputBytes: number) => ({ timeout
 export const runFfmpeg = (args: readonly string[], limit: ReturnType<typeof cutLimits>, options: CutOptions = {}) =>
   options.nice ? runBounded("nice", ["-n", "10", "ffmpeg", ...args], limit) : runBounded("ffmpeg", [...args], limit);
 
-/** The filter that trims `spans` out of a stream seeked to `start` and joins them, ending in [joined]. */
-export function joinFilter(spans: readonly Span[], start: number): string {
-  const trims = spans.map((span, n) => `[0:v]trim=start=${(span.from - start).toFixed(3)}:end=${(span.to - start).toFixed(3)},setpts=PTS-STARTPTS[s${n}]`);
-  return `${trims.join(";")};${spans.map((_, n) => `[s${n}]`).join("")}concat=n=${spans.length}:v=1:a=0[joined]`;
+/**
+ * The filter that trims `spans` out of a stream seeked to `start` and joins them, ending in [joined];
+ * with `audio`, the sound track's same spans too, ending in [joineda]. Each span is moved back by
+ * its own start, not by its first frame's: the recorder writes a frame only when the window
+ * changes, so the first frame can come a frame or more after the span starts, and moving the
+ * picture back by that would put it ahead of the sound. The sound is padded with silence past
+ * its end, so a track that stops early still gives the clip a whole one.
+ */
+export function joinFilter(spans: readonly Span[], start: number, audio = false): string {
+  const at = (span: Span) => `start=${(span.from - start).toFixed(3)}:end=${(span.to - start).toFixed(3)}`;
+  const back = (span: Span) => `PTS-${(span.from - start).toFixed(3)}/TB`;
+  const trims = spans.flatMap((span, n) => [`[0:v]trim=${at(span)},setpts=${back(span)}[s${n}]`, ...(audio ? [`[0:a]apad,atrim=${at(span)},asetpts=${back(span)}[a${n}]`] : [])]);
+  const inputs = spans.map((_, n) => (audio ? `[s${n}][a${n}]` : `[s${n}]`)).join("");
+  return `${trims.join(";")};${inputs}concat=n=${spans.length}:v=1:a=${audio ? 1 : 0}[joined]${audio ? "[joineda]" : ""}`;
+}
+
+/** The sound track's codec and bit rate in a clip, master and web copy alike. */
+const AUDIO_CODEC = ["-c:a", "aac", "-b:a", "128k"];
+
+/** Whether a recording has a sound track, by ffprobe. */
+export async function hasAudio(video: string): Promise<boolean> {
+  const { stdout } = await execFileAsync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", video], { timeout: 30_000 });
+  return stdout.trim() !== "";
 }
 
 /**
@@ -74,15 +97,20 @@ async function whole(file: string, write: (partial: string) => Promise<unknown>)
   }
 }
 
-/** Encodes `spans` of `video`, joined in order, into `file` as `encoding` says. Rejects, leaving no file, when the encode fails or runs past its limits. */
-export async function encodeClip(video: string, spans: readonly Span[], file: string, encoding: ClipEncoding, options: CutOptions = {}): Promise<string> {
+/**
+ * Encodes `spans` of `video`, joined in order, into `file` as `encoding` says, with the same spans
+ * of its sound track, as AAC, when `audio` says it has one. Rejects, leaving no file, when the
+ * encode fails or runs past its limits.
+ */
+export async function encodeClip(video: string, spans: readonly Span[], file: string, encoding: ClipEncoding, options: CutOptions & { readonly audio?: boolean } = {}): Promise<string> {
   if (spans.length === 0) throw new Error(`No spans to cut into ${file}`);
   const start = spans[0]!.from;
   const reach = spans[spans.length - 1]!.to - start;
   const { filter, out, codec } = encoderArgs(encoding);
+  const sound = options.audio ? ["-map", "[joineda]", ...AUDIO_CODEC] : ["-an"];
   return whole(file, (partial) =>
     runFfmpeg(
-      ["-v", "error", "-y", "-ss", start.toFixed(3), "-t", reach.toFixed(3), "-i", video, "-an", "-filter_complex", joinFilter(spans, start) + filter, "-map", out, ...codec, "-fs", String(CLIP_MAX_BYTES), "-f", "mp4", partial],
+      ["-v", "error", "-y", "-ss", start.toFixed(3), "-t", reach.toFixed(3), "-i", video, "-filter_complex", joinFilter(spans, start, options.audio) + filter, "-map", out, ...sound, ...codec, "-fps_mode", "passthrough", "-enc_time_base", "filter", "-fs", String(CLIP_MAX_BYTES), "-f", "mp4", partial],
       cutLimits(reach, CLIP_MAX_BYTES),
       options,
     ),

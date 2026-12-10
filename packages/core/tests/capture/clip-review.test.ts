@@ -28,7 +28,7 @@ async function workspace() {
 }
 
 /** A clip as capture_clips records it: cut (its files hold `tag`), missing (no mark seen) or failed. */
-type Filmed = { label: string; cut: string } | { label: string; missing: true } | { label: string; failed: string };
+type Filmed = { label: string; cut: string; audio?: true } | { label: string; missing: true } | { label: string; failed: string };
 
 /** A capture_clips folder of these clips, marked from 1 in order. */
 async function capture(dir: string, clips: readonly Filmed[], more: { lighting?: string } = {}): Promise<string> {
@@ -43,7 +43,7 @@ async function capture(dir: string, clips: readonly Filmed[], more: { lighting?:
       await writeFile(path.join(dir, "web", `${nn}.mp4`), `web ${clip.cut}`);
       await writeFile(path.join(dir, "web", `${nn}.jpg`), `poster ${clip.cut}`);
       await writeFile(path.join(dir, "clips", `${nn}.mp4`), `master ${clip.cut}`);
-      listed.push({ ...base, span: { from: mark * 4, to: mark * 4 + 3.5 }, files: { master: `clips/${nn}.mp4`, web: `web/${nn}.mp4`, poster: `web/${nn}.jpg` } });
+      listed.push({ ...base, span: { from: mark * 4, to: mark * 4 + 3.5 }, files: { master: `clips/${nn}.mp4`, web: `web/${nn}.mp4`, poster: `web/${nn}.jpg` }, ...(clip.audio ? { audio: true } : {}) });
     } else if ("missing" in clip) listed.push({ ...base, missing: true });
     else listed.push({ ...base, span: { from: mark * 4, to: mark * 4 }, failedCut: clip.failed });
   }
@@ -145,6 +145,32 @@ describe("buildClipReview", () => {
     expect(await readFile(path.join(roundDir, "clips", "1-01.mp4"), "utf8")).toBe("web lunge-1");
     // One version: the verdict is good or needs work.
     expect(pageData(await readFile(path.join(roundDir, "index.html"), "utf8")).verdicts).toEqual(["good", "needs-work"]);
+  });
+
+  it("marks the videos filmed with sound, which the page plays unmuted, and says so in its bar", async () => {
+    const { blueprintPath, capturesDir } = await workspace();
+    const silent = await capture(path.join(capturesDir, "silent"), [{ label: "Lunge", cut: "s-lunge" }]);
+    const heard = await capture(path.join(capturesDir, "heard"), [{ label: "Lunge", cut: "h-lunge", audio: true }]);
+    const { review, roundDir } = await buildClipReview({
+      target: { blueprintPath },
+      set: "moves",
+      round: "r1",
+      versions: [
+        { label: "before", captures: [silent] },
+        { label: "sound", captures: [heard] },
+      ],
+    });
+    expect(review.clips[0]!.versions.map(({ version, audio }) => [version, audio])).toEqual([
+      ["before", undefined],
+      ["sound", true],
+    ]);
+    const html = await readFile(path.join(roundDir, "index.html"), "utf8");
+    expect(pageData(html).clips[0]!.versions[1]).toMatchObject({ version: "sound", audio: true });
+    expect(html).toContain("Space: play the clip's videos together, with the sound of the first version that has it · videos without sound are muted");
+
+    // With no sound anywhere, the bar says so.
+    const { roundDir: quiet } = await buildClipReview({ target: { blueprintPath }, set: "moves", round: "r2", versions: [{ label: "before", captures: [silent] }] });
+    expect(await readFile(path.join(quiet, "index.html"), "utf8")).toContain("videos have no sound");
   });
 
   it("refuses a capture with two clips of one label, which can't be matched", async () => {

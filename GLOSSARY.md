@@ -229,7 +229,7 @@ One thing a test map's spec sets off for the camera, a few seconds long: a label
 _Avoid_: Test video, recording, take
 
 **Clip Review**:
-The author judging a test map's clips on a page published as an artifact, one card per clip with a muted, looping video for each version of the map, where they give each clip a verdict (good or needs work, or with several versions the best one), tags and a note. As in a Still Review, each **round** of a **set** is one page (`build_clip_review`, from `capture_clips` folders), and its feedback (`record_clip_feedback`) is shown under each clip in the next round. A version that lacks a clip's video shows a gap saying why.
+The author judging a test map's clips on a page published as an artifact, one card per clip with a looping video for each version of the map, with the game's sound when it was filmed with it, where they give each clip a verdict (good or needs work, or with several versions the best one), tags and a note. As in a Still Review, each **round** of a **set** is one page (`build_clip_review`, from `capture_clips` folders), and its feedback (`record_clip_feedback`) is shown under each clip in the next round. A version that lacks a clip's video shows a gap saying why.
 _Avoid_: Video review, clip comparison, A/B page
 
 **Generating Zone**:

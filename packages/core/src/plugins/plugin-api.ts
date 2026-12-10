@@ -574,8 +574,10 @@ export type CaptureTourRequest = {
    * encoder's constant-quality setting; the Host Adapter picks one when it isn't given), with `video-stops.txt` giving
    * each stop's time into it (`<stop> <seconds>` per line), and the time of each change of the bank's int key `mark`, if the map saves one (`m<mark> <seconds>`). For what a screenshot misses: a burst
    * of particles that is over before the frame is taken. A Host Adapter that can't record ignores it.
+   * `audio` records the game's sound as well, as an audio track in step with the picture (off by
+   * default, so an effect tour stays silent); a Host Adapter that can't record sound leaves it out.
    */
-  readonly video?: { readonly width: number; readonly fps: number; readonly quality?: number };
+  readonly video?: { readonly width: number; readonly fps: number; readonly quality?: number; readonly audio?: boolean };
   /**
    * After this many seconds with no stop, press Space now and then, for a loading screen that waits
    * for it. Pressing takes focus from whoever is using the machine, so not too soon.

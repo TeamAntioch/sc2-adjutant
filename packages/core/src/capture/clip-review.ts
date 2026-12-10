@@ -58,6 +58,8 @@ export type ClipVideo = {
   /** The web copy and its poster, relative to the round's folder, or null when there is none. */
   readonly video: string | null;
   readonly poster: string | null;
+  /** The video carries the game's sound, so the page plays it unmuted. */
+  readonly audio?: true;
   /** The capture folder it came from, or the version's first when none has it. */
   readonly capture: string;
   /** Why a failed cut failed. */
@@ -209,7 +211,7 @@ export async function buildClipReview(options: BuildClipReviewOptions): Promise<
           const poster = path.join(resolved, clip.files.poster);
           const hasPoster = existsSync(poster);
           if (hasPoster) await copyFile(poster, path.join(roundDir, `${base}.jpg`));
-          found = { version: version.label, status: "ok", video: `${base}.mp4`, poster: hasPoster ? `${base}.jpg` : null, capture: resolved };
+          found = { version: version.label, status: "ok", video: `${base}.mp4`, poster: hasPoster ? `${base}.jpg` : null, ...(clip.audio ? { audio: true as const } : {}), capture: resolved };
           break;
         }
         const lack: ClipVideo = clip.failedCut !== undefined || clip.files

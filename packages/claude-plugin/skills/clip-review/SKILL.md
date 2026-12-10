@@ -69,7 +69,7 @@ Done when `gaps` is empty, or the author has declined filming again.
 
 Publish the page as a new artifact for each round: `<roundDir>/index.html` as `index.html`, and every path in the reply's `files` (each already `clips/<file>`) at that same path, with the capabilities `{ db: {}, user: {} }`. With the Artifact tool, pass `capabilities` with the publish. With the claude-artifacts server, `publish_files` the files, then `declare_capabilities` on the new artifact.
 
-Publish those files only. `review.json`, `feedback.json`, `feedback.md` and the tools' summary text name paths on this machine, so they stay local. Give the author the link, with a line on what to do: play each clip (Space plays a card's videos together from the start, J and K move between cards), pick its verdict or best version (or no change), tag it, leave a note, write an overall note and press "Done reviewing" at the end.
+Publish those files only. `review.json`, `feedback.json`, `feedback.md` and the tools' summary text name paths on this machine, so they stay local. Give the author the link, with a line on what to do: play each clip (Space plays a card's videos together from the start, with the sound of the first version that has it; J and K move between cards), pick its verdict or best version (or no change), tag it, leave a note, write an overall note and press "Done reviewing" at the end.
 
 Done when the author has the link.
 
@@ -83,7 +83,7 @@ Read the feedback when the author says they're done, or when the db's `review/st
 
 Act on the feedback only after the author confirms the summary. Say what you would change for each clip, and change it only on their yes. Each tag points at a cause to check first:
 
-- `no-sound`, `wrong-sound`: the unit's or effect's sound data. A clip whose video is muted on the page was filmed without the game's audio, so the tag there says nothing about the data: check the capture first.
+- `no-sound`, `wrong-sound`: the unit's or effect's sound data. `capture_clips` films the game's sound with the picture where the Host Adapter can. A clip muted on the page has no sound track, so the tag there says nothing about the data: film it again first.
 - `marker-mismatch` (the marker doesn't match where the strike lands), `hit-after-dodge` (a unit that left the marker was hit): the attack's forecast, as the `forecast-attacks` skill says.
 - `too-fast`, `too-slow`: the timing the clip shows, such as a windup or a move speed.
 - `hard-to-read`: the clip's camera first (closer, another angle, follow the unit), then the telegraph itself.

@@ -9,6 +9,9 @@
 //   recording/         the Host Adapter's video.mp4 and video-stops.txt, and a still at each clip's start
 //   clips/NN.mp4       each clip's HEVC master, NN its mark
 //   web/NN.mp4         its H.264 copy for a page, and web/NN.jpg its poster
+//
+// The recording has the game's sound where the Host Adapter records it (#224); the master and the
+// web copy keep it, as AAC, and clips.json marks those clips `audio`.
 
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -24,7 +27,7 @@ import { galaxyString, hideErrorsDuringTest } from "./capture-copy.js";
 import { runBrokeredCapture } from "./editor-broker-client.js";
 import { parseVideoStops, type VideoTimeline } from "./effect-video.js";
 import { checkCaptureName, defaultName, refuseUsedFolder } from "./stop-tour.js";
-import { cutEach, type CutOptions, encodeClip, posterFrame, type Span, videoSeconds } from "./video-cut.js";
+import { cutEach, type CutOptions, encodeClip, hasAudio, posterFrame, type Span, videoSeconds } from "./video-cut.js";
 
 /** How long before its mark a clip opens: the host notices a mark up to about 0.45 s late. */
 export const CLIP_LEAD = 0.5;
@@ -64,18 +67,25 @@ export function clipFileNames(mark: number): ClipFiles {
 /**
  * Cuts each clip's span out of `video` into `folder`, going on past one that can't be cut: the
  * HEVC master (`clips/NN.mp4`), the H.264 web copy (`web/NN.mp4`) and a poster from the middle of
- * it (`web/NN.jpg`). A clip that fails leaves none of its files: each made clip, with its files
- * relative to `folder`, and each failed one with the reason.
+ * it (`web/NN.jpg`). When the recording has a sound track, the master and the web copy keep it, as
+ * AAC, and `audio` is true. A clip that fails leaves none of its files: each made clip, with its
+ * files relative to `folder`, and each failed one with the reason.
  */
-export async function cutClips(video: string, cuts: readonly ClipCut[], folder: string, options: CutOptions = {}): Promise<{ readonly made: (ClipCut & ClipFiles)[]; readonly failed: (ClipCut & { readonly reason: string })[] }> {
+export async function cutClips(
+  video: string,
+  cuts: readonly ClipCut[],
+  folder: string,
+  options: CutOptions = {},
+): Promise<{ readonly made: (ClipCut & ClipFiles)[]; readonly failed: (ClipCut & { readonly reason: string })[]; readonly audio: boolean }> {
+  const audio = cuts.length > 0 && (await hasAudio(video));
   const { made, failed } = await cutEach(cuts, async (cut) => {
     const files = clipFileNames(cut.mark);
     const inFolder = (file: string) => path.join(folder, file);
     try {
       if (!(cut.to > cut.from)) throw new Error(`its span of the recording, ${cut.from.toFixed(2)}-${cut.to.toFixed(2)} s, is empty`);
       const spans = [{ from: cut.from, to: cut.to }];
-      await encodeClip(video, spans, inFolder(files.master), "master", options);
-      await encodeClip(video, spans, inFolder(files.web), "web", options);
+      await encodeClip(video, spans, inFolder(files.master), "master", { ...options, audio });
+      await encodeClip(video, spans, inFolder(files.web), "web", { ...options, audio });
       await posterFrame(inFolder(files.web), (cut.to - cut.from) / 2, inFolder(files.poster), options);
       return { ...cut, ...files };
     } catch (error) {
@@ -83,7 +93,7 @@ export async function cutClips(video: string, cuts: readonly ClipCut[], folder: 
       throw error;
     }
   });
-  return { made, failed: failed.map(({ cut, reason }) => ({ ...cut, reason })) };
+  return { made, failed: failed.map(({ cut, reason }) => ({ ...cut, reason })), audio };
 }
 
 /** The test map to film: its spec file (build_test_map's), or the built test map or its clip copy. */
@@ -111,6 +121,8 @@ export type ClipRecord = ClipListing & {
   readonly missing?: true;
   /** Why its cut failed. */
   readonly failedCut?: string;
+  /** Its master and web copy carry the game's sound. */
+  readonly audio?: true;
 };
 
 /** clips.json, in the capture folder: what a Clip Review reads. */
@@ -156,8 +168,8 @@ export type CaptureClipsResult = {
   readonly run: { readonly games: readonly GameProcess[]; readonly startedAt?: string };
 };
 
-/** The recording's size, rate and HEVC quality, as the effect tour records: 1600 wide, 30 fps, quality 0.9. */
-const VIDEO = { width: 1600, fps: 30, quality: 0.9 } as const;
+/** The recording's size, rate and HEVC quality, as the effect tour records (1600 wide, 30 fps, quality 0.9), with the game's sound. */
+const VIDEO = { width: 1600, fps: 30, quality: 0.9, audio: true } as const;
 
 /** The custom script that sets a lighting in the filmed copy. */
 const LIGHTING_SCRIPT_ID = "ClipCaptureLighting";
@@ -243,14 +255,14 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   const places = recorded ? clipSpans(list.clips, parseVideoStops(await readFile(stops, "utf8")), await videoSeconds(video)) : list.clips.map(({ mark }) => ({ mark, missing: true as const }));
   const placed = places.filter((place): place is ClipCut => !("missing" in place));
   if (placed.length) log(`cutting ${plural(placed.length, "clip")}`);
-  const { made, failed } = await cutClips(video, placed, outputDir);
+  const { made, failed, audio } = await cutClips(video, placed, outputDir);
 
   const clips: ClipRecord[] = list.clips.map((clip) => {
     const place = places.find((each) => each.mark === clip.mark)!;
     if ("missing" in place) return { ...clip, missing: true };
     const span: Span = { from: place.from, to: place.to };
     const cut = made.find((each) => each.mark === clip.mark);
-    if (cut) return { ...clip, span, files: { master: cut.master, web: cut.web, poster: cut.poster } };
+    if (cut) return { ...clip, span, files: { master: cut.master, web: cut.web, poster: cut.poster }, ...(audio ? { audio: true as const } : {}) };
     return { ...clip, span, failedCut: failed.find((each) => each.mark === clip.mark)?.reason ?? "not cut" };
   });
   const capture: ClipCapture = {

@@ -1,5 +1,5 @@
 // capture_clips (#221): where each clip of a filmed Clip Run is in the recording, and cutting them.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -75,7 +75,7 @@ describe("cutClips", () => {
     try {
       const video = path.join(dir, "video.mp4");
       execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video]);
-      const { made, failed } = await cutClips(
+      const { made, failed, audio } = await cutClips(
         video,
         [
           { mark: 1, from: 0.5, to: 3 },
@@ -85,6 +85,9 @@ describe("cutClips", () => {
         ],
         dir,
       );
+      // A recording with no sound track still cuts, into clips with none.
+      expect(audio).toBe(false);
+      expect(probeAudio(path.join(dir, "web", "01.mp4"))).toBe("");
       expect(made.map((each) => [each.mark, each.master, each.web, each.poster])).toEqual([
         [1, "clips/01.mp4", "web/01.mp4", "web/01.jpg"],
         [2, "clips/02.mp4", "web/02.mp4", "web/02.jpg"],
@@ -105,7 +108,47 @@ describe("cutClips", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, FFMPEG_TIMEOUT);
+
+  it.skipIf(!canCut)("keeps the recording's sound in the master and the web copy, as AAC, in step with the picture", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "cut-clips-audio-"));
+    try {
+      const video = path.join(dir, "video.mp4");
+      // Silence but for a 1 kHz beep from 4.0 s to 4.2 s, as the recorder writes it: AAC 48 kHz
+      // stereo, ending at 6 s, 2 s before the picture.
+      execFileSync("ffmpeg", [
+        ...["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "6", "-f", "lavfi", "-i", "aevalsrc=if(between(t\\,4\\,4.2)\\,0.5*sin(2*PI*1000*t)\\,0):s=48000:c=stereo"],
+        ...["-t", "8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", video],
+      ]);
+      const { made, audio } = await cutClips(
+        video,
+        [
+          { mark: 1, from: 3, to: 6.5 },
+          // Past the sound's end: cut whole, padded with silence.
+          { mark: 2, from: 5, to: 7.5 },
+        ],
+        dir,
+      );
+      expect(audio).toBe(true);
+      expect(made.map((each) => each.mark)).toEqual([1, 2]);
+      expect(Number(execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=duration", "-of", "csv=p=0", path.join(dir, "web", "02.mp4")], { encoding: "utf8" }))).toBeCloseTo(2.5, 1);
+      for (const file of ["clips/01.mp4", "web/01.mp4"]) {
+        expect(probeAudio(path.join(dir, file))).toMatch(/codec_name=aac\nsample_rate=48000\nchannels=2/);
+        // The beep was 4.0 s into the recording, so 1.0 s into a clip cut from 3 s.
+        expect(beepAt(path.join(dir, file))).toBeCloseTo(1, 1);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, FFMPEG_TIMEOUT);
 });
+
+const probeAudio = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "default=nw=1", file], { encoding: "utf8" }).trim();
+
+/** When the first sound after silence starts in `file`, in seconds, by ffmpeg's silencedetect. */
+function beepAt(file: string): number {
+  const result = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", "silencedetect=noise=-40dB:d=0.3", "-f", "null", "-"], { encoding: "utf8" });
+  return Number(/silence_end: ([0-9.]+)/.exec(result.stderr)![1]);
+}
 
 const studio = fileURLToPath(new URL("../fixtures/hosts/studio/", import.meta.url));
 const MAP_SCRIPT = ["void InitLibs () {", "}", "", "//--------------------------------------------------------------------------------------------------", "// Map Initialization", "//--------------------------------------------------------------------------------------------------", "void InitMap () {", "    InitLibs();", "}", ""].join("\n");
@@ -167,7 +210,7 @@ describe("captureClips", () => {
     expect(path.dirname(seen.mapPath!)).toBe(path.join(cacheDir, "capture", "maps"));
     expect(existsSync(seen.mapPath!)).toBe(false);
     expect(seen.bank).toBe("ClipRun");
-    expect(seen.video).toEqual({ width: 1600, fps: 30, quality: 0.9 });
+    expect(seen.video).toEqual({ width: 1600, fps: 30, quality: 0.9, audio: true });
     expect(seen.startSeconds).toBeGreaterThan(12 + 2);
     expect(seen.triggers).toContain("GameSetLighting(&quot;UlnarInterior&quot;, 0.0);");
     expect(seen.mapScript).toContain('GameSetLighting("UlnarInterior", 0.0);');
