@@ -91,6 +91,7 @@
     "capture-sets": "pnpm run build && node packages/core/dist/cli/capture-sets.js",
     "capture-edit": "pnpm run build && node packages/core/dist/cli/capture-edit.js",
     "capture-shots": "pnpm run build && node packages/core/dist/cli/capture-shots.js",
+    "capture-clips": "pnpm run build && node packages/core/dist/cli/capture-clips.js",
     "shots-for-zones": "pnpm run build && node packages/core/dist/cli/shots-for-zones.js",
     "still-review": "pnpm run build && node packages/core/dist/cli/still-review.js",
     "turbo": "node scripts/turbo.mjs"

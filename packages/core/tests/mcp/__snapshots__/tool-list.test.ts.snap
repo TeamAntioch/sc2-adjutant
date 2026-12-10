@@ -1135,6 +1135,142 @@ exports[`the tool list > is the same on a bare machine 1`] = `
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps): its Clip Run hides the Debug Menu after a 12 s lead and plays each clip in turn, saving a mark before each. Each clip is cut from half a second before its mark to the next mark, at most its seconds plus 1 s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 960 wide for a page, with a poster web/NN.jpg; NN is its number. The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its mark was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to 10 minutes; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour capability and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "cancel": {
+          "description": "With job: cancels it, whether it waits in the queue or runs",
+          "type": "boolean",
+        },
+        "job": {
+          "description": "A job id an earlier call returned: waits again, then collects its clips or says where it stands. Give it alone, or with cancel",
+          "minLength": 1,
+          "type": "string",
+        },
+        "lighting": {
+          "description": "A Light id to set for the run, over any the map's own triggers set",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mapPath": {
+          "description": "The built test map or its clip copy, instead of the spec: an absolute path, or one relative to the Workspace's root",
+          "minLength": 1,
+          "type": "string",
+        },
+        "name": {
+          "description": "The capture folder's name: letters, digits, dots, dashes and underscores; the time by default",
+          "minLength": 1,
+          "type": "string",
+        },
+        "spec": {
+          "description": "The test map's spec file, inside the Workspace, as build_test_map takes it",
+          "minLength": 1,
+          "type": "string",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "capture_clips",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "failedCut": {
+                "type": "string",
+              },
+              "label": {
+                "type": "string",
+              },
+              "mark": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "master": {
+                "type": "string",
+              },
+              "missing": {
+                "const": true,
+                "type": "boolean",
+              },
+              "poster": {
+                "type": "string",
+              },
+              "web": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "mark",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "clipsJson": {
+          "type": "string",
+        },
+        "end": {
+          "type": "string",
+        },
+        "failed": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "gameLogs": {},
+        "job": {
+          "type": "string",
+        },
+        "missing": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "outputDir": {
+          "type": "string",
+        },
+        "place": {
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "done",
+            "waiting",
+            "cancelled",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "state",
+        "job",
+      ],
+      "type": "object",
+    },
+    "title": "Film a test map's clips",
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "readOnlyHint": false,
     },
@@ -12290,6 +12426,142 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "type": "object",
     },
     "title": "Build a test map with a Debug Menu",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps): its Clip Run hides the Debug Menu after a 12 s lead and plays each clip in turn, saving a mark before each. Each clip is cut from half a second before its mark to the next mark, at most its seconds plus 1 s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 960 wide for a page, with a poster web/NN.jpg; NN is its number. The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its mark was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to 10 minutes; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour capability and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "cancel": {
+          "description": "With job: cancels it, whether it waits in the queue or runs",
+          "type": "boolean",
+        },
+        "job": {
+          "description": "A job id an earlier call returned: waits again, then collects its clips or says where it stands. Give it alone, or with cancel",
+          "minLength": 1,
+          "type": "string",
+        },
+        "lighting": {
+          "description": "A Light id to set for the run, over any the map's own triggers set",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mapPath": {
+          "description": "The built test map or its clip copy, instead of the spec: an absolute path, or one relative to the Workspace's root",
+          "minLength": 1,
+          "type": "string",
+        },
+        "name": {
+          "description": "The capture folder's name: letters, digits, dots, dashes and underscores; the time by default",
+          "minLength": 1,
+          "type": "string",
+        },
+        "spec": {
+          "description": "The test map's spec file, inside the Workspace, as build_test_map takes it",
+          "minLength": 1,
+          "type": "string",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "capture_clips",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "failedCut": {
+                "type": "string",
+              },
+              "label": {
+                "type": "string",
+              },
+              "mark": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "master": {
+                "type": "string",
+              },
+              "missing": {
+                "const": true,
+                "type": "boolean",
+              },
+              "poster": {
+                "type": "string",
+              },
+              "web": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "mark",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "clipsJson": {
+          "type": "string",
+        },
+        "end": {
+          "type": "string",
+        },
+        "failed": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "gameLogs": {},
+        "job": {
+          "type": "string",
+        },
+        "missing": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "outputDir": {
+          "type": "string",
+        },
+        "place": {
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "done",
+            "waiting",
+            "cancelled",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "state",
+        "job",
+      ],
+      "type": "object",
+    },
+    "title": "Film a test map's clips",
   },
   {
     "annotations": {

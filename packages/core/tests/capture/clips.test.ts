@@ -1,0 +1,195 @@
+// capture_clips (#221): where each clip of a filmed Clip Run is in the recording, and cutting them.
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { hideErrorsDuringTest } from "../../src/capture/capture-copy.js";
+import { captureClips, clipSpans, cutClips } from "../../src/capture/clips.js";
+import { parseVideoStops } from "../../src/capture/effect-video.js";
+import { loadHost } from "../../src/host/host.js";
+import { loadMachineConfig } from "../../src/host/machine-config.js";
+import { clipFiles } from "../../src/map/build-test-map.js";
+import type { CaptureTourRequest } from "../../src/plugins/plugin-api.js";
+import { writeMapInfo } from "../../src/terrain/write-map-info.js";
+import { withCustomScript } from "../../src/triggers/custom-script.js";
+import { closeTestBrokers, startTestBroker } from "../support/editor-broker.js";
+
+const clip = (mark: number, seconds: number) => ({ mark, label: `Clip ${mark}`, description: "", seconds });
+
+describe("clipSpans", () => {
+  it("opens each clip half a second before its mark and runs it to the next mark", () => {
+    const timeline = parseVideoStops("m1 14.0\n1 14.1\nm2 20.0\n2 20.2\nm3 31.5\n");
+    expect(clipSpans([clip(1, 8), clip(2, 10), clip(3, 4)], timeline, 40)).toEqual([
+      { mark: 1, from: 13.5, to: 20 },
+      { mark: 2, from: 19.5, to: 31 },
+      { mark: 3, from: 31, to: 36.5 },
+    ]);
+  });
+
+  it("caps a clip at its seconds plus one after its mark, and ends the last at the tour's end", () => {
+    const timeline = parseVideoStops("m1 14.0\nm2 40.0\n");
+    expect(clipSpans([clip(1, 5), clip(2, 30)], timeline, 52)).toEqual([
+      { mark: 1, from: 13.5, to: 20 },
+      { mark: 2, from: 39.5, to: 52 },
+    ]);
+  });
+
+  it("marks a clip whose mark wasn't seen missing, and runs the one before it to the next mark seen", () => {
+    const timeline = parseVideoStops("m1 14.0\nm3 30.0\n");
+    expect(clipSpans([clip(1, 20), clip(2, 5), clip(3, 5)], timeline, 40)).toEqual([
+      { mark: 1, from: 13.5, to: 30 },
+      { mark: 2, missing: true },
+      { mark: 3, from: 29.5, to: 36 },
+    ]);
+  });
+
+  it("starts a clip marked in the first half second at the recording's start", () => {
+    expect(clipSpans([clip(1, 2)], parseVideoStops("m1 0.2\n"), 10)).toEqual([{ mark: 1, from: 0, to: 3.2 }]);
+  });
+});
+
+// The master is encoded with VideoToolbox, which only a Mac has; the web copy with libx264.
+const canCut = (() => {
+  try {
+    const encoders = execFileSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" });
+    return process.platform === "darwin" && encoders.includes("hevc_videotoolbox") && encoders.includes("libx264");
+  } catch {
+    return false;
+  }
+})();
+
+const probe = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,pix_fmt:format=duration", "-of", "default=nw=1", file], { encoding: "utf8" });
+const seconds = (probed: string) => Number(/duration=([0-9.]+)/.exec(probed)![1]);
+
+describe("cutClips", () => {
+  it.skipIf(!canCut)("writes each clip as an HEVC master, an H.264 web copy and a poster, and lists a clip it couldn't cut", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "cut-clips-"));
+    try {
+      const video = path.join(dir, "video.mp4");
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "8", "-c:v", "libx264", "-pix_fmt", "yuv420p", video]);
+      const { made, failed } = await cutClips(
+        video,
+        [
+          { mark: 1, from: 0.5, to: 3 },
+          { mark: 2, from: 3, to: 6.5 },
+          // An empty span: nothing to encode.
+          { mark: 3, from: 7, to: 7 },
+        ],
+        dir,
+      );
+      expect(made.map((each) => [each.mark, each.master, each.web, each.poster])).toEqual([
+        [1, "clips/01.mp4", "web/01.mp4", "web/01.jpg"],
+        [2, "clips/02.mp4", "web/02.mp4", "web/02.jpg"],
+      ]);
+      expect(failed.map((each) => each.mark)).toEqual([3]);
+      const master = probe(path.join(dir, "clips", "02.mp4"));
+      expect(master).toMatch(/codec_name=hevc\nwidth=1600\nheight=900/);
+      expect(seconds(master)).toBeCloseTo(3.5, 1);
+      const web = probe(path.join(dir, "web", "01.mp4"));
+      expect(web).toMatch(/codec_name=h264\nwidth=960\nheight=540\npix_fmt=yuv420p/);
+      expect(seconds(web)).toBeCloseTo(2.5, 1);
+      expect(probe(path.join(dir, "web", "02.jpg"))).toMatch(/codec_name=mjpeg\nwidth=960/);
+      // Nothing half-written, and nothing of the clip that failed.
+      const files = [...(await readdir(path.join(dir, "clips"))), ...(await readdir(path.join(dir, "web")))];
+      expect(files.filter((file) => file.endsWith(".partial") || file.startsWith("03"))).toEqual([]);
+      expect(existsSync(path.join(dir, "web", "03.jpg"))).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+const studio = fileURLToPath(new URL("../fixtures/hosts/studio/", import.meta.url));
+const MAP_SCRIPT = ["void InitLibs () {", "}", "", "//--------------------------------------------------------------------------------------------------", "// Map Initialization", "//--------------------------------------------------------------------------------------------------", "void InitMap () {", "    InitLibs();", "}", ""].join("\n");
+
+describe("captureClips", () => {
+  const folders: string[] = [];
+  afterEach(async () => {
+    await closeTestBrokers();
+    await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
+  });
+
+  /** A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in which clip 2's mark is never seen. */
+  async function setup() {
+    const folder = await mkdtemp(path.join(os.tmpdir(), "sc2-adjutant-clips-"));
+    folders.push(folder);
+    const cacheDir = path.join(folder, "cache");
+    await mkdir(cacheDir, { recursive: true });
+    const file = path.join(folder, "machine.json");
+    await writeFile(file, JSON.stringify({ hostAdapter: studio, cacheDir }));
+    const loaded = await loadHost(await loadMachineConfig({ file, env: {} }));
+    const seen: { mapPath?: string; triggers?: string; mapScript?: string; mapInfo?: Buffer; bank?: string; video?: unknown; startSeconds?: number } = {};
+    const host: typeof loaded = {
+      ...loaded,
+      run: (async (name: Parameters<typeof loaded.run>[0], request: Parameters<typeof loaded.run>[1]) => {
+        if (name !== "editor.captureTour") return loaded.run(name, request as never);
+        const tour = request as CaptureTourRequest;
+        Object.assign(seen, {
+          mapPath: tour.mapPath,
+          triggers: await readFile(path.join(tour.mapPath, "Triggers"), "utf8"),
+          mapScript: await readFile(path.join(tour.mapPath, "MapScript.galaxy"), "utf8"),
+          mapInfo: await readFile(path.join(tour.mapPath, "MapInfo")),
+          bank: tour.bank,
+          video: tour.video,
+          startSeconds: tour.startSeconds,
+        });
+        await mkdir(tour.outputDir, { recursive: true });
+        execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(tour.outputDir, "video.mp4")]);
+        await writeFile(path.join(tour.outputDir, "video-stops.txt"), "m1 2.000\n1 2.100\nm3 6.000\n3 6.100\n");
+        return { frames: 2, end: "done" as const };
+      }) as typeof loaded.run,
+    };
+    await startTestBroker(host);
+    const output = path.join(folder, "workspace", "missions", "yard", "tests", "output");
+    const testMap = path.join(output, "Bots.SC2Map");
+    const { map, list } = clipFiles(testMap);
+    await mkdir(map, { recursive: true });
+    await writeFile(path.join(map, "MapInfo"), writeMapInfo({ width: 64, height: 64, tilesetId: "Shakuras", fogType: "Dark", playableBounds: [8, 8, 56, 56], players: [] }));
+    await writeFile(path.join(map, "Triggers"), withCustomScript(undefined, "Test", "void Test_Init () {\n}", "Test_Init"));
+    await writeFile(path.join(map, "MapScript.galaxy"), MAP_SCRIPT);
+    const clips = [1, 2, 3].map((mark) => ({ mark, label: `Clip ${mark}`, description: `What clip ${mark} shows`, seconds: 2 }));
+    await writeFile(list, JSON.stringify({ title: "Bots", map: path.basename(map), bank: "ClipRun", leadSeconds: 12, clips }));
+    return { host, cacheDir, testMap, map, output, seen };
+  }
+
+  it.skipIf(!canCut)("films the clip copy in the capture maps folder, cuts each clip whose mark was seen, and writes clips.json", async () => {
+    const { host, cacheDir, testMap, map, output, seen } = await setup();
+    const result = await captureClips({ mapPath: testMap }, { host, name: "first", lighting: "UlnarInterior" });
+
+    expect(path.dirname(seen.mapPath!)).toBe(path.join(cacheDir, "capture", "maps"));
+    expect(existsSync(seen.mapPath!)).toBe(false);
+    expect(seen.bank).toBe("ClipRun");
+    expect(seen.video).toEqual({ width: 1600, fps: 30, quality: 0.9 });
+    expect(seen.startSeconds).toBeGreaterThan(12 + 2);
+    expect(seen.triggers).toContain("GameSetLighting(&quot;UlnarInterior&quot;, 0.0);");
+    expect(seen.mapScript).toContain('GameSetLighting("UlnarInterior", 0.0);');
+    expect(seen.mapInfo!.equals(hideErrorsDuringTest(await readFile(path.join(map, "MapInfo"))))).toBe(true);
+
+    const outputDir = path.join(output, "clip-captures", "first");
+    expect(result.outputDir).toBe(outputDir);
+    expect(result.missing).toEqual(["2 (Clip 2)"]);
+    expect(result.failed).toEqual([]);
+    expect(result.summary).toContain("Cut 2 clips of 3");
+    expect(result.summary).toContain("no mark seen for 2 (Clip 2)");
+    const written = JSON.parse(await readFile(path.join(outputDir, "clips.json"), "utf8"));
+    expect(written).toMatchObject({ title: "Bots", map, name: "first", lighting: "UlnarInterior", end: "done", recording: "recording/video.mp4" });
+    expect(written.clips).toEqual([
+      { mark: 1, label: "Clip 1", description: "What clip 1 shows", seconds: 2, span: { from: 1.5, to: 5 }, files: { master: "clips/01.mp4", web: "web/01.mp4", poster: "web/01.jpg" } },
+      { mark: 2, label: "Clip 2", description: "What clip 2 shows", seconds: 2, missing: true },
+      { mark: 3, label: "Clip 3", description: "What clip 3 shows", seconds: 2, span: { from: 5.5, to: 9 }, files: { master: "clips/03.mp4", web: "web/03.mp4", poster: "web/03.jpg" } },
+    ]);
+    for (const file of ["clips/01.mp4", "web/01.mp4", "web/01.jpg", "clips/03.mp4", "web/03.mp4", "web/03.jpg", "recording/video.mp4"]) expect(existsSync(path.join(outputDir, file))).toBe(true);
+
+    await expect(captureClips({ mapPath: map }, { host, name: "first" })).rejects.toThrow(/already holds a clip capture/);
+  });
+
+  it("refuses a test map built without clips", async () => {
+    const { host, output } = await setup();
+    await expect(captureClips({ mapPath: path.join(output, "Other.SC2Map") }, { host })).rejects.toThrow(/No clip copy at .*Other-clips\.SC2Map/);
+  });
+});

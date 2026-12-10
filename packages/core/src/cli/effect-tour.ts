@@ -57,6 +57,7 @@ import { fileURLToPath } from "node:url";
 import { cutEffect, effectCut, effectSegments, parseVideoStops, type ClipSpan, type CutOptions, type EffectVideoResult } from "../capture/effect-video.js";
 import { batchRange, DEFAULT_HOLD, effectModelData, effectTourScript, batchSeconds, EFFECT_TOUR_BANK, EFFECT_TOUR_INIT, EFFECT_TOUR_SCRIPT_ID, planEffectBatch, type EffectPlacement, type EffectShot, type EffectTourOptions, type HostSites, type TourEffect } from "../capture/effect-tour.js";
 import { hideErrorsDuringTest } from "../capture/capture-copy.js";
+import { cutEach } from "../capture/video-cut.js";
 import { runBrokeredCapture } from "../capture/editor-broker-client.js";
 import { readM3Footprint } from "../catalog/m3-footprint.js";
 import { readM3Sequences } from "../catalog/m3-sequences.js";
@@ -427,21 +428,15 @@ async function cutBatch(dir: string, manifest: Manifest, outDir = dir, options: 
   const plans = planEffectBatch(manifest.effects, await hostSites()).plans;
   await rm(path.join(outDir, "clips"), { recursive: true, force: true });
   await rm(path.join(outDir, "peaks"), { recursive: true, force: true });
-  let next = 0;
-  const worker = async () => {
-    while (next < segments.length) {
-      const segment = segments[next++]!;
-      try {
-        const cut = effectCut(segment, manifest.shots, plans[segment.effect]!, timeline, hold);
-        results.set(segment.effect, await cutEffect(video, segment, outDir, String(segment.effect + 1).padStart(4, "0"), cut, options));
-      } catch (error) {
-        const reason = (error as Error).message;
-        failed.push({ effect: segment.effect, reason });
-        console.log(`  effect ${segment.effect + 1}: couldn't cut its clip: ${reason}`);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, options.jobs ?? 1) }, worker));
+  const cuts = await cutEach(
+    segments,
+    async (segment) => {
+      const cut = effectCut(segment, manifest.shots, plans[segment.effect]!, timeline, hold);
+      results.set(segment.effect, await cutEffect(video, segment, outDir, String(segment.effect + 1).padStart(4, "0"), cut, options));
+    },
+    { jobs: options.jobs ?? 1, onFailed: ({ cut: segment, reason }) => console.log(`  effect ${segment.effect + 1}: couldn't cut its clip: ${reason}`) },
+  );
+  failed.push(...cuts.failed.map(({ cut: segment, reason }) => ({ effect: segment.effect, reason })));
   const unplaced = manifest.effects.length - segments.length;
   console.log(`  ${results.size} clips, ${[...results.values()].reduce((sum, each) => sum + each.peaks.length, 0)} picked frames${failed.length ? `; ${failed.length} couldn't be cut` : ""}${unplaced ? `; ${unplaced} effects not found in the recording` : ""}`);
   return { videos: results, failed: failed.sort((a, b) => a.effect - b.effect) };
