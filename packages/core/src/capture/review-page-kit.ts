@@ -55,7 +55,7 @@ main { display: grid; gap: 24px; padding-block: 24px 48px; }
 .summary { display: grid; gap: 6px; }
 .summary p { margin: 0; }
 .summary ul { margin: 0; padding-left: 1.2em; }
-.gap { aspect-ratio: 16 / 9; max-width: 100%; border-radius: 4px; background: var(--gap); border: 1px dashed var(--line); display: grid; place-items: center; text-align: center; padding: 12px; color: var(--muted); font-size: 0.9rem; box-sizing: border-box; }
+.gap { aspect-ratio: 16 / 9; max-width: 100%; border-radius: 4px; background: var(--gap); border: 1px dashed var(--line); display: grid; place-items: center; text-align: center; padding: 12px; color: var(--muted); font-size: 0.9rem; }
 .pick { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; border: 0; margin: 0; padding: 0; }
 .pick legend, .field { font-size: 0.85rem; color: var(--muted); padding: 0; }
 .pick label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }

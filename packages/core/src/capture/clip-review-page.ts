@@ -68,7 +68,8 @@ const SCRIPT = `
   var TAG_NAMES = { "no-sound": "No sound", "wrong-sound": "Wrong sound", "marker-mismatch": "Marker mismatch", "hit-after-dodge": "Hit after dodge", "too-fast": "Too fast", "too-slow": "Too slow", "hard-to-read": "Hard to read" };
   var VERDICT_NAMES = { "good": "Good", "needs-work": "Needs work" };
   VERDICT_NAMES[NO_CHANGE] = "No change";
-  var WHY = { missing: "No video: the run's mark for this clip wasn't seen", failed: "No video: its cut failed", absent: "Not in this version" };
+  // Why a version has no video of a clip, for its gap and the summary.
+  var WHY = { missing: "the run's mark for it wasn't seen", failed: "its cut failed", absent: "not in this version's captures" };
   var verdictName = function (verdict) { return VERDICT_NAMES[verdict] || verdict; };
   var clipName = function (clip) { return "Clip " + clip.clip + " (" + clip.label + ")"; };
   var seconds = function (value) { return (Math.round(value * 10) / 10) + " s"; };
@@ -89,8 +90,7 @@ const SCRIPT = `
   if (data.gaps.length) {
     summary.appendChild(el("p", { text: data.gaps.length + " video(s) are missing from the page:" }));
     summary.appendChild(el("ul", null, data.gaps.map(function (gap) {
-      var why = gap.status === "missing" ? "the run's mark for it wasn't seen" : gap.status === "failed" ? "its cut failed" : "not in this version's captures";
-      return el("li", { text: gap.version + ": " + clipName(gap) + ": " + why });
+      return el("li", { text: gap.version + ": " + clipName(gap) + ": " + WHY[gap.status] });
     })));
   } else summary.appendChild(el("p", { text: data.versions.length > 1 ? "Every version has a video of every clip." : "Every clip has its video." }));
 
@@ -102,7 +102,7 @@ const SCRIPT = `
     var videos = el("div", { class: "videos" });
     clip.versions.forEach(function (entry) {
       var caption = el("figcaption", null, [el("b", { text: entry.version })]);
-      if (!entry.video) { videos.appendChild(el("figure", null, [el("div", { class: "gap", text: WHY[entry.status] || "No video" }), caption])); return; }
+      if (!entry.video) { videos.appendChild(el("figure", null, [el("div", { class: "gap", text: "No video: " + (WHY[entry.status] || "none was cut") }), caption])); return; }
       var props = { src: entry.video, muted: "", loop: "", controls: "", playsinline: "", preload: "metadata", "aria-label": clipName(clip) + ", " + entry.version };
       if (entry.poster) props.poster = entry.poster;
       var video = el("video", props);
@@ -170,16 +170,25 @@ const SCRIPT = `
       else { video.currentTime = 0; var started = video.play(); if (started && started.catch) started.catch(function () {}); }
     });
   }
+  // J and K work from a verdict or a tag just picked, but not while typing; Space leaves a focused
+  // control (a tag, a radio, a video's own controls) to do its own thing.
+  var typing = function (target) { return target && (target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && target.type !== "radio" && target.type !== "checkbox")); };
+  var control = function (target) { return target && (target.tagName === "BUTTON" || target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "VIDEO"); };
   document.addEventListener("keydown", function (event) {
     var target = event.target;
-    if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.tagName === "BUTTON" || target.tagName === "SELECT")) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (typing(target) || event.metaKey || event.ctrlKey || event.altKey) return;
     var list = cards(), card = inView();
     if (!list.length) return;
     var at = card ? list.indexOf(card) : -1;
-    if (event.key === "j" || event.key === "J") { event.preventDefault(); setCurrent(list[Math.min(list.length - 1, at + 1)]); }
-    else if (event.key === "k" || event.key === "K") { event.preventDefault(); setCurrent(list[Math.max(0, at - 1)]); }
-    else if (event.key === " " && card) { event.preventDefault(); if (current !== card) setCurrent(card); togglePlay(card); }
+    var move = function (step) {
+      event.preventDefault();
+      // The first key, or one after scrolling away, picks the card in view; later ones move from it.
+      if (card && current !== card) setCurrent(card);
+      else setCurrent(list[Math.min(list.length - 1, Math.max(0, at + step))]);
+    };
+    if (event.key === "j" || event.key === "J") move(1);
+    else if (event.key === "k" || event.key === "K") move(-1);
+    else if (event.key === " " && card && !control(target)) { event.preventDefault(); if (current !== card) setCurrent(card); togglePlay(card); }
   });
 
   // Showing what the author has set.

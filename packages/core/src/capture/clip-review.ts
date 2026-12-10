@@ -187,7 +187,8 @@ export async function buildClipReview(options: BuildClipReviewOptions): Promise<
   await rm(path.join(roundDir, "clips"), { recursive: true, force: true });
   await mkdir(path.join(roundDir, "clips"), { recursive: true });
 
-  const RANK = { failed: 3, missing: 2, absent: 1 } as const;
+  /** Which lack a version's clip shows when its captures lack it in different ways: the worst. */
+  const RANK: Record<ClipGap["status"], number> = { failed: 3, missing: 2, absent: 1 };
   const clips: ClipReviewClip[] = [];
   for (const [c, listed] of order.entries()) {
     const number = c + 1;
@@ -214,7 +215,7 @@ export async function buildClipReview(options: BuildClipReviewOptions): Promise<
         const lack: ClipVideo = clip.failedCut !== undefined || clip.files
           ? { version: version.label, status: "failed", video: null, poster: null, capture: resolved, why: clip.failedCut ?? `its web copy ${web} is gone` }
           : { version: version.label, status: "missing", video: null, poster: null, capture: resolved };
-        if (!found || RANK[lack.status as keyof typeof RANK] > RANK[found.status as keyof typeof RANK]) found = lack;
+        if (!found || RANK[lack.status as ClipGap["status"]] > RANK[found.status as ClipGap["status"]]) found = lack;
       }
       videos.push(found ?? { version: version.label, status: "absent", video: null, poster: null, capture: path.resolve(version.captures[0]!) });
     }
