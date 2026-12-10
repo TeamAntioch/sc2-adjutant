@@ -74,7 +74,9 @@ const indented = (code: string): string =>
 function cameraLines(camera: ClipCamera | undefined): string[] {
   if (camera === undefined) return [];
   const lines: string[] = [];
-  if (camera.point !== undefined || camera.unit !== undefined) lines.push("    CameraFollowUnitGroup(1, UnitGroupEmpty(), false, false);");
+  // Lets go of whatever the camera follows, from an earlier clip or a button's run. Following an
+  // empty group doesn't: the camera keeps following the group it had.
+  if (camera.point !== undefined || camera.unit !== undefined) lines.push("    CameraFollowUnitGroup(1, CameraFollowUnitGroupGet(1), false, false);");
   if (camera.point !== undefined) lines.push(`    CameraPan(1, Point(${fixed(camera.point[0])}, ${fixed(camera.point[1])}), 0.0, -1, 10.0, false);`);
   if (camera.unit !== undefined) {
     lines.push(`    clrn_follow = UnitGroup(${literal(camera.unit)}, c_playerAny, RegionEntireMap(), UnitFilter(0, 0, 0, 0), 1);`);

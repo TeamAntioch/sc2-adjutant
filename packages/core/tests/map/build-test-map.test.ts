@@ -152,6 +152,7 @@ describe("a Clip Run", () => {
       "UISetCursorVisible(PlayerGroupAll(), false);",
       "ClipRun_Setup1();",
       'UnitGroup("Marine", c_playerAny, RegionEntireMap(), UnitFilter(0, 0, 0, 0), 1)',
+      "CameraFollowUnitGroup(1, clrn_follow, true, false);",
       "CameraSetValue(1, c_cameraValueDistance, 18.00, 0.0, -1, 10.0);",
       'BankValueSetFromInt(clrn_bank, "tour", "mark", 1);',
       // stop as well, so the host's capture sees the tour going and takes a still of each clip's start.
@@ -161,6 +162,9 @@ describe("a Clip Run", () => {
       "Wait(6.00, c_timeReal);",
       // What the last clip set off is stopped before the next one's setup.
       "TriggerStop(clrn_run);",
+      // A point camera first lets go of the unit the first clip's camera followed: following an
+      // empty group doesn't release it.
+      "CameraFollowUnitGroup(1, CameraFollowUnitGroupGet(1), false, false);",
       "CameraPan(1, Point(40.00, 52.50), 0.0, -1, 10.0, false);",
       'BankValueSetFromInt(clrn_bank, "tour", "mark", 2);',
       'BankValueSetFromInt(clrn_bank, "tour", "stop", 2);',
