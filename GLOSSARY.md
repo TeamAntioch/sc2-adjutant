@@ -220,6 +220,10 @@ _Avoid_: Battle sim, unit test, matchup
 A floating panel in a test map with a button for each thing to try, whose description shows when the mouse is over it. `build_test_map` makes it from a spec file, in a copy of a map under an `output/` folder, never in a Mission's own package (ADR-0030). It takes the place of chat commands in tests.
 _Avoid_: Cheat menu, test dialog, chat commands
 
+**Clip Run**:
+A trigger in a test map's clip copy that hides the Debug Menu and plays the spec's clips one after another, with no one at the keyboard, for a capture to film: each clip's setup, its camera, its number saved in a bank as `mark` and `stop`, what it sets off, and its length in real time, then `stop` -1 after the last. It runs only in the clip copy, `<Name>-clips.SC2Map` beside the test map, never in the test map the author plays.
+_Avoid_: Demo mode, autoplay, script run
+
 **Generating Zone**:
 A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground. A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.
 _Avoid_: Generated block, new section, regenerated area

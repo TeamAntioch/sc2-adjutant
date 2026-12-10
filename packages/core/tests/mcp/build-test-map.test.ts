@@ -32,6 +32,16 @@ describe("build_test_map", () => {
     expect(await readFile(path.join(dir, "Lava-Field.SC2Map", "MapScript.galaxy"), "utf8")).not.toContain("DebugMenu");
   });
 
+  it("writes a clip copy and its clip list beside the test map when the spec has clips", async () => {
+    const { dir, client } = await setup({ clips: [{ label: "Pause", description: "Presses Pause", button: "Pause", seconds: 2 }] });
+    const reply = await client.callTool({ name: "build_test_map", arguments: { spec: "missions/lava-field/tests/waves.json" } });
+    expect(reply.isError).toBeFalsy();
+    const clipMap = path.join(dir, "output", "Waves-clips.SC2Map");
+    expect(reply.structuredContent).toMatchObject({ clips: 1, clipMap, clipList: path.join(dir, "output", "Waves-clips.json"), warnings: [] });
+    expect(text(reply)).toContain("whose Clip Run plays 1 clip for a capture");
+    expect(await readFile(path.join(clipMap, "MapScript.galaxy"), "utf8")).toContain("ClipRun_Start");
+  });
+
   it("refuses a path that leaves the Workspace", async () => {
     const { client } = await setup({ map: "../../../../output/Out.SC2Map" });
     const reply = await client.callTool({ name: "build_test_map", arguments: { spec: "missions/lava-field/tests/waves.json" } });

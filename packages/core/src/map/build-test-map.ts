@@ -1,12 +1,15 @@
 // A test map with a Debug Menu, from a spec file: a copy of a map under a git-ignored output/
 // folder, the test's own Galaxy if it has any, and a floating panel with a button per thing to try
-// (src/triggers/debug-menu.ts). The map it copies is never changed.
+// (src/triggers/debug-menu.ts). The map it copies is never changed. A spec with clips also gets a
+// clip copy beside the test map, `<Name>-clips.SC2Map`, whose Clip Run plays them for a capture
+// (src/triggers/clip-run.ts), and their list, `<Name>-clips.json`.
 
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
+import { CLIP_RUN_BANK, CLIP_RUN_INIT, CLIP_RUN_LEAD_SECONDS, type ClipListing, clipListing, clipRunScript, ClipSchema } from "../triggers/clip-run.js";
 import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
 import { DEBUG_MENU_INIT, debugMenuScript, DebugMenuSchema, GalaxyIdentifierSchema } from "../triggers/debug-menu.js";
 import { nativeCallWarnings } from "../triggers/native-calls.js";
@@ -24,6 +27,11 @@ export const TestMapSpecSchema = DebugMenuSchema.extend({
   triggers: z.enum(["keep", "replace"]).default("keep").describe("keep: the map's own triggers run too. replace: only the test's script and the menu run"),
   script: z.string().min(1).optional().describe("A .galaxy file, relative to the spec, with the functions the buttons run"),
   init: GalaxyIdentifierSchema.optional().describe("A function of the script with no parameters, called as the map initializes, such as one that adds its own Map Initialization trigger"),
+  clips: z
+    .array(ClipSchema)
+    .min(1)
+    .optional()
+    .describe("Things to set off and film, in order, played by the clip copy's Clip Run for a capture: never in the test map the author plays"),
 });
 export type TestMapSpec = z.infer<typeof TestMapSpecSchema>;
 
@@ -35,7 +43,29 @@ export type TestMapPlan = {
   readonly script?: string;
 };
 
-export type TestMapResult = { readonly map: string; readonly buttons: number; readonly warnings: readonly string[] };
+export type TestMapResult = {
+  readonly map: string;
+  readonly buttons: number;
+  /** How many clips the clip copy plays; 0 when the spec has none. */
+  readonly clips: number;
+  /** The clip copy and its clip list, when the spec has clips. */
+  readonly clipMap?: string;
+  readonly clipList?: string;
+  readonly warnings: readonly string[];
+};
+
+/**
+ * The clip list written beside a test map with clips (`<Name>-clips.json`), for the capture that
+ * films its Clip Run and the Clip Review that shows the clips: the clip copy's file name, beside it,
+ * the bank its Clip Run saves, how long it waits before the first clip, and each clip in mark order.
+ */
+export type ClipList = { readonly title: string; readonly map: string; readonly bank: string; readonly leadSeconds: number; readonly clips: readonly ClipListing[] };
+
+/** A test map's clip copy and clip list: `<Name>-clips.SC2Map` and `<Name>-clips.json`, beside it. */
+export function clipFiles(map: string): { readonly map: string; readonly list: string } {
+  const stem = path.join(path.dirname(map), `${path.basename(map, ".SC2Map")}-clips`);
+  return { map: `${stem}.SC2Map`, list: `${stem}.json` };
+}
 
 const isPackage = (folder: string): boolean => existsSync(path.join(folder, "ComponentList.SC2Components"));
 
@@ -57,8 +87,11 @@ export async function readTestMapSpec(file: string): Promise<TestMapPlan> {
   // By real path, so a link named output can't lead the write to a Mission's own package.
   const map = await realPathOf(plan.map);
   if (path.extname(map) !== ".SC2Map" || !map.split(path.sep).slice(0, -1).includes("output")) throw new Error(`map ${plan.map} must be a .SC2Map inside an output/ folder: a test map never goes over a Mission's own package`);
+  // Every build replaces or removes the map's clip copy, so neither may be another map's.
+  if (path.basename(map, ".SC2Map").endsWith("-clips")) throw new Error(`map ${plan.map} ends in -clips, which is a test map's clip copy: name it something else`);
   if (plan.base !== undefined) {
     const base = await realPathOf(plan.base);
+    if (base === clipFiles(map).map) throw new Error(`base ${plan.base} is the clip copy of map, which the build replaces: copy the base from elsewhere`);
     if (!isPackage(base)) throw new Error(`No Map Package at base ${plan.base}`);
     const apart = (from: string, to: string) => path.relative(from, to).startsWith("..");
     if (!apart(base, map) || !apart(map, base)) throw new Error("base and map must be two separate packages");
@@ -101,24 +134,50 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   if (missing.length > 0) throw new Error(`The map has no trigger named ${missing.join(", ")}`);
   const test = plan.script !== undefined ? (await readFile(plan.script, "utf8")).replace(/\r\n/g, "\n").trimEnd() : "";
   if (spec.init !== undefined && !new RegExp(`^void ${spec.init} ?\\(\\s*\\)`, "m").test(test)) throw new Error(`${plan.script} has no function void ${spec.init} ()`);
-  const init = [`void ${SCRIPT_INIT} () {`, ...(spec.init !== undefined ? [`    ${spec.init}();`] : []), `    ${DEBUG_MENU_INIT}();`, "}"].join("\n");
-  const script = [...(test ? [test] : []), menu, init].join("\n\n");
-  const written = withCustomScriptInMapScript(mapScript, SCRIPT_ID, script, SCRIPT_INIT);
+  const clips = spec.clips ?? [];
+  const clipRun = clips.length > 0 ? clipRunScript(clips, spec.buttons) : undefined;
+  const scriptWith = (run: string | undefined): string => {
+    const init = [`void ${SCRIPT_INIT} () {`, ...(spec.init !== undefined ? [`    ${spec.init}();`] : []), `    ${DEBUG_MENU_INIT}();`, ...(run !== undefined ? [`    ${CLIP_RUN_INIT}();`] : []), "}"].join("\n");
+    return [...(test ? [test] : []), menu, ...(run !== undefined ? [run] : []), init].join("\n\n");
+  };
+  const script = scriptWith(undefined);
   const sourceTriggers = path.join(source, "Triggers");
-  const triggers = withCustomScript(!replace && existsSync(sourceTriggers) ? await readFile(sourceTriggers, "utf8") : undefined, SCRIPT_ID, script, SCRIPT_INIT);
+  const triggersBefore = !replace && existsSync(sourceTriggers) ? await readFile(sourceTriggers, "utf8") : undefined;
+  const files = (code: string) => ({ triggers: withCustomScript(triggersBefore, SCRIPT_ID, code, SCRIPT_INIT), mapScript: withCustomScriptInMapScript(mapScript, SCRIPT_ID, code, SCRIPT_INIT) });
+  const written = files(script);
+  const clipScript = clipRun !== undefined ? scriptWith(clipRun) : undefined;
+  const clipWritten = clipScript !== undefined ? files(clipScript) : undefined;
 
   if (plan.base !== undefined) {
     await rm(map, { recursive: true, force: true });
     await mkdir(path.dirname(map), { recursive: true });
     await cp(plan.base, map, { recursive: true });
   }
-  await writeFile(path.join(map, "Triggers"), triggers);
-  await writeFile(path.join(map, "MapScript.galaxy"), written);
+  await writeFile(path.join(map, "Triggers"), written.triggers);
+  await writeFile(path.join(map, "MapScript.galaxy"), written.mapScript);
   // Trigger libraries imported into the map override the game's own and can fail to compile.
   if (replace) await rm(path.join(map, "Base.SC2Data", "TriggerLibs"), { recursive: true, force: true });
+
+  // The clip copy is the test map with the Clip Run added, so the two never differ in anything else.
+  // Without clips, one an earlier build left is removed, so no capture films a stale run.
+  const clipped = clipFiles(map);
+  await rm(clipped.map, { recursive: true, force: true });
+  await rm(clipped.list, { force: true });
+  if (clipWritten !== undefined) {
+    await cp(map, clipped.map, { recursive: true });
+    await writeFile(path.join(clipped.map, "Triggers"), clipWritten.triggers);
+    await writeFile(path.join(clipped.map, "MapScript.galaxy"), clipWritten.mapScript);
+    const list: ClipList = { title: spec.title, map: path.basename(clipped.map), bank: CLIP_RUN_BANK, leadSeconds: CLIP_RUN_LEAD_SECONDS, clips: clipListing(clips) };
+    await writeFile(clipped.list, `${JSON.stringify(list, null, 2)}\n`);
+  }
   // Only the test's own code: the map's was checked by its own compile.
-  const warnings = nativeCallWarnings(script, undefined, "the test's script").filter((warning) => !definedIn(mapScript, warning));
-  return { map, buttons: spec.buttons.length, warnings };
+  const warnings = nativeCallWarnings(clipScript ?? script, undefined, "the test's script").filter((warning) => !definedIn(mapScript, warning));
+  return { map, buttons: spec.buttons.length, clips: clips.length, ...(clipWritten !== undefined ? { clipMap: clipped.map, clipList: clipped.list } : {}), warnings };
+}
+
+/** The line a build's report gives its clip copy; none without one. */
+export function describeClipMap({ clipMap, clipList, clips }: TestMapResult): string[] {
+  return clipMap !== undefined ? [`Wrote ${clipMap}, whose Clip Run plays ${clips} clip${clips === 1 ? "" : "s"} for a capture, and its clip list ${clipList}`] : [];
 }
 
 /** Whether a warning is about a function the map's own script defines. */

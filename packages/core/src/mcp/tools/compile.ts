@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { readMeleeMapBlueprint, writeMeleeMap } from "../../map/compile-melee-map.js";
 import { formatMeleeReport } from "../../map/melee-checks.js";
-import { buildTestMap, readTestMapSpec } from "../../map/build-test-map.js";
+import { buildTestMap, clipFiles, describeClipMap, readTestMapSpec } from "../../map/build-test-map.js";
 import { compileMission, describePlaceholders } from "../../map/compile-mission.js";
 import { importMap } from "../../map/import-map.js";
 import { MOD_KINDS } from "../../domain/mod-blueprint.js";
@@ -749,12 +749,21 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Build a test map with a Debug Menu",
       annotations: DESTRUCTIVE,
       description:
-        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }], clips (optional, things to film): [{ label, description, setup (Galaxy statements run before the clip, not filmed), run (Galaxy statements) or button (a button's label, to run what it runs), seconds (how long the clip runs, in real time), camera ({ point: [x, y] or unit (a unit type id, followed), distance, pitch, yaw }; left out, the camera stays) }] }. With clips it also writes a clip copy beside the test map, <Name>-clips.SC2Map, whose Clip Run hides the Debug Menu and plays the clips in turn for a capture to film (saving bank ClipRun's mark and stop, the clip's number, before each, and stop -1 after the last), and their list, <Name>-clips.json; the test map itself plays as usual. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
       inputSchema: {
         spec: z.string().min(1).describe("The spec file, inside the Workspace"),
         play: z.boolean().optional().describe("Run Test Document on the map once it's built"),
       },
-      outputSchema: { map: z.string(), buttons: z.number(), warnings: z.array(z.string()), automated: z.array(z.string()), steps: z.array(z.string()) },
+      outputSchema: {
+        map: z.string(),
+        buttons: z.number(),
+        clips: z.number(),
+        clipMap: z.string().optional(),
+        clipList: z.string().optional(),
+        warnings: z.array(z.string()),
+        automated: z.array(z.string()),
+        steps: z.array(z.string()),
+      },
     },
     async ({ spec, play }) => {
       const started = Date.now();
@@ -763,16 +772,29 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       for (const [what, file] of [["The map", plan.map], ["The base map", plan.base], ["The script", plan.script]] as const) {
         if (file !== undefined) await insideWorkspace(root, file, what, "inside");
       }
-      const open = await editorHasOpen(ctx.host, plan.map, "build_test_map", "Not built");
-      if (open) return ctx.fail(open.text);
+      // The clip copy is replaced or removed by every build, so it can't be open either.
+      for (const target of [plan.map, clipFiles(plan.map).map]) {
+        const open = await editorHasOpen(ctx.host, target, "build_test_map", "Not built");
+        if (open) return ctx.fail(open.text);
+      }
       const key = await realPathOf(plan.map);
       const build = () => oneAtATime(key, () => buildTestMap(plan));
-      const { map, buttons, warnings } = await (plan.base !== undefined ? oneAtATime(await realPathOf(plan.base), build) : build());
+      const built = await (plan.base !== undefined ? oneAtATime(await realPathOf(plan.base), build) : build());
+      const { map, buttons, clips, warnings } = built;
       const handoff = play
         ? await testInGame(ctx.host, map, Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000)), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")
         : { automated: [], steps: [] };
-      const lines = [`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`, ...warnings.map((warning) => `Warning: ${warning}`), ...describeHandoff(handoff)];
-      return ctx.reply(lines.join("\n"), { map, buttons, warnings: [...warnings], automated: [...handoff.automated], steps: [...handoff.steps] });
+      const lines = [`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`, ...describeClipMap(built), ...warnings.map((warning) => `Warning: ${warning}`), ...describeHandoff(handoff)];
+      return ctx.reply(lines.join("\n"), {
+        map,
+        buttons,
+        clips,
+        ...(built.clipMap !== undefined ? { clipMap: built.clipMap } : {}),
+        ...(built.clipList !== undefined ? { clipList: built.clipList } : {}),
+        warnings: [...warnings],
+        automated: [...handoff.automated],
+        steps: [...handoff.steps],
+      });
     },
   );
 

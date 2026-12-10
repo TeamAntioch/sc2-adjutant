@@ -17,12 +17,28 @@ Paths are relative to the spec file. Unknown fields are refused.
 | `side` | `right` (default) or `left` |
 | `dropdowns` | the names of the groups to show as dropdowns. Left out, every group is a heading with its buttons under it |
 | `buttons` | in order; see below |
+| `clips` | optional: things to film, in order, played by a Clip Run; see [Clips](#clips) |
 
 A button has a `label` (up to 24 characters), a `description` (up to 400), an optional `group`, and one of `run` (Galaxy statements) or `trigger` (the Editor name or Identifier of one of the map's triggers). Buttons without a group come first, then each group's under its heading. There is room for 4 columns of 15 rows.
 
 ## Dropdowns
 
 A group named in `dropdowns` takes one row: a button with the group's name after a `+`. Pressing it opens the group's buttons in a list beside the panel and changes the `+` to a `-`. Pressing it again closes the list, and opening another dropdown closes this one. Picking an option runs it and closes the list. The dropdown goes on showing the group's name, not the last pick. A dropdown has room for 15 options. Each option shows its own description on hover, and the group's button lists its options.
+
+## Clips
+
+A clip is one thing to set off and film, for a Clip Review. It has a `label` and a `description`, checked as a button's are, `seconds` (how long it runs, in real time, more than 0), one of `run` (Galaxy statements) or `button` (the label of a Debug Menu button, whose `run` or `trigger` it runs; refused when no button or more than one has that label), an optional `setup` (Galaxy statements run before it, not filmed) and an optional `camera`. A camera has `point` (`[x, y]` in cells) or `unit` (a unit type's id), not both, and any of `distance`, `pitch` and `yaw`. A unit camera pans to the first unit of that type on the map, any player's, as the clip starts, after its `setup`, and follows it until a later clip's camera has a point or a unit. Left out, the camera stays as it is.
+
+A spec with clips builds a second map beside the test map, its **clip copy** `<Name>-clips.SC2Map`: the test map with a **Clip Run** added (`packages/core/src/triggers/clip-run.ts`). The Clip Run starts at map initialization, waits 12 seconds of real time for the capture to start recording, hides the Debug Menu, locks the camera's input and hides the cursor. Then for each clip in turn it runs its `setup`, points the camera, saves bank `ClipRun` (section `tour`) with int keys `mark` and `stop` both set to the clip's number from 1, runs the clip in a trigger of its own, without waiting for it, waits `seconds` of real time, and stops that trigger, so a `run` still waiting sets nothing off in the next clip. (A button that runs one of the map's triggers starts that trigger on its own, which isn't stopped.) After the last clip it saves `stop` = -1. The bank and keys are the ones `CaptureTourRequest` describes: `mark` times each clip in the video, and `stop` shows the capture that the run is going, since it gives up on a tour whose `stop` hasn't changed for `startSeconds` and presses Space after `pressSpaceAfterSeconds`. Each `stop` also gets a still of the clip's first moment. Beside the clip copy, `<Name>-clips.json` lists the clips:
+
+```json
+{ "title": "…", "map": "<Name>-clips.SC2Map", "bank": "ClipRun", "leadSeconds": 12,
+  "clips": [{ "mark": 1, "label": "…", "description": "…", "seconds": 6 }] }
+```
+
+A build without clips removes any clip copy and list an earlier build left, so a capture never films a stale run.
+
+The Clip Run lives only in the clip copy so that the test map the author plays in Test Document is never taken over by it. A flag in a bank could start it in the test map instead, but the capture would have to write the game's bank before the game starts, and a flag left behind by a capture that failed would start the Clip Run the next time the author played. A capture runs a copy of a map in its own cache anyway (`CaptureTourRequest.mapPath`), so it copies the clip copy.
 
 ## How it is built
 
