@@ -15,7 +15,8 @@ import { findPackageFile } from "../../src/catalog/package-files.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
 import { importMod } from "../../src/mods/import-mod.js";
-import { campaignModPackages, fileDependencyNames } from "../../src/mods/workspace-mods.js";
+import { modFileFinder } from "../../src/mods/custom-doodads.js";
+import { campaignModPackages, dependencyMods, fileDependencyNames, UnreadableModError } from "../../src/mods/workspace-mods.js";
 import { loadWorkspace, WORKSPACE_FILE } from "../../src/plugins/workspace.js";
 import { cleanupMods, documentHeader, put, setup } from "../mods/mod-fixture.js";
 
@@ -68,6 +69,29 @@ describe("campaignModPackages", () => {
     const art = await importMod(await loadWorkspace(story.workspaceRoot), source, "harbour-art", { kind: "asset" });
 
     expect(await campaignModPackages(await loadWorkspace(story.workspaceRoot))).toEqual([art.modPackage, story.modPackage]);
+  });
+
+  it("refuses, naming why, when a mod the Campaign Mod loads has a Blueprint it can't read, rather than leave that mod's files out", async () => {
+    // As an MCP server older than the Asset Mod's Blueprint (one with an asset step it doesn't know) read it: a file only the
+    // Asset Mod holds was reported as in none of the packages, which listed the Campaign Mod's alone.
+    const story = await setup();
+    const config = path.join(story.workspaceRoot, WORKSPACE_FILE);
+    await writeFile(config, JSON.stringify({ ...JSON.parse(await readFile(config, "utf8")), campaignMod: "Harbour-Story" }));
+    const source = path.join(path.dirname(story.workspaceRoot), "elsewhere", "Harbour-Art.SC2Mod");
+    await put(path.join(source, "DocumentHeader"), documentHeader([], 6));
+    await put(path.join(source, "DocumentInfo"), `<?xml version="1.0" encoding="utf-8"?>\r\n<DocInfo>\r\n</DocInfo>\r\n`);
+    const art = await importMod(await loadWorkspace(story.workspaceRoot), source, "harbour-art", { kind: "asset" });
+    const blueprint = JSON.parse(await readFile(art.blueprintPath, "utf8"));
+    await writeFile(art.blueprintPath, JSON.stringify({ ...blueprint, assets: [{ path: "Base.SC2Assets/Assets/Textures/gull.dds", source: { derived: "no-such-step", from: { game: "Assets/Textures/gull.dds" } } }] }));
+    const workspace = await loadWorkspace(story.workspaceRoot);
+
+    const refused = await campaignModPackages(workspace).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(UnreadableModError);
+    expect(refused).toMatchObject({ dependent: "Harbour-Story", modName: "Harbour-Art", id: "harbour-art" });
+    expect((refused as Error).message).toContain(art.blueprintPath);
+    await expect(modFileFinder(workspace, "harbour-story")).rejects.toThrow(/Harbour-Story depends on Harbour-Art, the Workspace mod harbour-art, whose Mod Blueprint can't be read/);
+    // Without strict, as the Workspace check reads them, it is left out: the check reports it.
+    expect(await dependencyMods(workspace, ["file:Mods\\Harbour-Story.SC2Mod"])).toEqual([expect.objectContaining({ id: "harbour-story" })]);
   });
 });
 
