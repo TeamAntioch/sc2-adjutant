@@ -49,7 +49,7 @@ async function capture(dir: string, clips: readonly Filmed[], more: { lighting?:
   }
   await writeFile(
     path.join(dir, "clips.json"),
-    JSON.stringify({ title: "Haley's moves", map: "/ws/missions/yard/output/Moves-clips.SC2Map", name: path.basename(dir), ...more, capturedAt: "2026-12-10T10:00:00.000Z", end: "done", recording: "recording/video.mp4", clips: listed }),
+    JSON.stringify({ title: "Marine moves", map: "/ws/missions/yard/output/Moves-clips.SC2Map", name: path.basename(dir), ...more, capturedAt: "2026-12-10T10:00:00.000Z", end: "done", recording: "recording/video.mp4", clips: listed }),
   );
   return dir;
 }
