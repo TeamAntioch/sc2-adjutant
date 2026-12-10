@@ -24,6 +24,7 @@ import { MissionSchema, IssueSchema, MapSchema } from "./schemas.js";
 import { stageHint, insideWorkspace, existingMapPackage, oneAtATime, readingMapToEdit } from "./mission-files.js";
 import { describeHandoff, editorHasOpen, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
 import { type CallContext } from "../call-context.js";
+import { registerClipReviewTools } from "./clip-review.js";
 import { registerStillTools } from "./stills.js";
 import { ADDITIVE, DESTRUCTIVE, type RefusedWithout, toolGroup } from "./tool-group.js";
 
@@ -40,7 +41,7 @@ async function missionScript(workspace: Workspace, blueprintPath: string): Promi
 }
 
 /** The tools registerCaptureTools can register, the capture group: speak_placeholder_voices only on a Host that can run tts.speak. */
-export const CAPTURE_TOOLS = ["speak_placeholder_voices", "capture_composite", "capture_shots", "capture_clips", "freeze_set_piece", "compile_cutscene", "import_set", "shots_for_zones", "build_still_review", "record_still_feedback"] as const;
+export const CAPTURE_TOOLS = ["speak_placeholder_voices", "capture_composite", "capture_shots", "capture_clips", "freeze_set_piece", "compile_cutscene", "import_set", "shots_for_zones", "build_still_review", "record_still_feedback", "build_clip_review", "record_clip_feedback"] as const;
 
 /** The group's tools listed on every machine but refused where the Host Adapter lacks these capabilities. */
 export const CAPTURE_REFUSED_WITHOUT = { capture_shots: ["editor.captureTour"], capture_clips: ["editor.captureTour"] } as const satisfies RefusedWithout<(typeof CAPTURE_TOOLS)[number]>;
@@ -265,6 +266,8 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
       return clipsReply(id, await clipJobs.wait(id, captureWaitMs, extra.signal));
     },
   );
+
+  registerClipReviewTools(tool, ctx);
 
   /** capture_clips's reply for a job where it stands. */
   async function clipsReply(job: string, state: JobState<CaptureClipsResult & { readonly logs: RunLogReport }> | undefined) {
