@@ -1,6 +1,6 @@
 {
   "name": "@team-antioch/sc2-adjutant-host-windows",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The Windows Host Adapter Plugin for sc2-adjutant: opens the Galaxy Editor, runs Test Document and saves a copy of a map there, captures camera tours, starts the game and captures its window, speaks placeholder voice lines and renders game models.",
   "license": "MIT",
   "repository": {
@@ -30,6 +30,6 @@
     "node": ">=22.18"
   },
   "peerDependencies": {
-    "@team-antioch/sc2-adjutant": "^0.4.0"
+    "@team-antioch/sc2-adjutant": "^0.5.0"
   }
 }

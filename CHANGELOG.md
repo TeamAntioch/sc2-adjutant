@@ -2,6 +2,16 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.5.0 (2026-12-11)
+
+### Features
+
+- **Film a test map's clips.** The new `capture_clips` tool (and `npm run capture-clips`) plays a test map's clips in the game with the window recorded, then cuts one video per clip: a full-quality master and a small web copy with a poster frame, in a `clip-captures/<name>/` folder beside the test map. Its `clips.json` says what each clip is, and which ones were never reached or couldn't be cut. ([#226](https://github.com/TeamAntioch/sc2-adjutant/pull/226))
+- **Have Claude film a test and bring you the clips.** The new `clip-review` skill runs a Clip Review from start to finish. It writes clips into a test map's spec, one for each thing to judge, with a separate clip for each way past an attack, such as walking out of it or standing in it. It tells you how long the filming takes and to leave the screen alone, publishes the page and reads your verdicts back, and turns them into the next version for round 2. The `debug-menu` skill now adds clips beside the buttons for a test you would only watch. A new tutorial, *Reviewing clips of a test*, films the Zergling rush from the Debug Menu tutorial and compares a closer camera in round 2. ([#229](https://github.com/TeamAntioch/sc2-adjutant/pull/229))
+- **Review a test map's clips on a page.** The new `build_clip_review` tool turns `capture_clips` folders into a Clip Review page: one card per clip, with a muted, looping video for each version of the map side by side, matched by the clip's label. On each card you give a verdict (good or needs work, or with several versions the best one), tags such as "too fast" or "hit after dodge", and a note. A version without a clip's video shows a gap that says why. `record_clip_feedback` saves your verdicts for the next round, which shows them under each clip. ([#228](https://github.com/TeamAntioch/sc2-adjutant/pull/228))
+- **Clips have the game's sound.** On macOS, `capture_clips` now records the game's sound along with its window, and keeps it in each clip and in the copy for the page. On the Clip Review page, a clip with sound plays unmuted, and Space plays a card's videos together with the sound of the first version that has it. A clip filmed without sound stays muted. The effect tour stays silent unless it asks for sound. ([#230](https://github.com/TeamAntioch/sc2-adjutant/pull/230))
+- **Clips in a test map.** A `build_test_map` spec can now list `clips`: things to set off and film, each with what to expect, how long it runs and where the camera looks, and it can reuse a Debug Menu button. The build then also writes a clip copy of the test map, whose Clip Run plays the clips one after another with the Debug Menu hidden, ready for a capture to film. The test map you play keeps its Debug Menu as before. ([#225](https://github.com/TeamAntioch/sc2-adjutant/pull/225))
+
 ## 0.4.0 (2026-12-06)
 
 ### Features
