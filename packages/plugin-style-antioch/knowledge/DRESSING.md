@@ -44,7 +44,7 @@ Effect doodads (steam, sparks, fire, smoke, haze, wind) are accents (DL-19). The
 
 ## Height, stacking and overlap
 
-Use the vertical (DL-19): stand most wall dressing at the wall's foot, at floor height, pushed into the cliff (Blizzard: 71% of wall pieces); hang only signs, screens, rails and some cables, 1.5-3 up the face; stack crates; sink what should show only its top. A piece's height is read against the room's floor: over a cliff face the ground is mid-slope. Push solid pieces into each other with ignore placement, so a group reads as one mass. Composite members take `height`, set-piece `added` doodads and `edits` take `heightOffset`, and a doodad anchor stands `position.z` above the ground with the `HeightOffset` flag. Blizzard sets a height by hand on over half its interior doodads and ignores placement on 71%.
+Use the vertical (DL-19): stand most wall dressing at the wall's foot, at floor height, pushed into the cliff (Blizzard: 71% of wall pieces); hang only signs, screens, rails and some cables, 1.5-3 up the face; stack crates; sink what should show only its top. A piece's height is read against the room's floor: over a cliff face the ground is mid-slope. Push solid pieces into each other with ignore placement, so a group reads as one mass. Composite members take `height`, set-piece `added` doodads and `edits` take `heightOffset`, and a doodad anchor takes an absolute `position.z` (the floor's height plus the rise) with the flags `HeightOffset` and `HeightAbsolute`: the game reads z as absolute either way, so a small z with `HeightOffset` alone buries the piece. Blizzard sets a height by hand on over half its interior doodads and ignores placement on 71%.
 
 ## Edge taste
 

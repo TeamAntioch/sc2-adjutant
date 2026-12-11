@@ -12,7 +12,8 @@ import { indexModDoodads } from "../../src/catalog/index-mod-doodads.js";
 import { MOD_DOODAD_INDEX_FILE, type ModDoodadIndex } from "../../src/catalog/mod-doodad-index.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
-import { loadWorkspace } from "../../src/plugins/workspace.js";
+import { UnreadableModError } from "../../src/mods/workspace-mods.js";
+import { loadWorkspace, WORKSPACE_FILE } from "../../src/plugins/workspace.js";
 import { m3 } from "../fixtures/m3.js";
 import { cleanupLantern, lanternWorkspace } from "../mods/lantern-fixture.js";
 import { put } from "../mods/mod-fixture.js";
@@ -89,7 +90,11 @@ describe("indexModDoodads", () => {
       sheet: "catalog-sheets/doodads/LanternFan.jpg",
     });
     expect(entries.LanternGate).toMatchObject({ model: "Assets/Doodads/GateControl/GateControl.m3", modelHash: "game:assets/doodads/gatecontrol/gatecontrol.m3", sheet: "catalog-sheets/game-models/LanternGate.jpg" });
-    expect(entries.LanternBlocker).toEqual({ model: "Assets/Doodads/Invisible/Invisible.m3", modelHash: "game:assets/doodads/invisible/invisible.m3", unpictured: "no model file to draw: Assets/Doodads/Invisible/Invisible_00.m3" });
+    expect(entries.LanternBlocker).toEqual({
+      model: "Assets/Doodads/Invisible/Invisible.m3",
+      modelHash: "game:assets/doodads/invisible/invisible.m3",
+      unpictured: "no model file to draw: Assets/Doodads/Invisible/Invisible.m3 or Assets/Doodads/Invisible/Invisible_00.m3, in the Workspace's mod packages (Lantern-Story.SC2Mod) or the game",
+    });
     expect(entries.LanternCrate).toMatchObject({ renderError: "garbled frames of Assets/Doodads(Custom)/Crate/Crate.m3" });
     expect(entries.LanternCrate?.sheet).toBeUndefined();
 
@@ -164,5 +169,50 @@ describe("indexModDoodads", () => {
   it("refuses an id the index doesn't cover", async () => {
     const { run } = await setup();
     await expect(run({ ids: ["AcidFalls"] })).rejects.toThrow(/doesn't cover AcidFalls/);
+  });
+});
+
+/**
+ * The setup's Workspace with an Asset Mod, Lantern-Art, that the Campaign Mod depends on, holding a
+ * mic stand's model as one file with no numbered variations, and a Campaign Mod doodad naming it.
+ */
+async function withAssetMod() {
+  const lantern = await setup();
+  const { root, modDir, pkg } = lantern;
+  const config = JSON.parse(await readFile(path.join(root, WORKSPACE_FILE), "utf8"));
+  await writeFile(path.join(root, WORKSPACE_FILE), JSON.stringify({ ...config, mods: ["lantern-story", "lantern-art"] }));
+  const story = JSON.parse(await readFile(path.join(modDir, "blueprint.json"), "utf8"));
+  await writeFile(path.join(modDir, "blueprint.json"), JSON.stringify({ ...story, dependencies: ["file:Mods\\Lantern-Art.SC2Mod"] }));
+  const artDir = path.join(root, "mods", "lantern-art");
+  await put(path.join(artDir, "blueprint.json"), JSON.stringify({ id: "lantern-art", kind: "asset" }));
+  await put(path.join(artDir, "compile-record.json"), JSON.stringify({ version: 1, entries: [] }));
+  const artPkg = path.join(artDir, "Lantern-Art.SC2Mod");
+  await put(path.join(artPkg, "DocumentInfo"), `<?xml version="1.0" encoding="utf-8"?>\n<DocInfo/>\n`);
+  await put(path.join(artPkg, "Base.SC2Assets", "Assets", "Models", "MicStand", "Microphone_Stand.m3"), m3(STAND, { bounds: { min: [-0.25, -0.25, 0], max: [0.25, 0.25, 1.5] } }));
+  await put(path.join(pkg, "Base.SC2Data", "GameData", "ActorData.xml"), ACTORS.replace("</Catalog>", '    <CActorDoodad id="LanternMicStand"><Model value="LanternMicStand"/></CActorDoodad>\n</Catalog>'));
+  await put(path.join(pkg, "Base.SC2Data", "GameData", "ModelData.xml"), MODELS.replace("</Catalog>", '    <CModel id="LanternMicStand" parent="Doodad"><Model value="Assets\\Models\\MicStand\\Microphone_Stand.m3"/></CModel>\n</Catalog>'));
+  return { ...lantern, artDir };
+}
+
+describe("indexModDoodads with an Asset Mod", () => {
+  it("draws a single-file model the Asset Mod holds from its file, and records it as the Workspace's model", async () => {
+    const { run, index, log } = await withAssetMod();
+    const result = await run({ ids: ["LanternMicStand"] });
+    expect(result).toMatchObject({ rendered: ["LanternMicStand"], unpictured: [], failed: [] });
+    expect((await index()).LanternMicStand).toEqual({
+      model: "Assets/Models/MicStand/Microphone_Stand.m3",
+      modelHash: expect.stringMatching(/^pkg:\d+:[0-9a-f]{40}$/),
+      bounds: [0.5, 0.5, 1.5],
+      sheet: "catalog-sheets/doodads/LanternMicStand.jpg",
+    });
+    // The named file, from both packages: no numbered variation was asked for.
+    expect(await log()).toEqual([expect.stringMatching(/^render Assets\/Models\/MicStand\/Microphone_Stand.m3 \d+x\d+ from 2 packages$/)]);
+  });
+
+  it("refuses, writing no entry, when the Asset Mod's Blueprint can't be read, rather than record its model as missing from the game", async () => {
+    const { run, modDir, artDir } = await withAssetMod();
+    await writeFile(path.join(artDir, "blueprint.json"), JSON.stringify({ id: "lantern-art", kind: "asset", assets: [{ path: "x.dds", source: { derived: "no-such-step" } }] }));
+    await expect(run({ ids: ["LanternMicStand"] })).rejects.toThrow(UnreadableModError);
+    expect(existsSync(path.join(modDir, MOD_DOODAD_INDEX_FILE))).toBe(false);
   });
 });

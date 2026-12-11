@@ -35,7 +35,7 @@ import { triggerTreeScriptNames } from "./kept-references.js";
 import { withPackageLock } from "./package-lock.js";
 import { onlyStockWater, WATER_DATA } from "./write-water.js";
 import { type Element, objectElements, regionElements, stringLines } from "./package-elements.js";
-import { rootChildren } from "../util/xml.js";
+import { rootChildren, xmlWellFormedError } from "../util/xml.js";
 
 /** What a compiled file is called until it is renamed over the old one. */
 const COMPILE_PENDING = ".compile-pending";
@@ -69,6 +69,9 @@ export type ReplaceKept = (name: string, kept: string | Uint8Array, compiled: st
 
 /** A merged file and the entries it adds to the record. */
 type Written = { readonly content: PackageContent | undefined; readonly entries: readonly CompileRecordEntry[] };
+
+/** The kinds of file checked to parse as XML before a compile writes them. */
+const XML_CHECKED: ReadonlySet<PackageFileKind> = new Set(["objects", "regions"]);
 
 export class PackageOutput {
   private readonly files = new Map<string, { content: PackageContent; kind: PackageFileKind }>();
@@ -312,6 +315,15 @@ export class PackageOutput {
     const kept = this.keptEntries.filter((entry) => entry.kind === "terrain-cells" || entry.kind === "hidden-cells" || entry.kind === "texture-set" || declared.has(entryName(entry)));
     this.unusedKept = kept;
     const record: CompileRecord = { version: 1, entries: [...[...results.values()].flatMap((result) => result.entries), ...this.extraEntries], ...(kept.length ? { kept } : {}) };
+    // The game drops a placed-objects or regions file it can't parse, and every object or region
+    // with it, without a word: refuse to write one, before anything is written.
+    const mergedBefore = new Map(this.previouslyWritten().map((file) => [file.path, file.merged]));
+    for (const [file, { content }] of results) {
+      const kind = this.files.get(file)?.kind ?? mergedBefore.get(file);
+      if (typeof content !== "string" || kind === undefined || !XML_CHECKED.has(kind)) continue;
+      const error = xmlWellFormedError(content);
+      if (error) throw new Error(`The compile would write ${file} as XML that doesn't parse (${error}), and the game would drop everything in it. Nothing was written.`);
+    }
     beforeWrite?.();
     if (saveRecord && this.previous) await saveRecord({ ...record, entries: [...this.previous.entries, ...record.entries] });
     const modes = packageModes(this.root);
