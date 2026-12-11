@@ -14,6 +14,9 @@ import { isInside, realPathOf } from "../../util/inside.js";
 import { writeTarget } from "../../util/replace-file.js";
 import { brokerSocketPath, editorBrokerStatus } from "../../capture/editor-broker-client.js";
 import { type CaptureShotsResult, captureShots, ShotSchema } from "../../capture/shots.js";
+import { type CaptureClipsResult, captureClips, CLIP_LEAD, CLIP_TAIL } from "../../capture/clips.js";
+import { WEB_WIDTH } from "../../capture/video-cut.js";
+import { CLIP_RUN_LEAD_SECONDS } from "../../triggers/clip-run.js";
 import { formatRunLogReport, reportRunLogs, type RunLogReport } from "../../host/game-run-report.js";
 import { hostContext } from "../../host/machine-config.js";
 import { captureJobs, type JobState, placeOf, waitLength as waitLengthOf } from "../capture-jobs.js";
@@ -21,6 +24,7 @@ import { MissionSchema, IssueSchema, MapSchema } from "./schemas.js";
 import { stageHint, insideWorkspace, existingMapPackage, oneAtATime, readingMapToEdit } from "./mission-files.js";
 import { describeHandoff, editorHasOpen, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
 import { type CallContext } from "../call-context.js";
+import { registerClipReviewTools } from "./clip-review.js";
 import { registerStillTools } from "./stills.js";
 import { ADDITIVE, DESTRUCTIVE, type RefusedWithout, toolGroup } from "./tool-group.js";
 
@@ -37,10 +41,10 @@ async function missionScript(workspace: Workspace, blueprintPath: string): Promi
 }
 
 /** The tools registerCaptureTools can register, the capture group: speak_placeholder_voices only on a Host that can run tts.speak. */
-export const CAPTURE_TOOLS = ["speak_placeholder_voices", "capture_composite", "capture_shots", "freeze_set_piece", "compile_cutscene", "import_set", "shots_for_zones", "build_still_review", "record_still_feedback"] as const;
+export const CAPTURE_TOOLS = ["speak_placeholder_voices", "capture_composite", "capture_shots", "capture_clips", "freeze_set_piece", "compile_cutscene", "import_set", "shots_for_zones", "build_still_review", "record_still_feedback", "build_clip_review", "record_clip_feedback"] as const;
 
 /** The group's tools listed on every machine but refused where the Host Adapter lacks these capabilities. */
-export const CAPTURE_REFUSED_WITHOUT = { capture_shots: ["editor.captureTour"] } as const satisfies RefusedWithout<(typeof CAPTURE_TOOLS)[number]>;
+export const CAPTURE_REFUSED_WITHOUT = { capture_shots: ["editor.captureTour"], capture_clips: ["editor.captureTour"] } as const satisfies RefusedWithout<(typeof CAPTURE_TOOLS)[number]>;
 
 export function registerCaptureTools(server: McpServer, ctx: CallContext, { captureWaitMs }: { captureWaitMs: number }): void {
   const tool = toolGroup(server, CAPTURE_TOOLS);
@@ -197,6 +201,102 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
   );
 
   registerStillTools(tool, ctx);
+
+  const clipJobs = captureJobs<CaptureClipsResult & { readonly logs: RunLogReport }>();
+  tool(
+    "capture_clips",
+    {
+      title: "Film a test map's clips",
+      annotations: ADDITIVE,
+      description: `Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps), with the game's sound where the Host Adapter records it: its Clip Run hides the Debug Menu after a ${CLIP_RUN_LEAD_SECONDS} s lead and plays each clip in turn, saving a mark before each. Each clip is cut from ${CLIP_LEAD} s before its mark to the next mark, at most its seconds plus ${CLIP_TAIL} s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 ${WEB_WIDTH} wide for a page, with a poster web/NN.jpg; NN is its number. Both keep the sound, as AAC, and clips.json marks each clip that has it (audio). The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its mark was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to ${waitLength}; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour capability and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.`,
+      inputSchema: {
+        spec: z.string().min(1).optional().describe("The test map's spec file, inside the Workspace, as build_test_map takes it"),
+        mapPath: z.string().min(1).optional().describe("The built test map or its clip copy, instead of the spec: an absolute path, or one relative to the Workspace's root"),
+        lighting: z.string().min(1).optional().describe("A Light id to set for the run, over any the map's own triggers set"),
+        name: z.string().min(1).optional().describe("The capture folder's name: letters, digits, dots, dashes and underscores; the time by default"),
+        job: z.string().min(1).optional().describe("A job id an earlier call returned: waits again, then collects its clips or says where it stands. Give it alone, or with cancel"),
+        cancel: z.boolean().optional().describe("With job: cancels it, whether it waits in the queue or runs"),
+      },
+      outputSchema: {
+        state: z.enum(["done", "waiting", "cancelled"]),
+        job: z.string(),
+        place: z.string().optional(),
+        outputDir: z.string().optional(),
+        clipsJson: z.string().optional(),
+        clips: z
+          .array(z.object({ mark: z.number().int(), label: z.string(), web: z.string().optional(), poster: z.string().optional(), master: z.string().optional(), missing: z.literal(true).optional(), failedCut: z.string().optional() }))
+          .optional(),
+        missing: z.array(z.string()).optional(),
+        failed: z.array(z.string()).optional(),
+        end: z.string().optional(),
+        gameLogs: z.unknown().optional(),
+      },
+    },
+    async ({ spec, mapPath, lighting, name, job, cancel }, extra: { readonly signal?: AbortSignal }) => {
+      if (!ctx.host.has("editor.captureTour")) {
+        const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
+        return ctx.fail(
+          `capture_clips needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. Nothing was filmed.`,
+        );
+      }
+      if (job !== undefined) {
+        if (spec !== undefined || mapPath !== undefined || lighting !== undefined || name !== undefined) return ctx.fail("Give job alone, to collect it, or with cancel; a new capture takes a spec or a mapPath.");
+        if (cancel) {
+          if (!clipJobs.cancel(job)) return clipsReply(job, undefined);
+          const state = await clipJobs.wait(job, captureWaitMs);
+          if (state?.state === "failed") return ctx.reply(`Cancelled capture job ${job}: ${state.message}`, { state: "cancelled" as const, job });
+          return clipsReply(job, state);
+        }
+        return clipsReply(job, await clipJobs.wait(job, captureWaitMs, extra.signal));
+      }
+      if (cancel) return ctx.fail("cancel goes with job: the id of the capture to cancel.");
+      if ((spec === undefined) === (mapPath === undefined)) return ctx.fail("capture_clips takes a spec or a mapPath (one of them); or a job alone.");
+      const root = await ctx.root();
+      const source = spec !== undefined ? { spec: await insideWorkspace(root, spec, "The spec", "a file inside") } : { mapPath: await insideWorkspace(root, mapPath!, "The test map", "inside") };
+      const id = clipJobs.start(async ({ onQueued, log, signal }) => {
+        const began = new Date();
+        const captured = await captureClips(source, { host: ctx.host, onQueued, log, signal, ...(name ? { name } : {}), ...(lighting ? { lighting } : {}) });
+        const logs = await reportRunLogs({
+          host: ctx.host,
+          workspaceRoot: root,
+          selection: { after: new Date(captured.run.startedAt ?? began), parameters: [path.basename(captured.copy), "EditorTest.SC2Map"], pids: captured.run.games.map((game) => game.pid) },
+        }).catch((error: unknown): RunLogReport => ({ folder: "", sessions: [], stale: [], note: `couldn't read the game's logs: ${(error as Error).message}` }));
+        return { ...captured, logs };
+      });
+      return clipsReply(id, await clipJobs.wait(id, captureWaitMs, extra.signal));
+    },
+  );
+
+  registerClipReviewTools(tool, ctx);
+
+  /** capture_clips's reply for a job where it stands. */
+  async function clipsReply(job: string, state: JobState<CaptureClipsResult & { readonly logs: RunLogReport }> | undefined) {
+    if (!state) return ctx.fail(`No capture job ${job} on this server: it never started here, or finished over an hour ago (its clips and clips.json stay in its folder), or the server restarted, which drops a job still waiting.`);
+    if (state.state === "failed") return ctx.fail(`Capture job ${job} failed: ${state.message}`);
+    if (state.state === "waiting") {
+      const place = placeOf(await editorBrokerStatus(brokerSocketPath(hostContext(ctx.host.machine).requirePath("cacheDir"))), state.brokerId);
+      const lines = [`Capture job ${job} is still going (${place}) after waiting ${waitLength}. Call capture_clips({ job: "${job}" }) to wait again and collect the clips.`, ...(state.lastLine ? [`Last: ${state.lastLine}`] : [])];
+      return ctx.reply(lines.join("\n"), { state: "waiting" as const, job, place });
+    }
+    const { result } = state;
+    const inFolder = (file: string) => path.join(result.outputDir, file);
+    const clips = result.capture.clips.map((clip) => ({
+      mark: clip.mark,
+      label: clip.label,
+      ...(clip.files ? { web: inFolder(clip.files.web), poster: inFolder(clip.files.poster), master: inFolder(clip.files.master) } : {}),
+      ...(clip.missing ? { missing: true as const } : {}),
+      ...(clip.failedCut !== undefined ? { failedCut: clip.failedCut } : {}),
+    }));
+    const lines = [
+      result.summary,
+      ...clips.filter((clip) => clip.web).map((clip) => `${clip.mark}. ${clip.label}: ${clip.web} (poster ${clip.poster})`),
+      ...(result.missing.length ? [`Missing, no mark seen: ${result.missing.join(", ")}`] : []),
+      ...(result.failed.length ? [`Couldn't be cut: ${result.failed.join(", ")}`] : []),
+      `What each is: ${result.clipsJson}`,
+      ...formatRunLogReport(result.logs, "Game logs"),
+    ];
+    return ctx.reply(lines.join("\n"), { state: "done" as const, job, outputDir: result.outputDir, clipsJson: result.clipsJson, clips, missing: [...result.missing], failed: [...result.failed], end: result.capture.end, gameLogs: result.logs });
+  }
 
   /** capture_shots's reply for a job where it stands. */
   async function shotsReply(job: string, state: JobState<CaptureShotsResult & { readonly logs: RunLogReport }> | undefined) {

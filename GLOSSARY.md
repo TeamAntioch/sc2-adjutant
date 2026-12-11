@@ -220,6 +220,18 @@ _Avoid_: Battle sim, unit test, matchup
 A floating panel in a test map with a button for each thing to try, whose description shows when the mouse is over it. `build_test_map` makes it from a spec file, in a copy of a map under an `output/` folder, never in a Mission's own package (ADR-0030). It takes the place of chat commands in tests.
 _Avoid_: Cheat menu, test dialog, chat commands
 
+**Clip Run**:
+A trigger in a test map's clip copy that hides the Debug Menu and plays the spec's clips one after another, with no one at the keyboard, for a capture to film: each clip's setup, its camera, its number saved in a bank as `mark` and `stop`, what it sets off, and its length in real time, then `stop` -1 after the last. It runs only in the clip copy, `<Name>-clips.SC2Map` beside the test map, never in the test map the author plays.
+_Avoid_: Demo mode, autoplay, script run
+
+**Clip**:
+One thing a test map's spec sets off for the camera, a few seconds long: a label, a description of what to expect, an optional setup, what it runs (Galaxy or a Debug Menu button), its length and its camera. A Clip Run plays the spec's clips in turn, and `capture_clips` cuts the recording into one video per clip. A clip is matched across captures and rounds by its label, not its number, so two clips of one spec need different labels. It is not a Cinematic or a Trigger Scene, which are the Mission's own cutscenes, nor a Shot, which is a still of the map.
+_Avoid_: Test video, recording, take
+
+**Clip Review**:
+The author judging a test map's clips on a page published as an artifact, one card per clip with a looping video for each version of the map, with the game's sound when it was filmed with it, where they give each clip a verdict (good or needs work, or with several versions the best one), tags and a note. As in a Still Review, each **round** of a **set** is one page (`build_clip_review`, from `capture_clips` folders), and its feedback (`record_clip_feedback`) is shown under each clip in the next round. A version that lacks a clip's video shows a gap saying why.
+_Avoid_: Video review, clip comparison, A/B page
+
 **Generating Zone**:
 A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground. A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.
 _Avoid_: Generated block, new section, regenerated area

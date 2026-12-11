@@ -5,7 +5,7 @@
 import { z } from "zod";
 
 /** Text the panel shows: one line, and no markup, which Galaxy's text would read as style tags. */
-const shown = (max: number) =>
+export const shown = (max: number) =>
   z
     .string()
     .trim()
@@ -122,9 +122,9 @@ function dropdownLists(menu: DebugMenu, buttons: readonly DebugButton[], columns
 }
 
 /** A Galaxy string literal. */
-const literal = (text: string): string => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+export const literal = (text: string): string => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 /** Galaxy statements, ended as Galaxy needs them. */
-const statements = (code: string): string => (/[;}]$/.test(code) ? code : `${code};`);
+export const statements = (code: string): string => (/[;}]$/.test(code) ? code : `${code};`);
 
 /**
  * The menu as Galaxy. `triggerVariable` gives the Galaxy variable of a trigger the map has, by its

@@ -39,7 +39,11 @@ runs:
             test -n "$build" || { echo "No ffmpeg 9.x win64 build in BtbN's latest release"; exit 1; }
             echo "ffmpeg build: $build"
             curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/ffmpeg.zip" "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$build.zip"
-            unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP"
+            # The windows-latest image stopped shipping unzip in Git Bash (2026-12); 7-Zip is on it.
+            if command -v unzip >/dev/null; then unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP"
+            elif command -v 7z >/dev/null; then 7z x -y -bd -o"$RUNNER_TEMP" "$RUNNER_TEMP/ffmpeg.zip" >/dev/null
+            else pwsh -NoProfile -Command "Expand-Archive -Force -LiteralPath '$RUNNER_TEMP/ffmpeg.zip' -DestinationPath '$RUNNER_TEMP'"
+            fi
             echo "$RUNNER_TEMP/$build/bin" >> "$GITHUB_PATH"
             export PATH="$RUNNER_TEMP/$build/bin:$PATH"
             ;;

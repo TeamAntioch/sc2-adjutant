@@ -16,15 +16,19 @@ import { ADDITIVE, DESTRUCTIVE, type GroupRegistrar } from "./tool-group.js";
 const SetSchema = z.string().min(1).describe("The set's name: letters, digits, dots, dashes and underscores. A set is one comparison, its Shots fixed, reviewed over rounds");
 const FolderSchema = z.string().min(1);
 
-export function registerStillTools(tool: GroupRegistrar<"shots_for_zones" | "build_still_review" | "record_still_feedback">, ctx: CallContext): void {
-  /** A folder the tools read or write: absolute, or relative to the Workspace's root; inside the Workspace or the machine's cacheDir. */
-  const folderIn = async (folder: string, what: string): Promise<string> => {
+/** A folder a review tool reads or writes: absolute, or relative to the Workspace's root; inside the Workspace or the machine's cacheDir. */
+export const reviewFolderIn =
+  (ctx: CallContext) =>
+  async (folder: string, what: string): Promise<string> => {
     const root = await ctx.root();
     const resolved = path.resolve(root, folder);
     const { cacheDir } = hostContext(ctx.host.machine).machine;
     if ((await isInside(root, resolved, { orSame: true })) || (cacheDir && (await isInside(cacheDir, resolved, { orSame: true })))) return resolved;
     throw new Error(`${what} ${folder} must be inside the Workspace ${root}${cacheDir ? ` or the machine's cacheDir ${cacheDir}` : ""}`);
   };
+
+export function registerStillTools(tool: GroupRegistrar<"shots_for_zones" | "build_still_review" | "record_still_feedback">, ctx: CallContext): void {
+  const folderIn = reviewFolderIn(ctx);
 
   tool(
     "shots_for_zones",

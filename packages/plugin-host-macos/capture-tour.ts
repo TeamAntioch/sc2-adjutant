@@ -323,9 +323,12 @@ exit(CGImageDestinationFinalize(destination) ? 0 : 1)
 `;
 
 /**
- * record <window-id> <out.mp4> <width> <fps> <quality>: records one window as HEVC at <quality>
+ * record <window-id> <out.mp4> <width> <fps> <quality> [audio]: records one window as HEVC at <quality>
  * (AVVideoQualityKey, 0-1), the 16:9 picture under its title bar, scaled to <width>. A covered window records; a minimized one doesn't. Frames come only
- * when the window changes, so a still scene costs next to nothing. Prints "started <unix seconds>"
+ * when the window changes, so a still scene costs next to nothing. With "audio", it records the
+ * sound of the window's application too (ScreenCaptureKit's capturesAudio, which the window filter
+ * limits to that application), as an AAC track, 48 kHz stereo at 128 kbit/s, on the frames' clock:
+ * sound before the first frame is dropped, so both start at time 0. Prints "started <unix seconds>"
  * at the first frame, which is the video's time 0; stops, finishing the file, when stdin closes
  * (so a caller that dies doesn't leave it recording) or on SIGINT/SIGTERM.
  */
@@ -337,10 +340,11 @@ import ScreenCaptureKit
 
 _ = NSApplication.shared // a command-line tool needs the window server connection ScreenCaptureKit uses
 let args = CommandLine.arguments
-guard args.count == 6, let windowID = UInt32(args[1]), let width = Int(args[3]), let fps = Int32(args[4]), let quality = Double(args[5]), quality > 0, quality <= 1 else {
-  FileHandle.standardError.write("usage: record <window-id> <out.mp4> <width> <fps> <quality 0-1>\\n".data(using: .utf8)!)
+guard args.count == 6 || (args.count == 7 && args[6] == "audio"), let windowID = UInt32(args[1]), let width = Int(args[3]), let fps = Int32(args[4]), let quality = Double(args[5]), quality > 0, quality <= 1 else {
+  FileHandle.standardError.write("usage: record <window-id> <out.mp4> <width> <fps> <quality 0-1> [audio]\\n".data(using: .utf8)!)
   exit(2)
 }
+let withAudio = args.count == 7
 let outURL = URL(fileURLWithPath: args[2])
 try? FileManager.default.removeItem(at: outURL)
 
@@ -348,12 +352,19 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
   let queue = DispatchQueue(label: "record")
   var writer: AVAssetWriter?
   var input: AVAssetWriterInput?
+  var audioInput: AVAssetWriterInput?
   var started = false
+  // The sound so far, for the 5 s report: buffers written, buffers dropped (the writer wasn't
+  // ready), and the total of the gaps between one buffer's end and the next one's start.
+  var audioBuffers = 0
+  var audioDropped = 0
+  var audioGaps = 0.0
+  var audioEnd: CMTime?
   var finishing = false
   var counts: [Int: Int] = [:]
   var lastReport = Date()
 
-  func setup(width: Int, height: Int, fps: Int32, quality: Double) throws {
+  func setup(width: Int, height: Int, fps: Int32, quality: Double, audio: Bool) throws {
     let writer = try AVAssetWriter(outputURL: outURL, fileType: .mp4)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
       AVVideoCodecKey: AVVideoCodecType.hevc,
@@ -363,12 +374,24 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     ])
     input.expectsMediaDataInRealTime = true
     writer.add(input)
+    if audio {
+      let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+        AVFormatIDKey: kAudioFormatMPEG4AAC,
+        AVSampleRateKey: 48000,
+        AVNumberOfChannelsKey: 2,
+        AVEncoderBitRateKey: 128000,
+      ])
+      audioInput.expectsMediaDataInRealTime = true
+      writer.add(audioInput)
+      self.audioInput = audioInput
+    }
     writer.startWriting()
     self.writer = writer
     self.input = input
   }
 
   func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+    if type == .audio { appendAudio(buffer); return }
     guard type == .screen, !finishing, let writer, let input else { return }
     let attachments = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]]
     let status = attachments?.first?[.status] as? Int ?? -1
@@ -377,6 +400,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     if Date().timeIntervalSince(lastReport) >= 5 {
       lastReport = Date()
       FileHandle.standardError.write("record: frames by status \\(counts.sorted { $0.key < $1.key })\\n".data(using: .utf8)!)
+      if audioInput != nil {
+        FileHandle.standardError.write("record: audio buffers \\(audioBuffers), dropped \\(audioDropped), gaps \\(String(format: "%.3f", audioGaps)) s\\n".data(using: .utf8)!)
+      }
     }
     guard buffer.isValid, SCFrameStatus(rawValue: status) == .complete else { return }
     if !started {
@@ -386,6 +412,16 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
       fflush(stdout)
     }
     if input.isReadyForMoreMediaData { input.append(buffer) }
+  }
+
+  // Sound comes on the frames' queue and clock. Until the first frame starts the session there is
+  // nothing to time it against, so it is dropped.
+  func appendAudio(_ buffer: CMSampleBuffer) {
+    guard !finishing, started, buffer.isValid, let audioInput else { return }
+    let start = buffer.presentationTimeStamp
+    if let end = audioEnd { audioGaps += max(0, (start - end).seconds) }
+    audioEnd = start + buffer.duration
+    if audioInput.isReadyForMoreMediaData && audioInput.append(buffer) { audioBuffers += 1 } else { audioDropped += 1 }
   }
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -399,6 +435,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
       self.finishing = true
       guard let writer = self.writer, let input = self.input, self.started, writer.status == .writing else { exit(code) }
       input.markAsFinished()
+      self.audioInput?.markAsFinished()
       writer.finishWriting { exit(writer.status == .completed ? code : 1) }
     }
   }
@@ -436,9 +473,16 @@ Task {
     config.minimumFrameInterval = CMTime(value: 1, timescale: fps)
     config.showsCursor = false
     config.queueDepth = 8
-    try recorder.setup(width: config.width, height: config.height, fps: fps, quality: quality)
+    if withAudio {
+      config.capturesAudio = true
+      config.excludesCurrentProcessAudio = true
+      config.sampleRate = 48000
+      config.channelCount = 2
+    }
+    try recorder.setup(width: config.width, height: config.height, fps: fps, quality: quality, audio: withAudio)
     let started = SCStream(filter: filter, configuration: config, delegate: recorder)
     try started.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.queue)
+    if withAudio { try started.addStreamOutput(recorder, type: .audio, sampleHandlerQueue: recorder.queue) }
     try await started.startCapture()
     stream = started
   } catch {
@@ -490,7 +534,8 @@ async function startRecording(context: HostContext, window: string, outputDir: s
   log(`recording window ${window}`);
   const stopsFile = path.join(outputDir, VIDEO_STOPS_FILE);
   await rm(stopsFile, { force: true });
-  const child = spawn(bin, [window, path.join(outputDir, VIDEO_FILE), String(video.width), String(video.fps), String(video.quality ?? DEFAULT_VIDEO_QUALITY)], { stdio: ["pipe", "pipe", "pipe"] });
+  const args = [window, path.join(outputDir, VIDEO_FILE), String(video.width), String(video.fps), String(video.quality ?? DEFAULT_VIDEO_QUALITY), ...(video.audio ? ["audio"] : [])];
+  const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"] });
   let startedAt: number | undefined;
   let gone = false;
   const early: { stop: string; at: number }[] = [];

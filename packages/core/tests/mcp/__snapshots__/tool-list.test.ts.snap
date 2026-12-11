@@ -620,6 +620,167 @@ exports[`the tool list > is the same on a bare machine 1`] = `
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false,
+    },
+    "description": "Builds one round of a Clip Review: a test map's clips filmed by capture_clips, on one or more versions of the map, laid out one card per clip for the author to judge. Each version is { label, note, captures }: capture_clips folders, the first a whole run, later ones filling the clips it lacks. Clips are matched by label, across a version's folders and across versions, so a clip keeps its card when the spec reorders clips; the first version's clips come first, in its order, then any a later version adds. A version without a video of a clip shows a gap saying why: missing (the run's mark for it wasn't seen), failed (its cut failed) or absent (none of its captures has that label); the reply lists them. Writes missions/<id>/output/clips/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/): review.json, clips/ (each version's web copy and poster, as <version's number>-<clip>.mp4 and .jpg) and index.html, the page. Rebuilding a round replaces it, until its feedback is recorded. Publish index.html as an artifact with the capabilities { db: {}, user: {} }, with every file of clips/ (the reply's files) beside it at clips/<file>. Each card has a muted, looping video per version, a verdict (good or needs-work with one version; with several, the best version's label or "no-change"), tags (no-sound, wrong-sound, marker-mismatch, hit-after-dodge, too-fast, too-slow, hard-to-read) and a note; the page keeps them in the artifact's db as clips/<n> { verdict, tags, note }, n the card's number, with review/overall { note } and review/status { done }. Give previous, the last round's folder, once its feedback is recorded, and each card shows that round's feedback on the clip of its label.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "folder": {
+          "description": "For a test map that isn't a Mission's: the folder its sets go in, inside the Workspace or the machine's cacheDir",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mission": {
+          "description": "The Mission's folder name in the Workspace's missions folder",
+          "minLength": 1,
+          "type": "string",
+        },
+        "previous": {
+          "description": "The previous round's folder, whose recorded feedback the page shows",
+          "minLength": 1,
+          "type": "string",
+        },
+        "round": {
+          "description": "The round's name, such as r1: letters, digits, dots, dashes and underscores",
+          "minLength": 1,
+          "type": "string",
+        },
+        "set": {
+          "description": "The set's name: letters, digits, dots, dashes and underscores. A set is one test map's clips, reviewed over rounds",
+          "minLength": 1,
+          "type": "string",
+        },
+        "versions": {
+          "description": "In order: the first is usually the map before the change",
+          "items": {
+            "properties": {
+              "captures": {
+                "description": "capture_clips folders, absolute or relative to the Workspace: a whole run first, then any that fill its gaps",
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "minItems": 1,
+                "type": "array",
+              },
+              "label": {
+                "description": "Short and unique, such as before or faster; not good, needs-work, no-change",
+                "minLength": 1,
+                "type": "string",
+              },
+              "note": {
+                "description": "What changed in this version",
+                "type": "string",
+              },
+            },
+            "required": [
+              "label",
+              "captures",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "set",
+        "round",
+        "versions",
+      ],
+      "type": "object",
+    },
+    "name": "build_clip_review",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clip": {
+                "type": "number",
+              },
+              "label": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "clip",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "files": {
+          "description": "The files to publish beside index.html, relative to roundDir",
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "gaps": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clip": {
+                "type": "number",
+              },
+              "label": {
+                "type": "string",
+              },
+              "status": {
+                "type": "string",
+              },
+              "version": {
+                "type": "string",
+              },
+              "why": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "clip",
+              "label",
+              "version",
+              "status",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "page": {
+          "type": "string",
+        },
+        "roundDir": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "roundDir",
+        "page",
+        "clips",
+        "files",
+        "gaps",
+      ],
+      "type": "object",
+    },
+    "title": "Build a Clip Review round",
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "readOnlyHint": false,
     },
@@ -1055,7 +1216,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": true,
       "readOnlyHint": false,
     },
-    "description": "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+    "description": "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }], clips (optional, things to film): [{ label, description, setup (Galaxy statements run before the clip, not filmed), run (Galaxy statements) or button (a button's label, to run what it runs), seconds (how long the clip runs, in real time), camera ({ point: [x, y] or unit (a unit type id, followed), distance, pitch, yaw }; left out, the camera stays) }] }. With clips it also writes a clip copy beside the test map, <Name>-clips.SC2Map, whose Clip Run hides the Debug Menu and plays the clips in turn for a capture to film (saving bank ClipRun's mark and stop, the clip's number, before each, and stop -1 after the last), and their list, <Name>-clips.json; the test map itself plays as usual. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -1096,6 +1257,15 @@ exports[`the tool list > is the same on a bare machine 1`] = `
         "buttons": {
           "type": "number",
         },
+        "clipList": {
+          "type": "string",
+        },
+        "clipMap": {
+          "type": "string",
+        },
+        "clips": {
+          "type": "number",
+        },
         "map": {
           "type": "string",
         },
@@ -1115,6 +1285,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "required": [
         "map",
         "buttons",
+        "clips",
         "warnings",
         "automated",
         "steps",
@@ -1122,6 +1293,142 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "type": "object",
     },
     "title": "Build a test map with a Debug Menu",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps), with the game's sound where the Host Adapter records it: its Clip Run hides the Debug Menu after a 12 s lead and plays each clip in turn, saving a mark before each. Each clip is cut from 0.5 s before its mark to the next mark, at most its seconds plus 1 s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 960 wide for a page, with a poster web/NN.jpg; NN is its number. Both keep the sound, as AAC, and clips.json marks each clip that has it (audio). The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its mark was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to 10 minutes; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour capability and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "cancel": {
+          "description": "With job: cancels it, whether it waits in the queue or runs",
+          "type": "boolean",
+        },
+        "job": {
+          "description": "A job id an earlier call returned: waits again, then collects its clips or says where it stands. Give it alone, or with cancel",
+          "minLength": 1,
+          "type": "string",
+        },
+        "lighting": {
+          "description": "A Light id to set for the run, over any the map's own triggers set",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mapPath": {
+          "description": "The built test map or its clip copy, instead of the spec: an absolute path, or one relative to the Workspace's root",
+          "minLength": 1,
+          "type": "string",
+        },
+        "name": {
+          "description": "The capture folder's name: letters, digits, dots, dashes and underscores; the time by default",
+          "minLength": 1,
+          "type": "string",
+        },
+        "spec": {
+          "description": "The test map's spec file, inside the Workspace, as build_test_map takes it",
+          "minLength": 1,
+          "type": "string",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "capture_clips",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "failedCut": {
+                "type": "string",
+              },
+              "label": {
+                "type": "string",
+              },
+              "mark": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "master": {
+                "type": "string",
+              },
+              "missing": {
+                "const": true,
+                "type": "boolean",
+              },
+              "poster": {
+                "type": "string",
+              },
+              "web": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "mark",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "clipsJson": {
+          "type": "string",
+        },
+        "end": {
+          "type": "string",
+        },
+        "failed": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "gameLogs": {},
+        "job": {
+          "type": "string",
+        },
+        "missing": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "outputDir": {
+          "type": "string",
+        },
+        "place": {
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "done",
+            "waiting",
+            "cancelled",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "state",
+        "job",
+      ],
+      "type": "object",
+    },
+    "title": "Film a test map's clips",
   },
   {
     "annotations": {
@@ -7744,6 +8051,87 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": true,
       "readOnlyHint": false,
     },
+    "description": "Records the author's feedback on a Clip Review round, from the rows you read from its page's artifact db (clips/<n>, review/overall, review/status), as feedback.json and feedback.md in the round's folder, replacing any from before. Pass every row as { path, data }: a clip with no row has no feedback. The next round's build_clip_review reads feedback.json when given this round as previous, and shows each clip's feedback on the clip of the same label.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "round": {
+          "description": "The round's folder, as build_clip_review gave it",
+          "minLength": 1,
+          "type": "string",
+        },
+        "rows": {
+          "description": "Every document read from the page's db",
+          "items": {
+            "properties": {
+              "data": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string",
+                },
+                "type": "object",
+              },
+              "path": {
+                "description": "The document's path, such as clips/3 or review/overall",
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "data",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "round",
+        "rows",
+      ],
+      "type": "object",
+    },
+    "name": "record_clip_feedback",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "type": "number",
+        },
+        "done": {
+          "type": "boolean",
+        },
+        "files": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "files",
+        "done",
+        "clips",
+      ],
+      "type": "object",
+    },
+    "title": "Record a Clip Review round's feedback",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false,
+    },
     "description": "Records models' animations, with each one's length and move speed, so a Cinematic can cast them: a speaking cast member's model must be recorded, or the compile refuses it. Each model goes in its owner's file (ADR-0026): a game model in model-anims.json at the Workspace root, the Campaign Mod's own model in mods/<id>/model-anims.json, and, with mission, that Mission's own model (a CModel in its Map Package's Kept data) in missions/<id>/model-anims.json. Entries already in a file are kept, and a model recorded again is replaced. A game model is exported through the Host Adapter's model.export, with the game's ModelData from the machine's cacheDir (downloaded once). A model from the Workspace's packages (its mods' and, with mission, that Mission's Map Package) is read from the package, needing neither. While the Campaign Mod's catalog or the Mission's compile record doesn't read, nothing is recorded, since which models are their own can't be told. Returns each file written with its models, each model that failed and why, and stock: the game models recorded that core's data/model-anims.json doesn't record. When stock isn't empty, offer the mapper a Missing-Feature Report (the report-missing-feature skill), once per session for all of them, so the author can add them to core for everyone.",
     "execution": {
       "taskSupport": "forbidden",
@@ -11768,6 +12156,167 @@ exports[`the tool list > is the same on a machine that can do everything, with b
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false,
+    },
+    "description": "Builds one round of a Clip Review: a test map's clips filmed by capture_clips, on one or more versions of the map, laid out one card per clip for the author to judge. Each version is { label, note, captures }: capture_clips folders, the first a whole run, later ones filling the clips it lacks. Clips are matched by label, across a version's folders and across versions, so a clip keeps its card when the spec reorders clips; the first version's clips come first, in its order, then any a later version adds. A version without a video of a clip shows a gap saying why: missing (the run's mark for it wasn't seen), failed (its cut failed) or absent (none of its captures has that label); the reply lists them. Writes missions/<id>/output/clips/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/): review.json, clips/ (each version's web copy and poster, as <version's number>-<clip>.mp4 and .jpg) and index.html, the page. Rebuilding a round replaces it, until its feedback is recorded. Publish index.html as an artifact with the capabilities { db: {}, user: {} }, with every file of clips/ (the reply's files) beside it at clips/<file>. Each card has a muted, looping video per version, a verdict (good or needs-work with one version; with several, the best version's label or "no-change"), tags (no-sound, wrong-sound, marker-mismatch, hit-after-dodge, too-fast, too-slow, hard-to-read) and a note; the page keeps them in the artifact's db as clips/<n> { verdict, tags, note }, n the card's number, with review/overall { note } and review/status { done }. Give previous, the last round's folder, once its feedback is recorded, and each card shows that round's feedback on the clip of its label.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "folder": {
+          "description": "For a test map that isn't a Mission's: the folder its sets go in, inside the Workspace or the machine's cacheDir",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mission": {
+          "description": "The Mission's folder name in the Workspace's missions folder",
+          "minLength": 1,
+          "type": "string",
+        },
+        "previous": {
+          "description": "The previous round's folder, whose recorded feedback the page shows",
+          "minLength": 1,
+          "type": "string",
+        },
+        "round": {
+          "description": "The round's name, such as r1: letters, digits, dots, dashes and underscores",
+          "minLength": 1,
+          "type": "string",
+        },
+        "set": {
+          "description": "The set's name: letters, digits, dots, dashes and underscores. A set is one test map's clips, reviewed over rounds",
+          "minLength": 1,
+          "type": "string",
+        },
+        "versions": {
+          "description": "In order: the first is usually the map before the change",
+          "items": {
+            "properties": {
+              "captures": {
+                "description": "capture_clips folders, absolute or relative to the Workspace: a whole run first, then any that fill its gaps",
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "minItems": 1,
+                "type": "array",
+              },
+              "label": {
+                "description": "Short and unique, such as before or faster; not good, needs-work, no-change",
+                "minLength": 1,
+                "type": "string",
+              },
+              "note": {
+                "description": "What changed in this version",
+                "type": "string",
+              },
+            },
+            "required": [
+              "label",
+              "captures",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "set",
+        "round",
+        "versions",
+      ],
+      "type": "object",
+    },
+    "name": "build_clip_review",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clip": {
+                "type": "number",
+              },
+              "label": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "clip",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "files": {
+          "description": "The files to publish beside index.html, relative to roundDir",
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "gaps": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clip": {
+                "type": "number",
+              },
+              "label": {
+                "type": "string",
+              },
+              "status": {
+                "type": "string",
+              },
+              "version": {
+                "type": "string",
+              },
+              "why": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "clip",
+              "label",
+              "version",
+              "status",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "page": {
+          "type": "string",
+        },
+        "roundDir": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "roundDir",
+        "page",
+        "clips",
+        "files",
+        "gaps",
+      ],
+      "type": "object",
+    },
+    "title": "Build a Clip Review round",
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "readOnlyHint": false,
     },
@@ -12203,7 +12752,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "destructiveHint": true,
       "readOnlyHint": false,
     },
-    "description": "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+    "description": "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }], clips (optional, things to film): [{ label, description, setup (Galaxy statements run before the clip, not filmed), run (Galaxy statements) or button (a button's label, to run what it runs), seconds (how long the clip runs, in real time), camera ({ point: [x, y] or unit (a unit type id, followed), distance, pitch, yaw }; left out, the camera stays) }] }. With clips it also writes a clip copy beside the test map, <Name>-clips.SC2Map, whose Clip Run hides the Debug Menu and plays the clips in turn for a capture to film (saving bank ClipRun's mark and stop, the clip's number, before each, and stop -1 after the last), and their list, <Name>-clips.json; the test map itself plays as usual. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -12244,6 +12793,15 @@ exports[`the tool list > is the same on a machine that can do everything, with b
         "buttons": {
           "type": "number",
         },
+        "clipList": {
+          "type": "string",
+        },
+        "clipMap": {
+          "type": "string",
+        },
+        "clips": {
+          "type": "number",
+        },
         "map": {
           "type": "string",
         },
@@ -12263,6 +12821,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "required": [
         "map",
         "buttons",
+        "clips",
         "warnings",
         "automated",
         "steps",
@@ -12270,6 +12829,142 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "type": "object",
     },
     "title": "Build a test map with a Debug Menu",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps), with the game's sound where the Host Adapter records it: its Clip Run hides the Debug Menu after a 12 s lead and plays each clip in turn, saving a mark before each. Each clip is cut from 0.5 s before its mark to the next mark, at most its seconds plus 1 s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 960 wide for a page, with a poster web/NN.jpg; NN is its number. Both keep the sound, as AAC, and clips.json marks each clip that has it (audio). The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its mark was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to 10 minutes; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour capability and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "cancel": {
+          "description": "With job: cancels it, whether it waits in the queue or runs",
+          "type": "boolean",
+        },
+        "job": {
+          "description": "A job id an earlier call returned: waits again, then collects its clips or says where it stands. Give it alone, or with cancel",
+          "minLength": 1,
+          "type": "string",
+        },
+        "lighting": {
+          "description": "A Light id to set for the run, over any the map's own triggers set",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mapPath": {
+          "description": "The built test map or its clip copy, instead of the spec: an absolute path, or one relative to the Workspace's root",
+          "minLength": 1,
+          "type": "string",
+        },
+        "name": {
+          "description": "The capture folder's name: letters, digits, dots, dashes and underscores; the time by default",
+          "minLength": 1,
+          "type": "string",
+        },
+        "spec": {
+          "description": "The test map's spec file, inside the Workspace, as build_test_map takes it",
+          "minLength": 1,
+          "type": "string",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "capture_clips",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "failedCut": {
+                "type": "string",
+              },
+              "label": {
+                "type": "string",
+              },
+              "mark": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "master": {
+                "type": "string",
+              },
+              "missing": {
+                "const": true,
+                "type": "boolean",
+              },
+              "poster": {
+                "type": "string",
+              },
+              "web": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "mark",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "clipsJson": {
+          "type": "string",
+        },
+        "end": {
+          "type": "string",
+        },
+        "failed": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "gameLogs": {},
+        "job": {
+          "type": "string",
+        },
+        "missing": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "outputDir": {
+          "type": "string",
+        },
+        "place": {
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "done",
+            "waiting",
+            "cancelled",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "state",
+        "job",
+      ],
+      "type": "object",
+    },
+    "title": "Film a test map's clips",
   },
   {
     "annotations": {
@@ -19581,6 +20276,87 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "type": "object",
     },
     "title": "Propose removals for a mod's Kept leftovers",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false,
+    },
+    "description": "Records the author's feedback on a Clip Review round, from the rows you read from its page's artifact db (clips/<n>, review/overall, review/status), as feedback.json and feedback.md in the round's folder, replacing any from before. Pass every row as { path, data }: a clip with no row has no feedback. The next round's build_clip_review reads feedback.json when given this round as previous, and shows each clip's feedback on the clip of the same label.",
+    "execution": {
+      "taskSupport": "forbidden",
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "round": {
+          "description": "The round's folder, as build_clip_review gave it",
+          "minLength": 1,
+          "type": "string",
+        },
+        "rows": {
+          "description": "Every document read from the page's db",
+          "items": {
+            "properties": {
+              "data": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string",
+                },
+                "type": "object",
+              },
+              "path": {
+                "description": "The document's path, such as clips/3 or review/overall",
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "data",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "workspace": {
+          "description": "The Workspace this call is about, when it isn't the one the session is in: its folder, a git worktree of it, or any folder inside either (such as a Mission's), absolute. The nearest folder at or above it that holds the Workspace config serves, so a Mission that exists only in a worktree is read and written there, not in the main checkout. Without it the session's working folder serves (the MCP roots), else the Workspace the server started with",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "round",
+        "rows",
+      ],
+      "type": "object",
+    },
+    "name": "record_clip_feedback",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "clips": {
+          "type": "number",
+        },
+        "done": {
+          "type": "boolean",
+        },
+        "files": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "files",
+        "done",
+        "clips",
+      ],
+      "type": "object",
+    },
+    "title": "Record a Clip Review round's feedback",
   },
   {
     "annotations": {

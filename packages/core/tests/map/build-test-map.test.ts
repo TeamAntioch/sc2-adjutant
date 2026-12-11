@@ -126,11 +126,117 @@ describe("the Debug Menu's Galaxy", () => {
   });
 });
 
+const clip = (label: string, more: Record<string, unknown> = {}) => ({ label, description: `What ${label} shows`, run: "Test_Spawn()", seconds: 6, ...more });
+
+describe("a Clip Run", () => {
+  it("plays each clip in a clip copy beside the test map, the menu hidden, marking each and ending the tour", async () => {
+    const { root, spec, map } = await setup({
+      buttons: [button("Spawn"), button("Wave", { group: "G", run: "Test_Spawn()" })],
+      clips: [
+        clip("First", { setup: "int n = 2;\nWait(n, c_timeGame)", camera: { unit: "Marine", distance: 18 } }),
+        { label: "Second", description: "Presses Wave", button: "Wave", seconds: 2.5, camera: { point: [40, 52.5] } },
+      ],
+    });
+    expect(await build(spec)).toEqual({ map, buttons: 2, clips: 2, clipMap: path.join(root, "output", "Test-clips.SC2Map"), clipList: path.join(root, "output", "Test-clips.json"), warnings: [] });
+    // The test map the author plays has no Clip Run.
+    expect(await readFile(path.join(map, "MapScript.galaxy"), "utf8")).not.toContain("ClipRun");
+    const script = (await readFile(path.join(root, "output", "Test-clips.SC2Map", "MapScript.galaxy"), "utf8")).replace(/\r\n/g, "\n");
+    expect(script).toContain("    Test_Init();\n    DebugMenu_Init();\n    ClipRun_Init();");
+    expect(script).toContain('clrn_bank = BankLoad("ClipRun", 1);');
+    const run = script.slice(script.indexOf("bool ClipRun_Start"));
+    const steps = [
+      "DebugMenu_Open(false);",
+      "DialogSetVisible(dbgm_tab, PlayerGroupAll(), false);",
+      // No one is at the keyboard: the camera goes only where the clips say.
+      "CameraLockInput(1, true);",
+      "UISetCursorVisible(PlayerGroupAll(), false);",
+      "ClipRun_Setup1();",
+      'UnitGroup("Marine", c_playerAny, RegionEntireMap(), UnitFilter(0, 0, 0, 0), 1)',
+      "CameraFollowUnitGroup(1, clrn_follow, true, false);",
+      "CameraSetValue(1, c_cameraValueDistance, 18.00, 0.0, -1, 10.0);",
+      'BankValueSetFromInt(clrn_bank, "tour", "mark", 1);',
+      // stop as well, so the host's capture sees the tour going and takes a still of each clip's start.
+      'BankValueSetFromInt(clrn_bank, "tour", "stop", 1);',
+      "clrn_run = TriggerCreate(\"ClipRun_Run1\");",
+      "TriggerExecute(clrn_run, true, false);",
+      "Wait(6.00, c_timeReal);",
+      // What the last clip set off is stopped before the next one's setup.
+      "TriggerStop(clrn_run);",
+      // A point camera first lets go of the unit the first clip's camera followed: following an
+      // empty group doesn't release it.
+      "CameraFollowUnitGroup(1, CameraFollowUnitGroupGet(1), false, false);",
+      "CameraPan(1, Point(40.00, 52.50), 0.0, -1, 10.0, false);",
+      'BankValueSetFromInt(clrn_bank, "tour", "mark", 2);',
+      'BankValueSetFromInt(clrn_bank, "tour", "stop", 2);',
+      // Wave is the second button in menu order.
+      "clrn_run = dbgm_run[1];",
+      "TriggerExecute(clrn_run, true, false);",
+      "Wait(2.50, c_timeReal);",
+      "TriggerStop(clrn_run);",
+      'BankValueSetFromInt(clrn_bank, "tour", "stop", -1);',
+    ];
+    // Each step is looked for after the one before it: those missing or out of order are left.
+    let from = 0;
+    const missing = steps.filter((step) => {
+      const found = run.indexOf(step, from);
+      if (found >= 0) from = found + step.length;
+      return found < 0;
+    });
+    expect(missing).toEqual([]);
+    expect(script).toContain("void ClipRun_Setup1 () {\n    int n = 2;\n    Wait(n, c_timeGame);\n}");
+    expect(script).toContain("bool ClipRun_Run1 (bool testConds, bool runActions) {\n    Test_Spawn();\n    return true;\n}");
+    expect(JSON.parse(await readFile(path.join(root, "output", "Test-clips.json"), "utf8"))).toEqual({
+      title: "Waves",
+      map: "Test-clips.SC2Map",
+      bank: "ClipRun",
+      leadSeconds: 12,
+      clips: [
+        { mark: 1, label: "First", description: "What First shows", seconds: 6 },
+        { mark: 2, label: "Second", description: "Presses Wave", seconds: 2.5 },
+      ],
+    });
+  });
+  it("is removed when the spec no longer has clips, so no capture films a stale run", async () => {
+    const { root, spec } = await setup({ clips: [clip("First")] });
+    await build(spec);
+    const fields = JSON.parse(await readFile(spec, "utf8"));
+    delete fields.clips;
+    await writeFile(spec, JSON.stringify(fields));
+    expect((await build(spec)).clips).toBe(0);
+    expect(existsSync(path.join(root, "output", "Test-clips.SC2Map"))).toBe(false);
+    expect(existsSync(path.join(root, "output", "Test-clips.json"))).toBe(false);
+  });
+
+  it.each([
+    ["a label over 24 characters", clip("A".repeat(25))],
+    ["a description of two lines", clip("A", { description: "one\ntwo" })],
+    ["markup", clip("A", { description: "<c>" })],
+    ["neither run nor button", { label: "A", description: "a", seconds: 1 }],
+    ["both run and button", clip("A", { button: "Spawn" })],
+    ["no seconds", { label: "A", description: "a", run: "X()" }],
+    ["seconds of 0", clip("A", { seconds: 0 })],
+    ["a camera on a point and a unit", clip("A", { camera: { point: [1, 2], unit: "Marine" } })],
+    ["an unknown field", clip("A", { hotkey: "Q" })],
+  ])("refuses a clip with %s", async (_, bad) => {
+    const { spec } = await setup({ clips: [bad] });
+    await expect(readTestMapSpec(spec)).rejects.toThrow("clips.0");
+  });
+
+  it.each([
+    ["a button the menu doesn't have", [button("Spawn")], "No Debug Menu button is labelled Nope"],
+    ["a label two buttons share", [button("Nope"), button("Nope", { group: "G" })], "2 Debug Menu buttons are labelled Nope"],
+  ])("refuses a clip naming %s, writing nothing", async (_, buttons, message) => {
+    const { spec, map } = await setup({ buttons, clips: [{ label: "A", description: "a", button: "Nope", seconds: 1 }] });
+    await expect(build(spec)).rejects.toThrow(message);
+    expect(existsSync(map)).toBe(false);
+  });
+});
+
 describe("a test map", () => {
   it("is a copy with the menu beside the map's own triggers, the base left as it was", async () => {
     const { spec, base, map } = await setup({ buttons: [button("Spawn"), { label: "Wave", description: "Runs it", trigger: "Send Wave" }] });
     const before = await readFile(path.join(base, "MapScript.galaxy"), "utf8");
-    expect(await build(spec)).toEqual({ map, buttons: 2, warnings: [] });
+    expect(await build(spec)).toEqual({ map, buttons: 2, clips: 0, warnings: [] });
     const script = await readFile(path.join(map, "MapScript.galaxy"), "utf8");
     expect(script).toContain("    InitLibs();\r\n    DebugTest_Init(); // E7720001\r\n");
     expect(script).toContain("    Test_Init();\r\n    DebugMenu_Init();");
@@ -175,6 +281,8 @@ describe("a test map", () => {
     ["a map outside an output/ folder", { map: "Test.SC2Map" }, "inside an output/ folder"],
     ["a base that isn't there", { base: "None.SC2Map" }, "No Map Package at base"],
     ["a map inside the base", { map: "Base.SC2Map/output/T.SC2Map" }, "two separate packages"],
+    ["a base that is the map's clip copy", { base: "output/Test-clips.SC2Map" }, "the clip copy"],
+    ["a map named like a clip copy", { map: "output/Test-clips.SC2Map" }, "ends in -clips"],
     ["a map that isn't there with no base", { base: undefined }, "give base"],
     ["a trigger the map doesn't have", { buttons: [{ label: "A", description: "a", trigger: "Nope" }] }, "no trigger named Nope"],
     ["a trigger with the map's replaced", { triggers: "replace", buttons: [{ label: "A", description: "a", trigger: "Send Wave" }] }, 'when triggers is "replace"'],

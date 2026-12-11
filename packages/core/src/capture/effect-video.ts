@@ -11,7 +11,9 @@ import os from "node:os";
 import path from "node:path";
 
 import type { EffectPlan, EffectShot, EffectShotLabel } from "./effect-tour.js";
-import { runBounded } from "../host/derive.js";
+import { cutLimits, type CutOptions, encodeClip, joinFilter, runFfmpeg } from "./video-cut.js";
+
+export { CLIP_QUALITY, type CutOptions } from "./video-cut.js";
 
 /** A recording's timeline, from video-stops.txt: each stop's time into the video, and each mark's (`m<n>`, saved once the pad is reset for effect n - 1, a second before it is attached). */
 export type VideoTimeline = { readonly stops: ReadonlyMap<number, number>; readonly marks: ReadonlyMap<number, number> };
@@ -299,27 +301,6 @@ export type EffectVideoResult = {
   readonly peaks: readonly { readonly file: string; readonly seconds: number }[];
 };
 
-/** How cutEffect runs ffmpeg: `nice` runs it at a lower priority, for a machine busy with something else. */
-export type CutOptions = { readonly nice?: boolean };
-
-/** The filter that trims `spans` out of a stream seeked to `start` and joins them, ending in [joined]. */
-function joinFilter(spans: readonly ClipSpan[], start: number): string {
-  const trims = spans.map((span, n) => `[0:v]trim=start=${(span.from - start).toFixed(3)}:end=${(span.to - start).toFixed(3)},setpts=PTS-STARTPTS[s${n}]`);
-  return `${trims.join(";")};${spans.map((_, n) => `[s${n}]`).join("")}concat=n=${spans.length}:v=1:a=0[joined]`;
-}
-
-const limits = (seconds: number, maxOutputBytes: number) => ({ timeoutMs: (60 + seconds * 4) * 1000, maxOutputBytes });
-
-/**
- * A clip's HEVC quality (hevc_videotoolbox's -q:v, 0-100): as high as the recording's, so the
- * second encode loses next to nothing more. The clips are masters, which a gallery encodes for the
- * web itself.
- */
-export const CLIP_QUALITY = 90;
-
-/** The largest clip written, in bytes: a clip of an effect is seconds long, a few MB at CLIP_QUALITY. */
-const CLIP_MAX_BYTES = 200 * 1024 * 1024;
-
 /** How long a trail's clip keeps of its host before the trail first shows. */
 const TRAIL_LEAD = 0.3;
 
@@ -377,13 +358,12 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
   const probe = cut.trail ? [...planned] : searched.length ? searched : [{ ...planned[0]!, to: Math.min(planned[0]!.to, start + 0.1) }];
   const probeReach = probe[probe.length - 1]!.to - start;
   const probeSeconds = Math.max(0.1, probe.reduce((sum, span) => sum + span.to - span.from, 0));
-  const run = (args: string[], limit: ReturnType<typeof limits>) => (options.nice ? runBounded("nice", ["-n", "10", "ffmpeg", ...args], limit) : runBounded("ffmpeg", args, limit));
   const clips = path.join(outDir, "clips");
   const peaksDir = path.join(outDir, "peaks");
   await mkdir(clips, { recursive: true });
   await mkdir(peaksDir, { recursive: true });
   const clip = path.join(clips, `${name}.mp4`);
-  const partial = path.join(clips, `${name}.mp4.partial`);
+  let encoded = false;
   const peaks: { file: string; seconds: number }[] = [];
 
   const scratch = await mkdtemp(path.join(os.tmpdir(), "effect-video-"));
@@ -394,14 +374,15 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
     // One decode for both: the small grey frames that are scored and the full frames to keep, from
     // the same resampled stream, so a picked frame is the one scored. Seeking for each picked frame
     // instead can land a frame off in a recording whose frames come unevenly, and a burst lasts three.
-    await run(
+    await runFfmpeg(
       [
         "-v", "error", "-y", "-ss", start.toFixed(3), "-t", probeReach.toFixed(3), "-i", video, "-an",
         "-filter_complex", `${joinFilter(probe, start)};[joined]fps=${PROBE_FPS},split=2[probe][full];[probe]scale=${PROBE_WIDTH}:${PROBE_HEIGHT},format=gray[grey]`,
         "-map", "[grey]", "-f", "rawvideo", raw,
         "-map", "[full]", "-q:v", "3", path.join(scratch, "%05d.jpg"),
       ],
-      limits(probeReach, frameCount * (frameBytes + 2 * 1024 * 1024)),
+      cutLimits(probeReach, frameCount * (frameBytes + 2 * 1024 * 1024)),
+      options,
     );
     const frames = new Uint8Array(await readFile(raw));
     const scores = changeScores(frames, frameBytes);
@@ -424,9 +405,9 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
     } else {
       picked = pickPeaks(scores, PEAKS, gap, CHANGE_FLOOR);
     }
-    const clipStart = spans[0]!.from;
-    const reach = spans[spans.length - 1]!.to - clipStart;
-    await run(["-v", "error", "-y", "-ss", clipStart.toFixed(3), "-t", reach.toFixed(3), "-i", video, "-an", "-filter_complex", joinFilter(spans, clipStart), "-map", "[joined]", "-c:v", "hevc_videotoolbox", "-q:v", String(CLIP_QUALITY), "-tag:v", "hvc1", "-fs", String(CLIP_MAX_BYTES), "-f", "mp4", partial], limits(reach, CLIP_MAX_BYTES));
+    // Encoded before the peaks are kept, so a cut that fails leaves neither.
+    await encodeClip(video, spans, clip, "master", options);
+    encoded = true;
     for (const [n, frame] of picked.entries()) {
       const file = path.join(peaksDir, `${name}-${n + 1}.jpg`);
       // Into the clip as cut: the same as into the probe unless a trail's spans were trimmed.
@@ -434,10 +415,10 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
       peaks.push({ file, seconds: joinedPlace(spans, time, time + 1e-6)[0] });
       await rename(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file).catch(() => copyFile(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file));
     }
-    await rename(partial, clip);
     return { effect: segment.effect, clip, spans, peaks };
   } catch (error) {
-    for (const file of [partial, ...peaks.map((peak) => peak.file)]) await rm(file, { force: true });
+    // A clip there from before stays whole unless this cut replaced it.
+    for (const file of [...(encoded ? [clip] : []), ...peaks.map((peak) => peak.file)]) await rm(file, { force: true });
     throw error;
   } finally {
     await rm(scratch, { recursive: true, force: true });
