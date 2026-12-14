@@ -94,6 +94,34 @@ describe("withPackageLock", () => {
     expect(events).toEqual(["ran"]);
   });
 
+  it("takes over a lock left with this process's pid by a dead process whose pid was reused", async () => {
+    await plant({ pid: process.pid, startedAt: new Date().toISOString(), token: "ghost" });
+    const timeout = new Promise((resolve) => setTimeout(() => resolve("still waiting"), options.waitMs * 3));
+    expect(await Promise.race([withPackageLock(pack, async () => "taken", options), timeout])).toBe("taken");
+  });
+
+  it("runs the writers of one process in the order they asked", async () => {
+    let free!: () => void;
+    let entered!: () => void;
+    const inside = new Promise<void>((resolve) => (entered = resolve));
+    const holding = withPackageLock(
+      pack,
+      () =>
+        new Promise<void>((resolve) => {
+          free = resolve;
+          entered();
+        }),
+      options,
+    );
+    await inside;
+    const order: number[] = [];
+    const waiting = Array.from({ length: 8 }, (_, i) => withPackageLock(pack, async () => void order.push(i), { ...options, pollMs: 1 + ((7 - i) * 7) % 13 }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    free();
+    await Promise.all([holding, ...waiting]);
+    expect(order).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+
   it("names a package's lock the same before and after its folders are made", async () => {
     const later = path.join(root, "output", "1", "Copy.SC2Map");
     const before = await lockFileFor(later);

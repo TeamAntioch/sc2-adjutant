@@ -342,6 +342,20 @@ describe("review regressions", () => {
     expect(await readdir(path.join(root, "missions", "lava-field"))).not.toContain("Lava-Field.SC2Map");
   });
 
+  it("test_mission hands over to the author when the Editor opens the map while the compile waits for the lock", async () => {
+    const root = await field();
+    const log = path.join(await tempFolder(), "calls");
+    // Closed at test_mission's own check; open by the time compileMission, holding the lock, checks again.
+    const checkClosed = `async () => { const fs = await import("node:fs/promises"); const calls = await fs.readFile(${JSON.stringify(log)}, "utf8").catch(() => ""); await fs.appendFile(${JSON.stringify(log)}, "checkClosed\\n"); if (calls.includes("checkClosed")) throw new Error("the Editor has lava-field.SC2Map open"); }`;
+    const plugin = await adapter({ "editor.checkClosed": checkClosed, "editor.testDocument": "async () => {}" });
+    const client = await connect(root, await machineConfig({ hostAdapter: plugin }));
+
+    const reply = await client.callTool({ name: "test_mission", arguments: { mission: "lava-field" } });
+    expect(reply.isError).toBe(true);
+    expect(text(reply)).toMatch(/^Not compiled: the Editor has lava-field\.SC2Map open\nOver to the author:\n1\. Close the map[^\n]*\n2\. Ask for test_mission again\./);
+    expect(await readdir(path.join(root, "missions", "lava-field"))).not.toContain("Lava-Field.SC2Map");
+  });
+
   it("compile_map doesn't rewrite a map the Editor has open", async () => {
     const root = await field();
     const plugin = await adapter({ "editor.checkClosed": 'async () => { throw new Error("the Editor has lava-field.SC2Map open"); }' });

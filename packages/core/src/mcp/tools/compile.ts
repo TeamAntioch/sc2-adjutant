@@ -670,18 +670,26 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const started = Date.now();
       // With combats, the game runs a test copy whose triggers are the combats' (ADR-0029), made
       // from the package under the same lock as the compile, so no other compile lands between.
-      const { blueprint, warnings, placeholders, combat } = await withPackageLock(mapPath, async () => {
-        const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
-        if (!fightCombats) return { ...compiled, combat: undefined };
-        try {
-          const combats = compiled.blueprint.tests?.combats ?? [];
-          const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
-          if (problems.length > 0) throw new Error(placingProblems(problems));
-          return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
-        } catch (error) {
-          return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
-        }
-      });
+      let tested;
+      try {
+        tested = await withPackageLock(mapPath, async () => {
+          const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
+          if (!fightCombats) return { ...compiled, combat: undefined };
+          try {
+            const combats = compiled.blueprint.tests?.combats ?? [];
+            const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
+            if (problems.length > 0) throw new Error(placingProblems(problems));
+            return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
+          } catch (error) {
+            return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
+          }
+        });
+      } catch (error) {
+        // The Editor opened the map while the compile waited for the lock: compileMission checks again inside it.
+        if (error instanceof EditorOpenError) return ctx.fail(editorOpenText(error, "test_mission"), { mapPath, automated: [], steps: ["Close the map in the StarCraft II Editor without saving.", "Ask for test_mission again."] });
+        throw error;
+      }
+      const { blueprint, warnings, placeholders, combat } = tested;
       if (combat && "error" in combat) return ctx.fail(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${combat.error}`, { mapPath, automated: [], steps: [] });
       const combatCopy: CombatManifest | undefined = combat?.manifest;
       const combatWarnings: string[] = combat?.warnings ?? [];
@@ -766,9 +774,10 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         const open = await editorHasOpen(ctx.host, target, "build_test_map", "Not built");
         if (open) return ctx.fail(open.text);
       }
-      const key = await realPathOf(plan.map);
-      const build = () => oneAtATime(key, () => buildTestMap(plan));
-      // The base is read holding its lock, so not while a compile or a Kept edit writes it.
+      // The test map and its clip copy are written holding their locks, as compile_map writes a package, so
+      // the two wait for each other. The base is read holding its lock, so not while a compile or a Kept
+      // edit writes it; it is taken first, as a compile into a copy takes the committed package's first.
+      const build = () => withPackageLock(plan.map, () => withPackageLock(clipFiles(plan.map).map, () => buildTestMap(plan)));
       const built = await (plan.base !== undefined ? withPackageLock(plan.base, build) : build());
       const { map, buttons, clips, warnings } = built;
       const handoff = play
