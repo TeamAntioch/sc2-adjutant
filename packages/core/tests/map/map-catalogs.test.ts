@@ -89,6 +89,6 @@ describe("map catalogs", () => {
       [TERRAIN_DATA, 4],
     ]);
     expect(catalogs.strings("enUS.SC2Data/LocalizedData/GameStrings.txt")).toEqual({ "DocInfo/Name": "Ember Reach" });
-    expect(() => catalogs.add(section)).toThrow("CActorDoodad:Arch in Base.SC2Data/GameData/actordata.xml is written by the Blueprint's doodad Arch and by the Blueprint's doodad Arch");
+    expect(() => catalogs.add(section)).toThrow("CActorDoodad:Arch in Base.SC2Data/GameData/actordata.xml is written twice by the Blueprint's doodad Arch");
   });
 });
