@@ -26,7 +26,7 @@ import { LIBRARY_ITEM_TYPES } from "../domain/library-interface.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { libraryStringKey } from "../mods/library-xml.js";
 import { ANGLE_TOLERANCE, angleApart, HEIGHT_TOLERANCE, POSITION_TOLERANCE } from "../sync/sync-shared.js";
-import { compileFolderText, isSplicedKind, libraryItems, recordedItemKey, recordedItemKeys, type TriggersScope, triggerItemTexts } from "../triggers/splice-triggers.js";
+import { compileFolderText, isSplicedKind, libraryItems, recordedItemKey, recordedItemKeys, type TriggersScope, triggerItemTexts } from "../triggers/map-triggers.js";
 import { canonicalXml } from "../util/xml.js";
 import { catalogEntries } from "./catalog-entries.js";
 import { LIGHTING_MAP, withTgaFooter } from "./light-regions.js";

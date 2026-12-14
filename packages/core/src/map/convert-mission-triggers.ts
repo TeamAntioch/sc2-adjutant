@@ -29,8 +29,8 @@ import { ElementWriter, mapElements, readMapComment, readMapItem, readMapFunctio
 import { type Workspace, parseMissionBlueprint } from "../plugins/workspace.js";
 import { type AuthoredFunction, type AuthoredItem, type AuthoredTrigger, type AuthoredTriggers, blueprintCustomScriptXml, blueprintElementFile, blueprintFunctionIds, blueprintFunctionOf, blueprintFunctionXml, blueprintPresetXml, blueprintRecordIds, blueprintRecordXml, blueprintReferenceProblems, blueprintTriggerIds, blueprintTriggerXml, customScriptGalaxy, folderXml, functionDeclaration, readAuthoredTriggers, unknownParts } from "../triggers/blueprint-triggers.js";
 import { KeptGalaxyRenderer, textValueKeys } from "../triggers/kept-trigger-galaxy.js";
-import { blockText, keptElementSpan } from "../triggers/splice-map-script.js";
-import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
+import { blockText, keptElementSpan } from "../triggers/map-triggers.js";
+import { libraryItems, recordedItemKeys } from "../triggers/map-triggers.js";
 import { CORE_PRIMITIVES } from "../triggers/trigger-catalog.js";
 import { elementKey, readTriggersFile, triggerStringNames } from "../triggers/triggers-file.js";
 import { TRIGGER_STRINGS } from "./editor-changes.js";

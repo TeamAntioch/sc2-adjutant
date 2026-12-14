@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { parseCompileRecord } from "../../src/domain/compile-record.js";
 import { editorChanges } from "../../src/map/editor-changes.js";
-import { spliceMapScript } from "../../src/triggers/splice-map-script.js";
+import { spliceMapScript } from "../../src/triggers/map-triggers.js";
 import { compileMission } from "../../src/map/compile-mission.js";
 import { stableObjectId } from "../../src/map/stable-object-id.js";
 import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";

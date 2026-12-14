@@ -23,7 +23,7 @@ import type { Strings } from "../domain/entry-strings.js";
 import { type GameLibrary, gameTriggerLibraries, type LibraryVariable } from "../mods/library-galaxy.js";
 import { ElementWriter, escapeXml, functionStrings, functionXml, mapLabelLine, type MapTrigger, scriptCodeLines } from "../mods/library-xml.js";
 import { KeptGalaxyRenderer, type KeptCatalog, type UnknownPart } from "./kept-trigger-galaxy.js";
-import { itemKind, libraryItems } from "./splice-triggers.js";
+import { itemKind, libraryItems } from "./map-triggers.js";
 import { CORE_PRIMITIVES } from "./trigger-catalog.js";
 import { elementKey, readTriggersFile, type TriggersFile } from "./triggers-file.js";
 

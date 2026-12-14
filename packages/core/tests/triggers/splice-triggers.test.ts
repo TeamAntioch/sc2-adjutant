@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { type CompileRecord, fingerprint } from "../../src/domain/compile-record.js";
 import { editorChanges } from "../../src/map/editor-changes.js";
-import { keptItems, libraryItems, recordedItemKeys, spliceTriggers, triggerItemTexts } from "../../src/triggers/splice-triggers.js";
+import { keptItems, libraryItems, recordedItemKeys, spliceTriggers, triggerItemTexts } from "../../src/triggers/map-triggers.js";
 
 const xml = (root: string[], elements: string[]): string =>
   ['<?xml version="1.0" encoding="utf-8"?>', "<TriggerData>", "    <Root>", ...root.map((item) => `        ${item}`), "    </Root>", ...elements, "</TriggerData>", ""].join("\r\n");

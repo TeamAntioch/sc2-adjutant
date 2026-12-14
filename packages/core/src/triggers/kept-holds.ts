@@ -13,7 +13,7 @@ import type { CompileRecordEntry } from "../domain/compile-record.js";
 import { type GuiStatement, isComment } from "../domain/library-interface.js";
 import type { KeptReference } from "../domain/mission-blueprint.js";
 import type { AuthoredTrigger } from "./blueprint-triggers.js";
-import { keptElementSpan } from "./splice-map-script.js";
+import { keptElementSpan } from "./map-triggers.js";
 import { NTVE_FUNCTIONS as F } from "./trigger-catalog.js";
 import { editorTriggerName } from "./trigger-model.js";
 import { child, children, elementKey, elementOf, readTriggersFile, referenced, refKey, type TriggerXmlElement, type TriggersFile } from "./triggers-file.js";

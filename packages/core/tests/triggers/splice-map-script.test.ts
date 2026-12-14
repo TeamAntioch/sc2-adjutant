@@ -1,7 +1,7 @@
 // Splicing Compiled Galaxy into an Editor-saved MapScript.galaxy (ADR-0010), on synthetic scripts.
 import { describe, expect, it } from "vitest";
 
-import { scriptBlocks, spliceMapScript } from "../../src/triggers/splice-map-script.js";
+import { scriptBlocks, spliceMapScript } from "../../src/triggers/map-triggers.js";
 import { NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
 import type { TriggerDocument, TriggerFiling, TriggerFolder } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";

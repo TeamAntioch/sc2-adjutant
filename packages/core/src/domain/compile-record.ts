@@ -39,7 +39,7 @@ export const CompileRecordEntrySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("function"), id: z.string().min(1), fingerprint: Fingerprint }),
   /** A mod library's category (trigger folder), preset type, structure, comment or custom script in Triggers, by its element Id. */
   z.object({ kind: z.enum(LIBRARY_STRUCTURE_KINDS), id: z.string().min(1), fingerprint: Fingerprint }),
-  /** A Compiled block of MapScript.galaxy, such as `trigger:gt_<name>` (src/triggers/splice-map-script.ts). */
+  /** A Compiled block of MapScript.galaxy, such as `trigger:gt_<name>` (src/triggers/map-triggers.ts). */
   z.object({ kind: z.literal("galaxy-block"), id: z.string().min(1), fingerprint: Fingerprint }),
   /** One entry of a GameData catalog file, by file and id. */
   z.object({ kind: z.literal("catalog-entry"), file: PackagePath, id: z.string().min(1), fingerprint: Fingerprint }),

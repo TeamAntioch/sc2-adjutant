@@ -17,7 +17,7 @@ import path from "node:path";
 import { ModBlueprintSchema } from "../domain/mod-blueprint.js";
 import { TRIGGER_STRINGS } from "../map/editor-changes.js";
 import { readCompileRecord } from "../map/mission-package.js";
-import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
+import { libraryItems, recordedItemKeys } from "../triggers/map-triggers.js";
 import { itemLine, libraryStringKey, libraryTriggersFile, packageLibraryId, stringTable } from "./library-xml.js";
 import { packageFiles } from "./mod-package-files.js";
 import { heldStrings, keptStrings, takeStrings, textParamValueKeys, withRawStrings } from "./owned-strings.js";

@@ -52,7 +52,7 @@ import { loadHost, type Host } from "../host/host.js";
 import { loadMachineConfig, type MachineConfig } from "../host/machine-config.js";
 import { workspaceFor, workspaceModsFor, type Workspace } from "../plugins/workspace.js";
 import { stringLines } from "../map/package-elements.js";
-import { triggerItemTexts } from "../triggers/splice-triggers.js";
+import { triggerItemTexts } from "../triggers/map-triggers.js";
 import { isInside } from "../util/inside.js";
 import { type Derive, type Fetch, makeAssets, type Placeholder, PLACEHOLDERS_DIR, planAssets, type ReadGameFile, trackedByGit } from "./asset-sources.js";
 import { genericEntries, includesListFor, ownedStringsProblems, packageEol, readRawEntries, StringsTable } from "./declared-parts.js";

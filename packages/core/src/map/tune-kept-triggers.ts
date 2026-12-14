@@ -25,7 +25,7 @@ import { type GameLibrary, gameTriggerLibraries } from "../mods/library-galaxy.j
 import { librariesInReach } from "../mods/library-reach.js";
 import { parseMissionBlueprint, type Workspace } from "../plugins/workspace.js";
 import { bindLibraryNames, fillLibraryNames, KeptGalaxyRenderer, SWITCH, textValueKeys, type KeptCatalog, type UnknownPart } from "../triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../triggers/splice-map-script.js";
+import { keptElementSpan } from "../triggers/map-triggers.js";
 import { CORE_PRIMITIVES, NTVE_FUNCTIONS, primitiveKey, VCMI_FUNCTIONS, type FunctionDef, type PresetDef } from "../triggers/trigger-catalog.js";
 import { formatFixed } from "../triggers/trigger-model.js";
 import { child, children, elementKey, elementOf, readTriggersFile, referenced, refKey, triggerStringNames, type TriggerXmlElement, type TriggerXmlNode, type TriggersFile } from "../triggers/triggers-file.js";
