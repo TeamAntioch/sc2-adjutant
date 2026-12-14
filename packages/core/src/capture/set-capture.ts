@@ -9,8 +9,7 @@ import path from "node:path";
 
 import type { SheetShot } from "../cutscene/contact-sheet.js";
 import { requireCapability, type Host } from "../host/host.js";
-import { hostContext } from "../host/machine-config.js";
-import { CAPTURE_MAPS_FOLDER, type CaptureTourResult } from "../plugins/plugin-api.js";
+import type { CaptureTourResult } from "../plugins/plugin-api.js";
 import { runBrokeredCapture } from "./editor-broker-client.js";
 import { frameBrightness, nearestBrightness, TARGET_BRIGHTNESS } from "./pick-lighting.js";
 
@@ -29,24 +28,22 @@ export type CaptureSetsResult = CaptureTourResult & CollateResult;
 
 /**
  * Screenshots every shot of the contact sheet into `<outDir>/frames/`, then collates them. The
- * sheet map is copied into the machine's capture folder first, since the capture closes it without
- * saving.
+ * broker films a copy of the sheet map in the machine's capture folder, since the capture closes it
+ * without saving.
  */
 export async function captureSets(host: Host, manifestPath: string, outDir: string, options: CaptureSetsOptions = {}): Promise<CaptureSetsResult> {
   requireCapability(host, "editor.captureTour", "Capturing cinematic sets");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as SheetManifest;
   const sheetMap = path.resolve(path.dirname(manifestPath), manifest.map);
-  const maps = path.join(hostContext(host.machine).requirePath("cacheDir"), CAPTURE_MAPS_FOLDER);
   // Through the Editor Broker, which copies the sheet into the capture folder under the job's own
-  // name, unless the author's game is only watched or the sheet is a capture map already.
+  // name, with its own script and data errors hidden, unless the author's game is only watched.
   const { frames, end } = await runBrokeredCapture(
     host,
     {
-      kind: "map",
+      kind: "capture",
       source: sheetMap,
       label: "sheet",
-      copy: !options.attach && path.dirname(sheetMap) !== maps,
-      bank: SHEET_BANK,
+      copy: { script: "own", bank: SHEET_BANK },
       ...(options.attach ? { attach: true } : {}),
       settings: { frameDigits: 4, width: 1600, quality: 85, startSeconds: 450, pressSpaceAfterSeconds: 90 },
       outputDir: path.join(outDir, "frames"),

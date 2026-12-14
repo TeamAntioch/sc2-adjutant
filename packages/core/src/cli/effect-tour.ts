@@ -56,7 +56,6 @@ import { fileURLToPath } from "node:url";
 
 import { cutEffect, effectCut, effectSegments, parseVideoStops, type ClipSpan, type CutOptions, type EffectVideoResult } from "../capture/effect-video.js";
 import { batchRange, DEFAULT_HOLD, effectModelData, effectTourScript, batchSeconds, EFFECT_TOUR_BANK, EFFECT_TOUR_INIT, EFFECT_TOUR_SCRIPT_ID, planEffectBatch, type EffectPlacement, type EffectShot, type EffectTourOptions, type HostSites, type TourEffect } from "../capture/effect-tour.js";
-import { hideErrorsDuringTest } from "../capture/capture-copy.js";
 import { VIDEO_STOPS_FILE } from "../capture/capture-tour.js";
 import { cutEach } from "../capture/video-cut.js";
 import { runBrokeredCapture } from "../capture/editor-broker-client.js";
@@ -251,7 +250,6 @@ async function make(args: string[]): Promise<void> {
     await mkdir(dir, { recursive: true });
     await cp(baseMap, map, { recursive: true });
     await rm(path.join(map, "MapScript.galaxy"), { force: true });
-    await writeFile(path.join(map, "MapInfo"), hideErrorsDuringTest(await readFile(path.join(map, "MapInfo"))));
     await writeFile(path.join(map, "Triggers"), withCustomScript(undefined, EFFECT_TOUR_SCRIPT_ID, effectTourScript(batch), EFFECT_TOUR_INIT));
     await mkdir(path.join(map, "Base.SC2Data", "GameData"), { recursive: true });
     await writeFile(path.join(map, "Base.SC2Data", "GameData", "ModelData.xml"), effectModelData(batch));
@@ -358,21 +356,20 @@ export async function captureBatches(out: string, host: Awaited<ReturnType<typeo
     }
     // The batch's own map, wherever the folder now is.
     const map = path.join(dir, path.basename(manifest.map));
-    // Written on every capture, so the script matches this run's options: a --freeze run doesn't
-    // leave the next one frozen too, and --video saves a mark before each attach.
+    // The broker's copy gets this run's script, in place of the one the batch was made with, so it
+    // matches this run's options (--freeze, and --video's Cue before each attach); the batch's map is left as it was made.
     const options: EffectTourOptions = { freeze, video };
-    await writeFile(path.join(map, "Triggers"), withCustomScript(undefined, EFFECT_TOUR_SCRIPT_ID, effectTourScript(planEffectBatch(manifest.effects, await hostSites()), options), EFFECT_TOUR_INIT));
+    const customScript = { id: EFFECT_TOUR_SCRIPT_ID, script: effectTourScript(planEffectBatch(manifest.effects, await hostSites()), options), init: EFFECT_TOUR_INIT };
     await rm(framesDir, { recursive: true, force: true });
     const started = Date.now();
     console.log(`${name}: filming ${manifest.effects.length} effects, ${manifest.shots.length} frames (about ${Math.ceil(manifest.seconds / 60)} min once the game is up)`);
     const { frames, end } = await runBrokeredCapture(
       host,
       {
-        kind: "map",
+        kind: "capture",
         source: map,
         label: name,
-        copy: true,
-        bank: EFFECT_TOUR_BANK,
+        copy: { script: "own", bank: EFFECT_TOUR_BANK, customScript },
         settings: { frameDigits: 4, width: 1600, quality: 85, startSeconds: 450, pressSpaceAfterSeconds: 90, ...(video ? { video: VIDEO_SETTINGS } : {}), ...(quitOtherGames ? { quitOtherGames: true } : {}) },
         outputDir: framesDir,
       },

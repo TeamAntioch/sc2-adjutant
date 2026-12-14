@@ -1,8 +1,8 @@
 // The Editor Broker (spec #637): the one process that owns the Host Adapter's editor.captureTour,
 // so the one Editor, menu bar and frontmost window run one capture at a time. Clients
 // (editor-broker-client.ts) send jobs over a Unix socket, or a named pipe on Windows; jobs run first come first served, and
-// waiting tour jobs with the same source map, lighting and settings run as one tour, their frames
-// split back to each job. Each job's capture copy has its own name, the broker makes it, and it
+// waiting generated tours with the same source map, recipe and settings run as one tour, their frames
+// split back to each job. Each job's capture copy has its own name, the broker builds it from the job's copy recipe inside the host's writeMap, and it
 // closes every capture copy the Editor still has open when it starts and after a failed job. A
 // waiting job whose client hangs up is dropped; a running tour is cancelled once every client of
 // it has hung up (one of a merged tour's clients going isn't enough). It exits after `idleMs`
@@ -20,7 +20,7 @@
 // last one's "done" or "failed": the record of what the Editor was doing when a capture went wrong.
 
 import { existsSync } from "node:fs";
-import { appendFile, copyFile, cp, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 
@@ -28,7 +28,7 @@ import type { Host } from "../host/host.js";
 import { hostContext } from "../host/machine-config.js";
 import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type GameProcess } from "../plugins/plugin-api.js";
 import { discardBankRun, finishBankRun, restoreBankRun, snapshotBanks, unrestoredFixtureRun, type BankRun } from "./bank-snapshots.js";
-import { makeCaptureCopy, TOUR_BANK, TOUR_HOLD_SECONDS } from "./capture-copy.js";
+import { type CopyRecipe, MAX_STOPS, recipeBank, TOUR_HOLD_SECONDS, writeCaptureCopy } from "./capture-copy.js";
 import {
   BROKER_PROTOCOL,
   type BrokerGameSummary,
@@ -45,8 +45,6 @@ import {
 
 /** How long a broker waits with nothing to do before it exits: 10 minutes. */
 export const BROKER_IDLE_MS = 10 * 60 * 1000;
-/** The most stops one tour holds (makeCaptureCopy's limit), so the most a merged tour takes. */
-const MAX_TOUR_STOPS = 1024;
 
 export type EditorBrokerOptions = {
   /** The host whose editor.captureTour the broker runs. */
@@ -164,7 +162,7 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
   function summary(entry: Entry): BrokerJobSummary {
     const { job } = entry;
     if (job.kind === "editor") return { id: entry.id, kind: job.kind, source: job.source, action: job.action, ...(holding && running?.includes(entry) ? { holding: true as const } : {}) };
-    const stops = job.kind === "tour" ? job.copy.stops?.length : undefined;
+    const stops = job.copy.script === "generated" ? job.copy.stops?.length : undefined;
     return { id: entry.id, kind: job.kind, source: job.source, outputDir: job.outputDir, ...(stops !== undefined ? { stops } : {}) };
   }
 
@@ -447,9 +445,9 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
   return { socketPath, closed, status, close };
 }
 
-/** What two tour jobs must share to run as one tour: everything but their stops, cameras' values and frame names. Null for a job that runs alone. */
+/** What two generated place tours must share to run as one tour: everything but their stops, cameras' values and frame names. Null for a job that runs alone: a map's own script, or a grid tour. */
 function mergeKey(job: CaptureJob): string | null {
-  if (job.kind !== "tour" || !job.copy.stops) return null;
+  if (job.kind !== "capture" || job.attach || job.copy.script !== "generated" || !job.copy.stops) return null;
   const { stops: _, cameras, ...copy } = job.copy;
   const { frameDigits: __, ...settings } = job.settings;
   return canonical({ source: path.resolve(job.source), copy, cameras: cameras !== undefined, settings });
@@ -463,7 +461,7 @@ function takeMerging(head: Entry, queue: Entry[]): Entry[] {
   const taken: Entry[] = [];
   for (let i = 0; i < queue.length; ) {
     const entry = queue[i]!;
-    if (mergeKey(entry.job) === key && stops + stopCount(entry.job) <= MAX_TOUR_STOPS) {
+    if (mergeKey(entry.job) === key && stops + stopCount(entry.job) <= MAX_STOPS) {
       stops += stopCount(entry.job);
       taken.push(entry);
       queue.splice(i, 1);
@@ -472,7 +470,7 @@ function takeMerging(head: Entry, queue: Entry[]): Entry[] {
   return taken;
 }
 
-const stopCount = (job: CaptureJob): number => (job.kind === "tour" ? (job.copy.stops?.length ?? 0) : 0);
+const stopCount = (job: CaptureJob): number => (job.kind === "capture" && job.copy.script === "generated" ? (job.copy.stops?.length ?? 0) : 0);
 
 /** Runs one tour for the batch's jobs, all alike but their stops; each job's result. Its progress lines go to each job's client and to `record`, the broker's log. */
 async function runBatch(host: Host, batch: readonly Entry[], record: (line: string) => void, signal: AbortSignal, onGameStarted: (game: GameProcess) => void): Promise<CaptureJobResult[]> {
@@ -491,44 +489,36 @@ async function runBatch(host: Host, batch: readonly Entry[], record: (line: stri
     for (const entry of batch) entry.send({ type: "log", line });
   };
 
-  let mapPath: string;
+  const recipe = job.copy;
+  if (job.attach && recipe.script !== "own") throw new Error("attach watches a game already running its own script: a generated tour needs a copy");
+  // The copy is built only inside writeMap, once the host has closed any copy of it the Editor has open.
   let copy: string | undefined;
   let writeMap: (() => Promise<unknown>) | undefined;
-  let bank: string;
-  if (job.kind === "tour") {
-    copy = mapPath = path.join(maps, copyName);
-    const jobs = batch.map((entry) => entry.job as Extract<CaptureJob, { kind: "tour" }>);
-    const stops = job.copy.stops ? jobs.flatMap((each) => each.copy.stops ?? []) : undefined;
-    const cameras = job.copy.cameras ? jobs.flatMap((each) => each.copy.cameras ?? []) : undefined;
-    writeMap = () => makeCaptureCopy(job.source, maps, { ...job.copy, name: copyName, ...(stops ? { stops } : {}), ...(cameras ? { cameras } : {}) });
-    bank = TOUR_BANK;
-  } else {
-    bank = job.bank;
-    if (job.copy) {
-      copy = mapPath = path.join(maps, copyName);
-      const target = mapPath;
-      writeMap = async () => {
-        await rm(target, { recursive: true, force: true });
-        await mkdir(maps, { recursive: true });
-        await cp(job.source, target, { recursive: true });
-      };
-    } else mapPath = job.source;
+  if (!job.attach) {
+    const target = (copy = path.join(maps, copyName));
+    const jobs = batch.map((entry) => capture(entry));
+    // A merged tour visits every job's stops, in turn.
+    const built: CopyRecipe =
+      recipe.script === "generated" && merged
+        ? { ...recipe, stops: jobs.flatMap((each) => (each.copy.script === "generated" ? (each.copy.stops ?? []) : [])), ...(recipe.cameras ? { cameras: jobs.flatMap((each) => (each.copy.script === "generated" ? (each.copy.cameras ?? []) : [])) } : {}) }
+        : recipe;
+    writeMap = () => writeCaptureCopy(job.source, target, built);
   }
 
   // A merged tour's video would be one recording of every job's stops; only a tour of one job records.
   const { video, ...settings } = job.settings;
   const request: CaptureTourRequest = {
-    mapPath,
-    bank,
+    mapPath: copy ?? job.source,
+    bank: recipeBank(recipe),
     outputDir,
     ...settings,
     ...(video && !merged ? { video } : {}),
     frameDigits,
     ...(writeMap ? { writeMap } : {}),
-    ...(job.kind === "map" && job.attach ? { attach: true } : {}),
-    // A capture copy's tour holds each stop TOUR_HOLD_SECONDS after announcing it, so the host drops
-    // a frame taken later. A map's own script holds its stops for no time the broker knows.
-    ...(job.kind === "tour" ? { holdSeconds: TOUR_HOLD_SECONDS } : {}),
+    ...(job.attach ? { attach: true } : {}),
+    // A generated tour holds each stop TOUR_HOLD_SECONDS after announcing it, so the host drops a
+    // frame taken later. A map's own script holds its stops for no time the broker knows.
+    ...(recipe.script === "generated" ? { holdSeconds: TOUR_HOLD_SECONDS } : {}),
     log,
     signal,
     onGameStarted,

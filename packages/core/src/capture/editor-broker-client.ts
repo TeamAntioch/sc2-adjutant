@@ -17,10 +17,10 @@ import { fileURLToPath } from "node:url";
 import type { Host } from "../host/host.js";
 import { hostContext } from "../host/machine-config.js";
 import type { CaptureTourRequest, CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
-import type { CaptureCopyOptions } from "./capture-copy.js";
+import type { CopyRecipe } from "./capture-copy.js";
 
-/** The protocol both ends speak; a broker built from another version refuses the job. 2: editor jobs. 3: a Test Document's bank fixture. 4: the games it recorded, in its status. 5: a capture result's games and start time, for its logs. 6: quitOtherGames, which an older broker would drop. 7: a tour's hold, and the late stops in its result. */
-export const BROKER_PROTOCOL = 7;
+/** The protocol both ends speak; a broker built from another version refuses the job. 2: editor jobs. 3: a Test Document's bank fixture. 4: the games it recorded, in its status. 5: a capture result's games and start time, for its logs. 6: quitOtherGames, which an older broker would drop. 7: a tour's hold, and the late stops in its result. 8: one capture job, its copy a recipe. */
+export const BROKER_PROTOCOL = 8;
 
 /** The Editor actions the broker runs between captures: each clicks the Editor's menus or brings it forward. */
 export const BROKERED_EDITOR_ACTIONS = ["editor.open", "editor.refresh", "editor.testDocument", "editor.save"] as const;
@@ -30,28 +30,19 @@ export type BrokeredEditorAction = (typeof BROKERED_EDITOR_ACTIONS)[number];
 export type TourSettings = Pick<CaptureTourRequest, "frameDigits" | "recordKeys" | "width" | "quality" | "startSeconds" | "pressSpaceAfterSeconds" | "video" | "quitOtherGames">;
 
 /**
- * A capture job. `tour`: a capture copy of `source` whose Triggers are the camera tour of `copy`
- * (makeCaptureCopy's options); waiting tour jobs with the same source, copy options other than
- * the stops, and settings run as one tour. `map`: the map's own script announces the stops in
- * `bank`; with `copy` the broker copies it into the capture maps folder first, else it runs
- * `source` where it is (a capture map already, or a game the author started, with `attach`).
- * Frames go to `outputDir`. `label` names the copy, beside the source's name and the job's id.
+ * A capture job: a Capture Tour of a copy of `source` the broker builds in the capture maps folder,
+ * inside the host's writeMap, as `copy` says (writeCaptureCopy). Waiting jobs whose copy is a
+ * generated place tour, alike in source, recipe and settings but for their stops, run as one tour;
+ * a map's own script runs alone. With `attach` the game the author started on `source` is only
+ * watched: no copy is made, so the recipe must be `own`, and only its bank is used. Frames go to
+ * `outputDir`. `label` names the copy, beside the source's name and the job's id.
  */
 export type CaptureJob =
   | {
-      readonly kind: "tour";
+      readonly kind: "capture";
       readonly source: string;
       readonly label: string;
-      readonly copy: Omit<CaptureCopyOptions, "name">;
-      readonly settings: TourSettings;
-      readonly outputDir: string;
-    }
-  | {
-      readonly kind: "map";
-      readonly source: string;
-      readonly label: string;
-      readonly copy: boolean;
-      readonly bank: string;
+      readonly copy: CopyRecipe;
       readonly attach?: boolean;
       readonly settings: TourSettings;
       readonly outputDir: string;
