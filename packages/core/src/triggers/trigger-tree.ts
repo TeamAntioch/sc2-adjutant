@@ -1,7 +1,7 @@
 // A Triggers file's folder tree as the Editor's Trigger Editor shows it: Root, then each folder
 // (Category) depth first, each with the items filed in it, named from TriggerStrings.
 
-import { elementIdentifier, triggerStringNames } from "./trigger-script-names.js";
+import { elementIdentifier, editorStringNames } from "./trigger-script-names.js";
 import { editorTriggerName } from "./trigger-model.js";
 
 /** A trigger as the tree shows it: its Galaxy name where one can be known, its flags, and how many of its events are switched on. */
@@ -24,7 +24,7 @@ export type TreeFolder = { readonly path: readonly string[]; readonly items: rea
 export function triggerTree(triggersXml: string, strings: string): TreeFolder[] {
   if (!triggersXml) return [];
   const elements = new Map([...triggersXml.matchAll(/<Element Type="(\w+)" Id="(\w+)"(?:\/>|>([\s\S]*?)<\/Element>)/g)].map((match) => [`${match[1]}:${match[2]}`, match[3] ?? ""]));
-  const labels = triggerStringNames(strings);
+  const labels = editorStringNames(strings);
   const nameOf = (type: string, id: string): string => labels.get(`${type}:${id}`) ?? id;
   const items = (body: string): { type: string; id: string }[] => [...body.matchAll(/<Item Type="(\w+)" Id="([0-9A-F]{8})"\/>/g)].map(([, type, id]) => ({ type: type!, id: id! }));
   const out: TreeFolder[] = [];

@@ -13,6 +13,7 @@ import { CLIP_RUN_BANK, CLIP_RUN_INIT, CLIP_RUN_LEAD_SECONDS, type ClipListing, 
 import { DEBUG_MENU_INIT, debugMenuScript, DebugMenuSchema, GalaxyIdentifierSchema } from "../triggers/debug-menu.js";
 import { nativeCallWarnings } from "../triggers/native-calls.js";
 import { MapTriggers } from "../triggers/map-triggers.js";
+import { galaxyIdentifier } from "../triggers/trigger-model.js";
 import { realPathOf } from "../util/inside.js";
 
 /** The test's Custom Script element, in Triggers and MapScript.galaxy, and its init function. */
@@ -117,7 +118,7 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   const missing: string[] = [];
   const triggerVariable = (name: string): string => {
     if (!base.declaresTrigger(name)) missing.push(name);
-    return MapTriggers.triggerVariable(name);
+    return `gt_${galaxyIdentifier(name)}`;
   };
   const menu = debugMenuScript(spec, triggerVariable);
   if (missing.length > 0) throw new Error(`The map has no trigger named ${missing.join(", ")}`);

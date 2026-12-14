@@ -131,7 +131,6 @@ export class MapTriggers {
     }, scope);
   }
 
-  // ---- What the package has --------------------------------------------------------------------
 
   /** The Triggers as the package has it (with a value edit's changes), or undefined. */
   get triggers(): string | undefined {
@@ -143,7 +142,7 @@ export class MapTriggers {
     return this.files.script;
   }
 
-  /** The Editor's names of the package's elements, from its TriggerStrings, by `<Type>:<Id>`. */
+  /** The Editor's names of the package's elements, from its TriggerStrings, by `<Type>/<Id>`. */
   names(): ReadonlyMap<string, string> {
     return triggerStringNames(this.files.strings ?? "");
   }
@@ -172,10 +171,6 @@ export class MapTriggers {
     return (sound) => kept.includes(`"${sound}"`) || kept.includes(`>${sound}<`);
   }
 
-  /** The Galaxy name the map script gives the trigger the Editor names `name`. */
-  static triggerVariable(name: string): string {
-    return `gt_${galaxyIdentifier(name)}`;
-  }
 
   /**
    * The package's Triggers the Blueprint's own triggers are compiled beside, with its names and the
@@ -188,26 +183,21 @@ export class MapTriggers {
     return this.keptOf.kept;
   }
 
-  // ---- The compile's edits ---------------------------------------------------------------------
 
   /**
    * Adds the concepts' trigger document, lowered to GUI Bodies: written once into Triggers by the
-   * one XML writer and into MapScript by the engine, the libraries the Blueprint's own triggers use
-   * (`uses`) loaded with them.
+   * one XML writer and into MapScript by the engine, the libraries the Blueprint's own triggers
+   * call (`authored`, added next) loaded with them.
    */
-  addConcepts(document: TriggerDocument, { mapName, libraries, uses }: { readonly mapName: string; readonly libraries?: Readonly<Record<string, GameLibrary>>; readonly uses?: readonly string[] }): void {
+  addConcepts(document: TriggerDocument, { mapName, libraries, authored }: { readonly mapName: string; readonly libraries?: Readonly<Record<string, GameLibrary>>; readonly authored?: AuthoredTriggers }): void {
     this.concepts = {
       document,
       triggers: writeTriggersXml(document),
-      script: writeMapScript({ mapName, triggers: document, ...(libraries ? { libraries } : {}), ...(uses ? { uses: [...uses] } : {}) }),
+      script: writeMapScript({ mapName, triggers: document, ...(libraries ? { libraries } : {}), ...(authored ? { uses: [...blueprintTriggerLibraries(authored)] } : {}) }),
       names: triggerNameStrings(document),
     };
   }
 
-  /** The libraries the Blueprint's own triggers call, for addConcepts' `uses`. */
-  static librariesOf(authored: AuthoredTriggers): string[] {
-    return [...blueprintTriggerLibraries(authored)];
-  }
 
   /**
    * Adds the Blueprint's own trigger elements (ADR-0026) beside the concepts, among the Kept
@@ -233,7 +223,9 @@ export class MapTriggers {
     holds: readonly KeptHold[],
     { previous, compiled, blueprint }: { readonly previous: readonly KeptHoldEntry[]; readonly compiled: ReadonlySet<string>; readonly blueprint: ReadonlySet<string> },
   ): { readonly entries: readonly KeptHoldEntry[]; readonly notes: readonly string[] } {
-    const held = applyKeptHolds(this.files.triggers!, this.files.script!, this.names(), holds, previous, compiled, blueprint);
+    const { triggers, script } = this.files;
+    if (triggers === undefined || script === undefined) throw new Error(`The Map Package has no ${triggers === undefined ? "Triggers" : "MapScript.galaxy"} to hold Kept triggers in: save the map in the Editor so it writes one, then compile again`);
+    const held = applyKeptHolds(triggers, script, this.names(), holds, previous, compiled, blueprint);
     this.held = held;
     return held;
   }
@@ -295,7 +287,6 @@ export class MapTriggers {
     return out;
   }
 
-  // ---- Value edits: a copy of a map (a capture copy, a test map) ---------------------------------
 
   /** The model with the custom script `custom` in its Triggers and, when it has one, its MapScript, replacing any of the same id. */
   withCustomScript(custom: CustomScript): MapTriggers {
@@ -327,13 +318,17 @@ export class MapTriggers {
     return new MapTriggers({ ...this.files, triggers: undefined, script }, this.scope);
   }
 
-  /** Writes the model's Triggers and MapScript (where it has one) into the package at `root`, through `write` when given. */
+  /** The model with its map script, or, where the package has none, an empty one named for `mapName`. */
+  withScript(mapName: string): MapTriggers {
+    return this.files.script !== undefined ? this : new MapTriggers({ ...this.files, script: this.cleared(mapName).script }, this.scope);
+  }
+
+  /** Writes the model's Triggers and MapScript, each where it has one, into the package at `root`, through `write` when given. */
   async saveTo(root: string, write: (file: string, content: string) => Promise<void> = (file, content) => writeFile(file, content)): Promise<void> {
-    await write(path.join(root, TRIGGERS), this.files.triggers ?? EMPTY_TRIGGERS);
+    if (this.files.triggers !== undefined) await write(path.join(root, TRIGGERS), this.files.triggers);
     if (this.files.script !== undefined) await write(path.join(root, MAP_SCRIPT), this.files.script);
   }
 
-  // ---- Saving the compile against its record -----------------------------------------------------
 
   /**
    * Whether Triggers and MapScript.galaxy are spliced: the package's Triggers has items the record
@@ -441,7 +436,7 @@ export class MapTriggers {
   }
 }
 
-// ---- A mod library's Galaxy, spliced as text --------------------------------------------------------
+// A mod library's Galaxy, spliced as text.
 
 const RULE = "//--------------------------------------------------------------------------------------------------";
 

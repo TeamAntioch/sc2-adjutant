@@ -83,7 +83,7 @@ export async function triggersSection(input: TriggersInput, plan: OwnershipPlan,
       const compiled = recordedItemKeys([...previousRecord.entries, ...(previousRecord.kept ?? [])], ["trigger", "variable"]);
       await refuseKeptScriptNames(pkg.root, compiled, triggers);
     }
-    model.addConcepts(triggers, { mapName: blueprint.title, ...libraries, ...(authored ? { uses: MapTriggers.librariesOf(authored) } : {}) });
+    model.addConcepts(triggers, { mapName: blueprint.title, ...libraries, ...(authored ? { authored } : {}) });
     // The Blueprint's own triggers go in beside the compile's, among the Kept elements they may name (ADR-0026).
     // A hold on a Blueprint trigger (one converted from Kept) switches its start off in its body, as a hold does a Kept one's in the package (ADR-0014).
     const withAuthored = authored ? model.addAuthored({ ...authored, triggers: holdBlueprintTriggers(authored.triggers, keptHolds(resolved)) }, { ...libraries, ...(previousRecord ? { record: previousRecord } : {}) }) : undefined;

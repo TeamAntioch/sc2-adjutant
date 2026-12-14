@@ -118,4 +118,4 @@ export function cutsceneLineElements(xml: string): { readonly driven: CutsceneLi
 export const gameDataEntries = (xml: string): { readonly type: string; readonly id: string; readonly index: number }[] =>
   [...xml.matchAll(/^[ \t]*<(C\w+)\s[^>]*?\bid="([^"]+)"/gm)].map((match) => ({ type: match[1]!, id: match[2]!, index: match.index! }));
 
-export { triggerStringNames } from "../triggers/trigger-script-names.js";
+export { editorStringNames as triggerStringNames } from "../triggers/trigger-script-names.js";

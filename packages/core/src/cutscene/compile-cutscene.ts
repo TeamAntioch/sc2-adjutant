@@ -26,8 +26,6 @@ import { missionFeedChannelProblems } from "./feed-channels.js";
 import { INDEX_VERSION, playCinematicScript, playShotCutsceneScript, shotCutscene, type ShotCutscene } from "./write-shot-cutscene.js";
 
 export { INDEX_VERSION } from "./write-shot-cutscene.js";
-/** The custom script's element id in the Triggers file. */
-/** The custom script that plays a shot list from map start: a test loop, which the next compile_map drops. */
 export { PLAY_SCRIPT_ID };
 
 export type CompiledCutscene = {
@@ -240,8 +238,7 @@ async function writeIntoMap(map: string, file: string, xml: string, shots: numbe
 
   // Test Document runs MapScript.galaxy as it stands (only an Editor save rebuilds it from
   // Triggers), so the script goes into it too; a map without one gets an empty generated one.
-  const opened = await MapTriggers.openPackage(map);
-  const triggers = opened.script === undefined ? MapTriggers.of({ triggers: opened.triggers, script: opened.cleared(path.basename(map, ".SC2Map")).script }) : opened;
+  const triggers = (await MapTriggers.openPackage(map)).withScript(path.basename(map, ".SC2Map"));
   await triggers.withCustomScript({ id: PLAY_SCRIPT_ID, script: play.script, init: play.init }).saveTo(map, write);
   return written;
 }

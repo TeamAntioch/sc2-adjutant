@@ -53,7 +53,6 @@ describe("a copy of a map's triggers", () => {
 
     expect(opened.declaresTrigger("Mission Start")).toBe(true);
     expect(opened.declaresTrigger("Zeratul Dies")).toBe(false);
-    expect(MapTriggers.triggerVariable("Zeratul Dies")).toBe("gt_ZeratulDies");
   });
 
   it("clears the map's triggers, keeping the libraries its script loads when asked", () => {

@@ -10,7 +10,7 @@ import { editorGlobalName, editorTriggerName, galaxyIdentifier } from "./trigger
  * Category, FunctionDef, Structure, Preset …). The Editor starts the file with a byte-order mark,
  * sometimes two.
  */
-export function triggerStringNames(strings: string): Map<string, string> {
+export function editorStringNames(strings: string): Map<string, string> {
   const names = new Map<string, string>();
   for (const match of strings.replace(/^\uFEFF+/, "").matchAll(/^(\w+)\/Name\/([0-9A-F]{8})=([^\r\n]*)/gm)) names.set(`${match[1]}:${match[2]}`, match[3]!);
   return names;
@@ -29,7 +29,7 @@ export type TriggerElement = { readonly kind: "trigger" | "variable"; readonly i
  * the Editor makes it; one with neither has no script name we can know.
  */
 export function triggerElementsIn(triggers: string, strings: string): TriggerElement[] {
-  const names = triggerStringNames(strings);
+  const names = editorStringNames(strings);
   const globals = new Set([...triggers.matchAll(/<Item Type="Variable" Id="([0-9A-F]{8})"\/>/g)].map((match) => match[1]!));
   const out: TriggerElement[] = [];
   for (const match of triggers.matchAll(/<Element Type="(Trigger|Variable)" Id="([0-9A-F]{8})"(\/?)>/g)) {
@@ -64,7 +64,7 @@ export function triggerTreeScriptNames(triggers: string, strings: readonly strin
   // A name only an Identifier gives is the same in every locale.
   for (const element of triggerElementsIn(triggers, "")) add(element);
   // A function (gf_ and its Identifier, else its name's), which a Mission Blueprint may convert (ADR-0026).
-  const tables = strings.map(triggerStringNames);
+  const tables = strings.map(editorStringNames);
   // The map's own, outside every library it embeds.
   const libraries = [...triggers.matchAll(/<Library Id="[^"]*">[\s\S]*?<\/Library>/g)].map((match) => [match.index!, match.index! + match[0].length] as const);
   for (const match of triggers.matchAll(/<Element Type="FunctionDef" Id="([0-9A-F]{8})"(\/?)>/g)) {
