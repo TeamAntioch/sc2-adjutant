@@ -14,6 +14,11 @@
 // the owner. The lock is freed in a `finally`, only if the file is still ours, so a lock taken over
 // from a hung owner isn't released from under its new holder.
 //
+// The writers of one process queue in front of the file, first come first served, with no deadline
+// (an MCP server's calls run in the order they came), so only the first in the queue polls the
+// file. The tokens this process holds are kept in memory: a lock file naming this process's pid
+// with a token it doesn't hold was left by a dead process whose pid was reused, and is taken over.
+//
 // Taking over has a small race: two waiters can both judge one lock stale. Each moves the stale
 // file aside by renaming it, and only one rename finds it; the other then fails to create the lock
 // and polls again. A third process that created a fresh lock between a waiter's check and its rename
@@ -46,25 +51,61 @@ export const lockDefaults: Required<LockOptions> = { waitMs: 30_000, pollMs: 100
 
 const LOCK_DIR = "sc2-adjutant-locks";
 const held = new AsyncLocalStorage<ReadonlySet<string>>();
+/** The tokens of the lock files this process holds now. */
+const heldTokens = new Set<string>();
+/** The last writer queued in this process for each lock file. */
+const queues = new Map<string, Promise<unknown>>();
+/** The last lock path being worked out. */
+let naming: Promise<unknown> = Promise.resolve();
 
 /** The lock file for the package at `mapPackage` (made or not): named from the package's real path, so two spellings of it share one. */
 export async function lockFileFor(mapPackage: string): Promise<string> {
-  const resolved = path.resolve(mapPackage);
-  const real = await realpath(resolved).catch(async () => path.join(await realpath(path.dirname(resolved)).catch(() => path.dirname(resolved)), path.basename(resolved)));
+  const real = await realOf(path.resolve(mapPackage));
   return path.join(tmpdir(), LOCK_DIR, `${createHash("sha256").update(real).digest("hex").slice(0, 32)}.lock`);
+}
+
+/** The real path of `file`, made or not: its nearest folder that exists, resolved, then the rest, so a package's lock is the same before and after its folders are made. */
+async function realOf(file: string): Promise<string> {
+  try {
+    return await realpath(file);
+  } catch {
+    const parent = path.dirname(file);
+    return parent === file ? file : path.join(await realOf(parent), path.basename(file));
+  }
 }
 
 /** Runs `task` holding the cross-process lock on `mapPackage`; frees it however the task ends. */
 export async function withPackageLock<T>(mapPackage: string, task: () => Promise<T>, options: LockOptions = {}): Promise<T> {
-  const lock = await lockFileFor(mapPackage);
+  // Lock paths are worked out one after another, so writers join their queue in the order they called.
+  const named = naming.then(() => lockFileFor(mapPackage));
+  naming = named.catch(() => undefined);
+  const lock = await named;
   const mine = held.getStore();
   if (mine?.has(lock)) return task();
-  const token = await acquire(lock, mapPackage, options);
-  try {
-    return await held.run(new Set([...(mine ?? []), lock]), task);
-  } finally {
-    await release(lock, token);
-  }
+  return inTurn(lock, async () => {
+    const token = await acquire(lock, mapPackage, options);
+    heldTokens.add(token);
+    try {
+      return await held.run(new Set([...(mine ?? []), lock]), task);
+    } finally {
+      heldTokens.delete(token);
+      await release(lock, token);
+    }
+  });
+}
+
+/** Runs `task` after every earlier writer of this process for `lock` has settled. */
+function inTurn<T>(lock: string, task: () => Promise<T>): Promise<T> {
+  const run = (queues.get(lock) ?? Promise.resolve()).then(task);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(lock, settled);
+  void settled.then(() => {
+    if (queues.get(lock) === settled) queues.delete(lock);
+  });
+  return run;
 }
 
 async function acquire(lock: string, mapPackage: string, options: LockOptions): Promise<string> {
@@ -114,6 +155,8 @@ async function stale(lock: string, owner: Owner | undefined, staleMs: number, to
     return age === undefined ? true : age >= tornMs;
   }
   if (Date.now() - Date.parse(owner.startedAt) > staleMs) return true;
+  // This process's pid with a token it doesn't hold: a dead process whose pid this one now has.
+  if (owner.pid === process.pid) return !heldTokens.has(owner.token);
   try {
     process.kill(owner.pid, 0);
     return false;

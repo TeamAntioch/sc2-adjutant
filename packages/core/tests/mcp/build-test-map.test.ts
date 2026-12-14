@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { withPackageLock } from "../../src/map/package-lock.js";
 import { connect, copyOf, text } from "./harness.js";
 
 async function setup(fields: Record<string, unknown> = {}) {
@@ -40,6 +41,24 @@ describe("build_test_map", () => {
     expect(reply.structuredContent).toMatchObject({ clips: 1, clipMap, clipList: path.join(dir, "output", "Waves-clips.json"), warnings: [] });
     expect(text(reply)).toContain("whose Clip Run plays 1 clip for a capture");
     expect(await readFile(path.join(clipMap, "MapScript.galaxy"), "utf8")).toContain("ClipRun_Start");
+  });
+
+  it("waits for another writer holding the test map's lock, or its clip copy's, as compile_map does", async () => {
+    const { dir, client } = await setup({ clips: [{ label: "Pause", description: "Presses Pause", button: "Pause", seconds: 2 }] });
+    for (const locked of ["Waves.SC2Map", "Waves-clips.SC2Map"]) {
+      const events: string[] = [];
+      let free!: () => void;
+      const holding = withPackageLock(path.join(dir, "output", locked), () => new Promise<void>((resolve) => (free = resolve)));
+      const building = client.callTool({ name: "build_test_map", arguments: { spec: "missions/lava-field/tests/waves.json" } }).then((reply) => {
+        events.push("built");
+        return reply;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(events, locked).toEqual([]);
+      free();
+      await holding;
+      expect((await building).isError).toBeFalsy();
+    }
   });
 
   it("refuses a path that leaves the Workspace", async () => {

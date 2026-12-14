@@ -1,5 +1,8 @@
 // Compiles a Mission Blueprint into a Map Package with everything it declares: what the
-// `compile-map` CLI and the MCP server's `compile_map` tool both run.
+// `compile-map` CLI and the MCP server's `compile_map` tool both run, so both get the same lock and
+// Editor checks. It holds the package's lock (package-lock.ts) from before its first read to after
+// its last write, so a Kept edit or a compile from another session waits for it rather than writing
+// in between and being written over.
 
 import path from "node:path";
 
@@ -22,6 +25,8 @@ import { readMissionScript, scriptLines } from "../script/name-script.js";
 import type { VoicedScript } from "../cutscene/cinematic.js";
 import { keptVoiceFile, playedSound, voicedHere, voicedScript } from "./mission-conversation.js";
 import { isInside } from "../util/inside.js";
+import { closeForRefresh, refuseEditorOpen, reopenMap } from "./editor-refresh.js";
+import { withPackageLock } from "./package-lock.js";
 import { compileRecordPath, missionMapPackage, prepareMissionCopy, readCompileRecordAt, saveCompileRecordAt } from "./mission-package.js";
 import { type EditorDecisions, EditorChangesError, formatEditorChanges } from "./editor-changes.js";
 import { workspaceLibrary } from "../mods/library.js";
@@ -50,6 +55,11 @@ export type CompileMissionOptions = {
    * record are left alone (prepareMissionCopy).
    */
   readonly copy?: boolean;
+  /**
+   * When the Editor has the package open, close it there first (the Host Adapter's editor.refresh,
+   * refused while it has unsaved changes) and open it again after the compile, instead of refusing.
+   */
+  readonly refresh?: boolean;
 };
 
 export type CompiledMission = {
@@ -59,6 +69,8 @@ export type CompiledMission = {
   readonly warnings: readonly string[];
   /** The placeholder voice lines written for lines that had no voice file, when the Mission has a Screenplay script. */
   readonly placeholders?: PlaceholderVoices;
+  /** With `refresh`, when the Editor had the package open: the line saying it was opened again on the new package, or that the step is the author's. */
+  readonly reopened?: string;
 };
 
 /**
@@ -68,10 +80,37 @@ export type CompiledMission = {
  * `copy`, `outputDir` gets a fresh copy of the committed package and its record, merged as the
  * package is in place, and the copy's own record, beside it, is rewritten instead; a copy compile
  * that stops leaves the folder as it was.
+ *
+ * All of it happens holding the target package's lock, and with `copy` the committed package's
+ * too: closing the map for `refresh`, refusing (EditorOpenError) while the Editor has the package
+ * open, reading, compiling and writing, then opening again a map it closed, whether or not the
+ * compile went through.
  */
 export async function compileMission(workspace: Workspace, blueprintPath: string, outputDir: string | undefined, options: CompileMissionOptions = {}): Promise<CompiledMission> {
+  // Absolute, as the Host Adapter is handed them: the Editor Broker, another process, would read a relative path from its own folder.
+  const inPlace = path.resolve(await missionMapPackage(blueprintPath));
+  const target = path.resolve(outputDir ?? inPlace);
+  // A copy is taken from the committed package, so it holds that lock too: the committed one first, so two compiles can't each hold one and wait on the other.
+  const locked = <T>(task: () => Promise<T>): Promise<T> => (options.copy ? withPackageLock(inPlace, () => withPackageLock(target, task)) : withPackageLock(target, task));
+  return locked(async () => {
+    const host = options.host ?? bareHost();
+    const closed = options.refresh ? await closeForRefresh(host, target) : false;
+    // Nothing was compiled, so a map the refresh closed goes back as it was.
+    await refuseEditorOpen(host, target, closed ? () => reopenMap(host, target, false) : undefined);
+    let compiled: CompiledMission;
+    try {
+      compiled = await compileLocked(workspace, blueprintPath, inPlace, outputDir === undefined ? undefined : target, options);
+    } catch (error) {
+      // A compile that stops writes nothing: the author's map goes back as it was.
+      if (closed) await reopenMap(host, target, false);
+      throw error;
+    }
+    return closed ? { ...compiled, reopened: await reopenMap(host, target) } : compiled;
+  });
+}
+
+async function compileLocked(workspace: Workspace, blueprintPath: string, inPlace: string, outputDir: string | undefined, options: CompileMissionOptions): Promise<CompiledMission> {
   const blueprint = await parseMissionBlueprint(workspace, blueprintPath);
-  const inPlace = await missionMapPackage(blueprintPath);
   if (!options.copy) {
     const target = outputDir ?? inPlace;
     const recorded = path.resolve(target) === path.resolve(inPlace);

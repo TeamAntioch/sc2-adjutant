@@ -36,6 +36,7 @@ import { writeTarget } from "../../util/replace-file.js";
 import { MissionSchema, IssueSchema, PointSchema, MapSchema, plain } from "./schemas.js";
 import { stageHint, insideWorkspace, existingMapPackage, defaultOutputDir, oneAtATime, readingMapToEdit } from "./mission-files.js";
 import { editorHasOpen } from "./editor-handoff.js";
+import { withPackageLock } from "../../map/package-lock.js";
 import { type CallContext } from "../call-context.js";
 import { ADDITIVE, DESTRUCTIVE, READ_ONLY, toolGroup } from "./tool-group.js";
 
@@ -260,7 +261,7 @@ export function registerBlueprintTools(server: McpServer, ctx: CallContext): voi
       const workspace = await ctx.workspace();
       const blueprintPath = await missionBlueprintPath(workspace, mission);
       const target = outputDir ? await insideWorkspace(workspace.root, outputDir) : await defaultOutputDir(blueprintPath, `${mission}-terrain`);
-      const { blueprint, warnings } = await oneAtATime(await realPathOf(target), () => generateTerrain(workspace, blueprintPath, target));
+      const { blueprint, warnings } = await withPackageLock(target, () => generateTerrain(workspace, blueprintPath, target));
       const lines = [`Terrain of ${blueprint.title} generated in ${target}`, ...warnings.map((warning) => `Warning: ${warning}`), await stageHint(blueprintPath)];
       return ctx.reply(lines.join("\n"), { outputDir: target, warnings: [...warnings] });
     },

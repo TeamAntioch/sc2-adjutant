@@ -8,6 +8,8 @@ import { readMeleeMapBlueprint, writeMeleeMap } from "../../map/compile-melee-ma
 import { formatMeleeReport } from "../../map/melee-checks.js";
 import { buildTestMap, clipFiles, describeClipMap, readTestMapSpec } from "../../map/build-test-map.js";
 import { compileMission, describePlaceholders } from "../../map/compile-mission.js";
+import { EditorOpenError } from "../../map/editor-refresh.js";
+import { withPackageLock } from "../../map/package-lock.js";
 import { importMap } from "../../map/import-map.js";
 import { MOD_KINDS } from "../../domain/mod-blueprint.js";
 import { formatPlaceholder } from "../../mods/asset-sources.js";
@@ -34,7 +36,7 @@ import { realPathOf } from "../../util/inside.js";
 import { MissionSchema, plain } from "./schemas.js";
 import { stageHint, insideWorkspace, defaultOutputDir, oneAtATime, readingMapToEdit } from "./mission-files.js";
 import { formatRunLogReport, reportRunLogs } from "../../host/game-run-report.js";
-import { closeForRefresh, describeHandoff, editorHasOpen, reopenMap, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
+import { describeHandoff, editorHasOpen, editorOpenText, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
 import { hasKeptTerrain } from "../../domain/mission-blueprint.js";
 import { buildLayoutModel } from "../../layout/layout-model.js";
 import { routeTestResults } from "../../layout/route-checks.js";
@@ -140,32 +142,19 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const workspace = await ctx.workspace();
       const blueprintPath = await missionBlueprintPath(workspace, mission);
       const target = outputDir ? await insideWorkspace(workspace.root, outputDir) : await missionMapPackage(blueprintPath);
-      let closed = false;
-      if (refresh) {
-        const refreshed = await closeForRefresh(ctx.host, target, "compile_map");
-        if (refreshed.fail) return ctx.fail(refreshed.fail);
-        closed = refreshed.closed;
-      }
-      // Checked before the compile, which would rewrite the map under the Editor.
-      const open = await editorHasOpen(ctx.host, target, "compile_map", "Not compiled");
-      // Nothing was compiled, so a map the refresh closed goes back as it was.
-      if (open) return ctx.fail(closed ? `${open.text}\n${await reopenMap(ctx.host, target, false)}` : open.text);
+      // compileMission holds the package's lock, which queues this call behind any other writer, and makes the Editor checks inside it.
       let compiled;
       try {
-        const compile = () => compileMission(workspace, blueprintPath, target, { host: ctx.host, decisions: editorDecisions(choices), ...(copy ? { copy } : {}) });
-        // A copy is taken from the committed package, so it waits for any compile into that too.
-        const committed = copy ? await realPathOf(await missionMapPackage(blueprintPath)) : undefined;
-        compiled = await oneAtATime(await realPathOf(target), committed ? () => oneAtATime(committed, compile) : compile);
+        compiled = await compileMission(workspace, blueprintPath, target, { host: ctx.host, decisions: editorDecisions(choices), ...(copy ? { copy } : {}), ...(refresh ? { refresh } : {}) });
       } catch (error) {
-        // A compile that stops writes nothing: the author's map goes back as it was.
-        if (closed) await reopenMap(ctx.host, target);
+        if (error instanceof EditorOpenError) return ctx.fail(editorOpenText(error, "compile_map"));
         throw error;
       }
-      const { blueprint, warnings, placeholders } = compiled;
+      const { blueprint, warnings, placeholders, reopened } = compiled;
       const voices = describePlaceholders(placeholders);
       const lines = [
         `Compiled ${blueprint.title} to ${target}`,
-        ...(closed ? [await reopenMap(ctx.host, target)] : []),
+        ...(reopened ? [reopened] : []),
         ...(voices ? [voices] : []),
         ...warnings.map((warning) => `Warning: ${warning}`),
         await stageHint(blueprintPath),
@@ -601,7 +590,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const blueprintPath = path.resolve(root, blueprintFile);
       const blueprint = await readMeleeMapBlueprint(blueprintPath);
       const target = outputDir ? path.resolve(root, outputDir) : await defaultOutputDir(blueprintPath, blueprint.id);
-      const { warnings, report } = await oneAtATime(await realPathOf(target), () => writeMeleeMap(blueprint, target));
+      const { warnings, report } = await withPackageLock(target, () => writeMeleeMap(blueprint, target));
       const lines = [`Compiled the melee map ${blueprint.title} to ${target}`, ...warnings.map((warning) => `Warning: ${warning}`), "", formatMeleeReport(report)];
       return ctx.reply(lines.join("\n"), { outputDir: target, warnings, report: { ...report, distances: { ...report.distances } } });
     },
@@ -681,18 +670,26 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const started = Date.now();
       // With combats, the game runs a test copy whose triggers are the combats' (ADR-0029), made
       // from the package under the same lock as the compile, so no other compile lands between.
-      const { blueprint, warnings, placeholders, combat } = await oneAtATime(await realPathOf(mapPath), async () => {
-        const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
-        if (!fightCombats) return { ...compiled, combat: undefined };
-        try {
-          const combats = compiled.blueprint.tests?.combats ?? [];
-          const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
-          if (problems.length > 0) throw new Error(placingProblems(problems));
-          return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
-        } catch (error) {
-          return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
-        }
-      });
+      let tested;
+      try {
+        tested = await withPackageLock(mapPath, async () => {
+          const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
+          if (!fightCombats) return { ...compiled, combat: undefined };
+          try {
+            const combats = compiled.blueprint.tests?.combats ?? [];
+            const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
+            if (problems.length > 0) throw new Error(placingProblems(problems));
+            return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
+          } catch (error) {
+            return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
+          }
+        });
+      } catch (error) {
+        // The Editor opened the map while the compile waited for the lock: compileMission checks again inside it.
+        if (error instanceof EditorOpenError) return ctx.fail(editorOpenText(error, "test_mission"), { mapPath, automated: [], steps: ["Close the map in the StarCraft II Editor without saving.", "Ask for test_mission again."] });
+        throw error;
+      }
+      const { blueprint, warnings, placeholders, combat } = tested;
       if (combat && "error" in combat) return ctx.fail(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${combat.error}`, { mapPath, automated: [], steps: [] });
       const combatCopy: CombatManifest | undefined = combat?.manifest;
       const combatWarnings: string[] = combat?.warnings ?? [];
@@ -777,9 +774,11 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         const open = await editorHasOpen(ctx.host, target, "build_test_map", "Not built");
         if (open) return ctx.fail(open.text);
       }
-      const key = await realPathOf(plan.map);
-      const build = () => oneAtATime(key, () => buildTestMap(plan));
-      const built = await (plan.base !== undefined ? oneAtATime(await realPathOf(plan.base), build) : build());
+      // The test map and its clip copy are written holding their locks, as compile_map writes a package, so
+      // the two wait for each other. The base is read holding its lock, so not while a compile or a Kept
+      // edit writes it; it is taken first, as a compile into a copy takes the committed package's first.
+      const build = () => withPackageLock(plan.map, () => withPackageLock(clipFiles(plan.map).map, () => buildTestMap(plan)));
+      const built = await (plan.base !== undefined ? withPackageLock(plan.base, build) : build());
       const { map, buttons, clips, warnings } = built;
       const handoff = play
         ? await testInGame(ctx.host, map, Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000)), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")

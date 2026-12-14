@@ -4,8 +4,9 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { missionMapPackage } from "../../map/mission-package.js";
+import { withPackageLock } from "../../map/package-lock.js";
 import { nextStepHint, readStageState } from "../../session/co-design-stages.js";
-import { isInside, realPathOf } from "../../util/inside.js";
+import { isInside } from "../../util/inside.js";
 import { writeTarget } from "../../util/replace-file.js";
 
 /**
@@ -59,23 +60,15 @@ export async function defaultOutputDir(blueprintPath: string, name: string): Pro
   return defaultMapPackage(blueprintPath, name);
 }
 
-/** The last task queued for each key: a compile by its output folder, an edit or a sign-off by its file, each by real path. */
+/**
+ * The last task queued for each key: a mod or a Blueprint edit by its folder or file, each by real
+ * path. A Map Package's writers hold its lock (package-lock.ts) instead, which queues them too.
+ */
 const queues = new Map<string, Promise<unknown>>();
-
-/** How many tasks for each key are queued or running: what a test reads to know a task has queued. */
-const counts = new Map<string, number>();
-
-/** The tasks queued or running for `key`. */
-export const tasksFor = (key: string): number => counts.get(key) ?? 0;
 
 /** Runs `task` after every earlier task for `key` has settled, so two writes of one file or folder don't interleave. */
 export function oneAtATime<T>(key: string, task: () => Promise<T>): Promise<T> {
-  counts.set(key, tasksFor(key) + 1);
-  const run = (queues.get(key) ?? Promise.resolve()).then(task).finally(() => {
-    const left = tasksFor(key) - 1;
-    if (left > 0) counts.set(key, left);
-    else counts.delete(key);
-  });
+  const run = (queues.get(key) ?? Promise.resolve()).then(task);
   const settled = run.then(
     () => undefined,
     () => undefined,
@@ -88,11 +81,11 @@ export function oneAtATime<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Runs `task`, which reads a Map Package to edit a Blueprint, in turn with both: after any compile
- * into the package and any edit of the Blueprint. Nothing waits on a package while holding a
- * Blueprint, so the two queues can't deadlock.
+ * Runs `task`, which reads a Map Package to edit a Blueprint, in turn with both: holding the
+ * package's lock (package-lock.ts), so after any compile or Kept edit of it, and after any edit of
+ * the Blueprint. Nothing waits on a package while holding a Blueprint, so the two can't deadlock.
  */
 export async function readingMapToEdit<T>(mapPath: string, blueprintPath: string, task: () => Promise<T>): Promise<T> {
-  const [mapKey, editKey] = [await realPathOf(mapPath), `edit:${await writeTarget(blueprintPath)}`];
-  return oneAtATime(mapKey, () => oneAtATime(editKey, task));
+  const editKey = `edit:${await writeTarget(blueprintPath)}`;
+  return withPackageLock(mapPath, () => oneAtATime(editKey, task));
 }
