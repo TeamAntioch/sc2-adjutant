@@ -214,6 +214,17 @@ describe("effectTourScript", () => {
     }
   });
 
+  it("parenthesises each comparison joined by || or &&, which Galaxy binds before the comparison (Expected a boolean expression)", () => {
+    for (const options of [{}, { video: true }]) {
+      const conditions = [...effectTourScript(batch, options).matchAll(/^\s*(?:if|while) \((.*)\) \{$/gm)].map((match) => match[1]!);
+      const joined = conditions.filter((condition) => /\|\||&&/.test(condition));
+      expect(joined.length).toBeGreaterThan(0);
+      for (const condition of joined) {
+        for (const operand of condition.split(/\s*(?:\|\||&&)\s*/)) expect(operand, condition).toMatch(/^!?[\w[\]]+$|^\(.*\)$/);
+      }
+    }
+  });
+
   it("waits longer before the first effect when recording, for the recording to start", () => {
     expect(effectTourScript(batch, { video: true })).toContain("if (fxVideo) {\n        Wait(12.0, c_timeReal);\n    } else {\n        Wait(3.0, c_timeReal);\n    }");
   });
@@ -265,7 +276,7 @@ describe("effectTourScript's Cues", () => {
   it("saves a Cue in bank FxTour's key cue only when the capture records video, and none numbered 0", () => {
     const script = effectTourScript(batch, { video: true });
     const cue = script.slice(script.indexOf("void FxTour_Cue(int cue) {"), script.indexOf("void FxTour_Shot("));
-    expect(cue).toContain("if (!fxVideo || cue <= 0) {\n        return;\n    }");
+    expect(cue).toContain("if (!fxVideo || (cue <= 0)) {\n        return;\n    }");
     expect(cue).toContain('BankValueSetFromInt(fxBank, "tour", "cue", cue);\n    BankSave(fxBank);');
   });
 
