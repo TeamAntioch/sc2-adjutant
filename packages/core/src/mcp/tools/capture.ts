@@ -128,7 +128,7 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
   // can't capture is refused with the reason rather than finding no tool.
   const waitLength = waitLengthOf(captureWaitMs);
   const shotCalls = captureJobCalls<CaptureShotsResult>({
-    tool: "capture_shots",
+    name: "capture_shots",
     nothing: "No Shots were captured.",
     newCapture: "a new capture takes a mission or a mapPath, and shots",
     collect: "collect the frames",
@@ -181,7 +181,7 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
   registerStillTools(tool, ctx);
 
   const clipCalls = captureJobCalls<CaptureClipsResult>({
-    tool: "capture_clips",
+    name: "capture_clips",
     nothing: "Nothing was filmed.",
     newCapture: "a new capture takes a spec or a mapPath",
     collect: "collect the clips",
@@ -236,8 +236,9 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
    * done within the wait gets the "waiting" reply, with its place in the broker's queue; one done
    * gets `done`'s.
    */
-  function captureJobCalls<Result>(spec: {
-    readonly tool: string;
+  function captureJobCalls<Result>(captureTool: {
+    /** The tool's name. */
+    readonly name: string;
     /** What the refusal on a machine that can't capture ends with. */
     readonly nothing: string;
     /** What a new capture takes, for a call that gives job with more. */
@@ -250,14 +251,14 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
   }) {
     const jobs = captureJobs<Result>();
     async function reply(job: string, state: JobState<Result> | undefined) {
-      if (!state) return ctx.fail(`No capture job ${job} on this server: it never started here, or finished over an hour ago (${spec.kept}), or the server restarted, which drops a job still waiting.`);
+      if (!state) return ctx.fail(`No capture job ${job} on this server: it never started here, or finished over an hour ago (${captureTool.kept}), or the server restarted, which drops a job still waiting.`);
       if (state.state === "failed") return ctx.fail(`Capture job ${job} failed: ${state.message}`);
       if (state.state === "waiting") {
         const place = placeOf(await editorBrokerStatus(brokerSocketPath(hostContext(ctx.host.machine).requirePath("cacheDir"))), state.brokerId);
-        const lines = [`Capture job ${job} is still going (${place}) after waiting ${waitLength}. Call ${spec.tool}({ job: "${job}" }) to wait again and ${spec.collect}.`, ...(state.lastLine ? [`Last: ${state.lastLine}`] : [])];
+        const lines = [`Capture job ${job} is still going (${place}) after waiting ${waitLength}. Call ${captureTool.name}({ job: "${job}" }) to wait again and ${captureTool.collect}.`, ...(state.lastLine ? [`Last: ${state.lastLine}`] : [])];
         return ctx.reply(lines.join("\n"), { state: "waiting" as const, job, place });
       }
-      return spec.done(job, state.result);
+      return captureTool.done(job, state.result);
     }
     return {
       async call(
@@ -268,11 +269,11 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
         if (!ctx.host.has("editor.captureTour")) {
           const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
           return ctx.fail(
-            `${spec.tool} needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. ${spec.nothing}`,
+            `${captureTool.name} needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. ${captureTool.nothing}`,
           );
         }
         if (job !== undefined) {
-          if (more.some((given) => given !== undefined)) return ctx.fail(`Give job alone, to collect it, or with cancel; ${spec.newCapture}.`);
+          if (more.some((given) => given !== undefined)) return ctx.fail(`Give job alone, to collect it, or with cancel; ${captureTool.newCapture}.`);
           if (!cancel) return reply(job, await jobs.wait(job, captureWaitMs, signal));
           if (!jobs.cancel(job)) return reply(job, undefined);
           const state = await jobs.wait(job, captureWaitMs);

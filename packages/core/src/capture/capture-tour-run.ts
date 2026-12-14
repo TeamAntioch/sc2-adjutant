@@ -82,8 +82,11 @@ export type CaptureTourRunResult = {
  * Runs one Capture Tour through the Editor Broker for `host`'s machine, as above. The broker builds
  * the copy inside the host's writeMap, from the recipe, and quits the games the tour started, so
  * their logs are written by the time they are read. A log that can't be read is a note in the
- * report, never a failed tour.
+ * report, never a failed tour. With `attach` the game is the author's, still running, so its logs
+ * aren't read.
  */
+export async function runCaptureTour(host: Host, run: CaptureTourRun & { readonly attach?: false }): Promise<CaptureTourRunResult & { readonly copy: string }>;
+export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<CaptureTourRunResult>;
 export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<CaptureTourRunResult> {
   const began = new Date();
   const settings: TourSettings = {
@@ -97,13 +100,16 @@ export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<C
     { kind: "capture", source: run.source, label: run.label, copy: run.copy, ...(run.attach ? { attach: true } : {}), settings, outputDir: run.outputDir },
     { ...(run.log ? { log: run.log } : {}), ...(run.onQueued ? { onQueued: run.onQueued } : {}), ...(run.signal ? { signal: run.signal } : {}) },
   );
+  if (!run.attach && !result.copy) throw new Error("The Editor Broker made no capture copy for the tour");
   const games = result.games ?? [];
   const recording = run.record ? await readRecording(run.outputDir) : undefined;
-  const logs = await reportRunLogs({
-    host,
-    ...run.knownErrors,
-    selection: { after: new Date(result.startedAt ?? began), parameters: [...(result.copy ? [path.basename(result.copy)] : []), "EditorTest.SC2Map"], pids: games.map((game) => game.pid) },
-  }).catch((error: unknown): RunLogReport => ({ folder: "", sessions: [], stale: [], note: `couldn't read the game's logs: ${(error as Error).message}` }));
+  const logs: RunLogReport = run.attach
+    ? { folder: "", sessions: [], stale: [], note: "not read: the author's game is still running, so its logs aren't written yet" }
+    : await reportRunLogs({
+        host,
+        ...run.knownErrors,
+        selection: { after: new Date(result.startedAt ?? began), parameters: [path.basename(result.copy!), "EditorTest.SC2Map"], pids: games.map((game) => game.pid) },
+      }).catch((error: unknown): RunLogReport => ({ folder: "", sessions: [], stale: [], note: `couldn't read the game's logs: ${(error as Error).message}` }));
   return {
     frames: result.frames,
     end: result.end,

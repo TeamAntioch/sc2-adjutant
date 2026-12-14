@@ -167,11 +167,12 @@ describe("runCaptureTour", () => {
     expect(result.logs).toMatchObject({ sessions: [], note: expect.stringContaining("doesn't name the game's log folder") });
   });
 
-  it("watches the author's own game with attach, making no copy", async () => {
-    const { host, source, outputDir, cacheDir } = await setup();
+  it("watches the author's own game with attach, making no copy, and leaves its logs unread while it still runs", async () => {
+    const { host, source, outputDir, cacheDir } = await setup({ logs: true });
     const result = await runCaptureTour(host, { source, label: "sheet", copy: { script: "own", bank: "CsSheet" }, attach: true, outputDir });
     expect(result.copy).toBeUndefined();
     expect(result.frames).toBe(2);
     expect(existsSync(path.join(cacheDir, "capture", "maps"))).toBe(false);
+    expect(result.logs).toEqual({ folder: "", sessions: [], stale: [], note: "not read: the author's game is still running, so its logs aren't written yet" });
   });
 });

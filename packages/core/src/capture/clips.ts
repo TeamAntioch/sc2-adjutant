@@ -197,9 +197,10 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     label: `clips-${name}`,
     // The broker films a copy, with data errors hidden and the lighting set if one is asked for.
     copy: { script: "own", bank: list.bank, ...(options.lighting !== undefined ? { lighting: options.lighting } : {}) },
-    // A still of each clip's start, as recording/NN.jpg, at the default size and JPEG quality, the recording's width.
     record: VIDEO,
     settings: {
+      // A still of each clip's start, as recording/NN.jpg, as wide as the recording, at the default JPEG quality.
+      width: VIDEO.width,
       // Until the first stop, the run's lead and its first clip's setup, after the game has loaded:
       // never less than the lead plus the longest clip, so a slow load isn't taken for a run that never started.
       startSeconds: 300 + list.leadSeconds + longest,
@@ -212,17 +213,14 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     ...(options.onQueued ? { onQueued: options.onQueued } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  // The broker removed a copy that finished; one that stopped early stays, to open and debug. A
-  // clip capture never attaches, so the broker always made one.
-  const copy = result.copy!;
+  // The broker removed a copy that finished; one that stopped early stays, to open and debug.
+  const { copy } = result;
 
   const { recording } = result;
-  const recorded = recording !== undefined;
-  const video = path.join(recordingDir, "video.mp4");
   const places = recording ? clipSpans(list.clips, recording.timeline, await videoSeconds(recording.video)) : list.clips.map(({ mark }) => ({ mark, missing: true as const }));
   const placed = places.filter((place): place is ClipCut => !("missing" in place));
   if (placed.length) log(`cutting ${plural(placed.length, "clip")}`);
-  const { made, failed, audio } = await cutClips(video, placed, outputDir);
+  const { made, failed, audio } = recording ? await cutClips(recording.video, placed, outputDir) : { made: [], failed: [], audio: false };
 
   const clips: ClipRecord[] = list.clips.map((clip) => {
     const place = places.find((each) => each.mark === clip.mark)!;
@@ -239,7 +237,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     ...(options.lighting ? { lighting: options.lighting } : {}),
     capturedAt,
     end: result.end,
-    ...(recorded ? { recording: "recording/video.mp4" } : {}),
+    ...(recording ? { recording: "recording/video.mp4" } : {}),
     clips,
   };
   await mkdir(outputDir, { recursive: true });
@@ -253,7 +251,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   const summary = [
     `Cut ${plural(made.length, "clip")} of ${list.clips.length} into ${outputDir}`,
     ...(result.end === "done" ? [] : [`: the run ended early (${result.end}), its copy kept at ${copy}`]),
-    ...(recorded ? [] : ["; the Host Adapter left no recording"]),
+    ...(recording ? [] : ["; the Host Adapter left no recording"]),
     ...(missing.length ? [`; no Cue seen for ${missing.join(", ")}`] : []),
     ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
   ].join("");

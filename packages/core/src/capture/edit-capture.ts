@@ -147,8 +147,7 @@ export async function captureKeptAreas(workspace: Workspace, blueprintPath: stri
     knownErrors: { workspaceRoot: workspace.root, missionDir: path.dirname(blueprintPath) },
     log,
   });
-  // An area tour never attaches, so the broker always made a copy.
-  const copy = result.copy!;
+  const { copy } = result;
 
   const named = await nameFrames(outputDir, planned);
   const frames = named.filter((frame) => frame !== null);

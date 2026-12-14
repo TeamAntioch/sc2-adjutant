@@ -74,11 +74,14 @@ export async function reportRunLogs(options: RunLogOptions): Promise<RunLogRepor
   if (sessions.length === 0) return { folder, sessions: [], stale: [], note: `no game session in ${folder} matches this run (its logs are written when the game quits; a game killed may have left none)` };
 
   const root = options.workspaceRoot;
-  const lists: { readonly level: "workspace" | "mission"; readonly file: string }[] =
-    root === undefined ? [] : [{ level: "workspace", file: path.join(root, KNOWN_ERRORS_FILE) }, ...(options.missionDir ? [{ level: "mission" as const, file: path.join(options.missionDir, KNOWN_ERRORS_FILE) }] : [])];
+  // A list is named by its path from the Workspace's root, so there are none without one.
+  const listIn = (level: "workspace" | "mission", dir: string, from: string) => {
+    const file = path.join(dir, KNOWN_ERRORS_FILE);
+    return { level, file, list: path.relative(from, file).split(path.sep).join("/") };
+  };
+  const lists = root === undefined ? [] : [listIn("workspace", root, root), ...(options.missionDir ? [listIn("mission", options.missionDir, root)] : [])];
   const patterns: ListedPattern[] = [];
-  for (const { level, file } of lists) {
-    const list = path.relative(root!, file).split(path.sep).join("/");
+  for (const { level, file, list } of lists) {
     try {
       patterns.push(...(await readKnownErrors(file, list)).map((pattern) => ({ ...pattern, level, list })));
     } catch (error) {

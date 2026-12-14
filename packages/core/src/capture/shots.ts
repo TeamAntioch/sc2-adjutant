@@ -159,8 +159,7 @@ export async function captureShots(source: ShotsSource, shots: readonly Shot[], 
     ...(options.onQueued ? { onQueued: options.onQueued } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  // A Shots tour never attaches, so the broker always made a copy.
-  const copy = result.copy!;
+  const { copy } = result;
   // What the frames vouch for (#748): a Mission's Blueprint and Map Package as they stand now, after the tour.
   const coveredBy = "blueprintPath" in source ? await coverageOf(source.blueprintPath, FIRST_PACKAGE_STAGE) : undefined;
 
