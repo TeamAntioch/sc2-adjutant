@@ -136,14 +136,15 @@ export async function captureExemplarTours(host: Host, tours: readonly ExemplarT
       const result = await runBrokeredCapture(
         host,
         {
-          kind: "tour",
+          kind: "capture",
           source,
           label: tour.label,
           copy: {
+            script: "generated",
             ...(lighting ? { lighting } : {}),
             ...(tour.stops ? { stops: tour.stops } : {}),
             ...(options.startOnInit ? { startOnInit: true } : {}),
-            ...(options.showErrors ? { showErrors: true } : {}),
+            ...(options.showErrors ? { hideErrors: false } : {}),
           },
           settings: { frameDigits: 3, recordKeys: ["x", "y"], width: 1600, quality: 80, startSeconds: 300, pressSpaceAfterSeconds: 30 },
           outputDir,

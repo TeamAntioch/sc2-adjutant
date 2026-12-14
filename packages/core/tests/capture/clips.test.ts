@@ -175,6 +175,8 @@ describe("captureClips", () => {
       run: (async (name: Parameters<typeof loaded.run>[0], request: Parameters<typeof loaded.run>[1]) => {
         if (name !== "editor.captureTour") return loaded.run(name, request as never);
         const tour = request as CaptureTourRequest;
+        // As a Host Adapter does, once any copy of it the Editor has open is closed.
+        await tour.writeMap?.();
         Object.assign(seen, {
           mapPath: tour.mapPath,
           triggers: await readFile(path.join(tour.mapPath, "Triggers"), "utf8"),
@@ -237,5 +239,13 @@ describe("captureClips", () => {
   it("refuses a test map built without clips", async () => {
     const { host, output } = await setup();
     await expect(captureClips({ mapPath: path.join(output, "Other.SC2Map") }, { host })).rejects.toThrow(/No clip copy at .*Other-clips\.SC2Map/);
+  });
+
+  it("refuses a clip list with no clips, leaving no copy in the capture maps folder", async () => {
+    const { host, cacheDir, map } = await setup();
+    const list = map.replace(/\.SC2Map$/, ".json");
+    await writeFile(list, JSON.stringify({ ...JSON.parse(await readFile(list, "utf8")), clips: [] }));
+    await expect(captureClips({ mapPath: map }, { host, name: "empty" })).rejects.toThrow(/lists no clips/);
+    expect(existsSync(path.join(cacheDir, "capture", "maps"))).toBe(false);
   });
 });

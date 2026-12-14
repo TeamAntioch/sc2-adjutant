@@ -10,6 +10,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { hideErrorsDuringTest, type CopyRecipe } from "../../src/capture/capture-copy.js";
 import { brokerPipePath, brokerSocketPath, brokerUnixSocketPath, EditorBusyError, editorBrokerStatus, runCaptureJob, runEditorJob, type CaptureJob } from "../../src/capture/editor-broker-client.js";
 import { bankRuns } from "../../src/capture/bank-snapshots.js";
 import { startEditorBroker, type EditorBroker } from "../../src/capture/editor-broker.js";
@@ -18,6 +19,7 @@ import type { Host } from "../../src/host/host.js";
 import { emptyMachineConfig } from "../../src/host/machine-config.js";
 import { FOREIGN_GAME_REFUSAL, type CaptureTourRequest, type CaptureTourResult, type GameProcess } from "../../src/plugins/plugin-api.js";
 import { writeMapInfo } from "../../src/terrain/write-map-info.js";
+import { withCustomScript } from "../../src/triggers/custom-script.js";
 
 const folders: string[] = [];
 const brokers: EditorBroker[] = [];
@@ -43,6 +45,8 @@ async function setup({ before, processes, late = [] }: { before?: Tour; processe
   const closeGames: (readonly GameProcess[] | undefined)[] = [];
   // Each tour's hold, as the request gave it.
   const holds: (number | undefined)[] = [];
+  // What each tour ran on: its map, its bank, whether the map was there before writeMap, and its files after.
+  const built: { mapPath: string; bank: string; existed: boolean; triggers: string; mapInfo: Buffer; mapScript?: string; attach?: true }[] = [];
   let nextPid = 500;
   const spawnGame = (): GameProcess => {
     const game = { pid: nextPid++, startedAt: `start-${nextPid}` };
@@ -65,8 +69,19 @@ async function setup({ before, processes, late = [] }: { before?: Tour; processe
     try {
       const early = await before?.(request);
       if (early) return early;
+      const existed = existsSync(request.mapPath);
       await request.writeMap?.();
       const triggers = (await readFile(path.join(request.mapPath, "Triggers"), "utf8")).replace(/&quot;/g, '"');
+      const mapScript = path.join(request.mapPath, "MapScript.galaxy");
+      built.push({
+        mapPath: request.mapPath,
+        bank: request.bank,
+        existed,
+        triggers,
+        mapInfo: await readFile(path.join(request.mapPath, "MapInfo")),
+        ...(existsSync(mapScript) ? { mapScript: await readFile(mapScript, "utf8") } : {}),
+        ...(request.attach ? { attach: true as const } : {}),
+      });
       const xs = [...triggers.matchAll(/exTourX\[(\d+)\] = ([\d.]+);/g)].map((match) => match[2]!);
       await mkdir(request.outputDir, { recursive: true });
       // The stops in `late` were captured after their hold: no frame, and listed late.
@@ -143,17 +158,54 @@ async function setup({ before, processes, late = [] }: { before?: Tour; processe
     maps[name] = mapPath;
     return mapPath;
   };
-  const job = (source: string, label: string, xs: readonly number[], extra: Partial<Extract<CaptureJob, { kind: "tour" }>> = {}): CaptureJob => ({
-    kind: "tour",
+  /** A map whose own script announces `xs` as its stops (as the fake tour reads them), with a MapScript.galaxy and data errors shown. */
+  const ownMap = async (name: string, xs: readonly number[]) => {
+    const mapPath = path.join(folder, `${name}.SC2Map`);
+    await mkdir(mapPath, { recursive: true });
+    await writeFile(path.join(mapPath, "MapInfo"), writeMapInfo({ width: 96, height: 80, tilesetId: "Shakuras", fogType: "Dark", playableBounds: [20, 20, 76, 60], players: [], hideErrorsDuringTest: false }));
+    await writeFile(path.join(mapPath, "Triggers"), `<TriggerData>\n    <Root>\n    </Root>\n<!-- ${xs.map((x, i) => `exTourX[${i}] = ${x.toFixed(2)};`).join(" ")} -->\n</TriggerData>\n`);
+    await writeFile(path.join(mapPath, "MapScript.galaxy"), OWN_MAP_SCRIPT);
+    return mapPath;
+  };
+  /** A job that films `source` with its own script, which saves bank OwnBank. */
+  const ownJob = (source: string, label: string, copy: Partial<Extract<CopyRecipe, { script: "own" }>> = {}, extra: Partial<Extract<CaptureJob, { kind: "capture" }>> = {}): Extract<CaptureJob, { kind: "capture" }> => ({
+    kind: "capture",
     source,
     label,
-    copy: { stops: xs.map((x) => [x, 30] as const) },
+    copy: { script: "own", bank: "OwnBank", ...copy },
+    settings: { frameDigits: 2, width: 1600, quality: 85, startSeconds: 300, pressSpaceAfterSeconds: 30 },
+    outputDir: path.join(folder, "out", label),
+    ...extra,
+  });
+  const job = (source: string, label: string, xs: readonly number[], extra: Partial<Extract<CaptureJob, { kind: "capture" }>> = {}): Extract<CaptureJob, { kind: "capture" }> => ({
+    kind: "capture",
+    source,
+    label,
+    copy: { script: "generated", stops: xs.map((x) => [x, 30] as const) },
     settings: { frameDigits: 2, recordKeys: ["x", "y"], width: 1600, quality: 85, startSeconds: 300, pressSpaceAfterSeconds: 30 },
     outputDir: path.join(folder, "out", label),
     ...extra,
   });
-  return { folder, cacheDir, host, socketPath, start, map, job, calls, holds, brokerLog, overlapped: () => overlapped, quitGame: () => (game = false), table, quits, closeGames, spawnGame };
+  return { folder, cacheDir, host, socketPath, start, map, ownMap, job, ownJob, built, calls, holds, brokerLog, overlapped: () => overlapped, quitGame: () => (game = false), table, quits, closeGames, spawnGame };
 }
+
+/** A MapScript.galaxy as the Editor writes one, cut down to what a custom script is compiled into. */
+const OWN_MAP_SCRIPT = `include "TriggerLibs/NativeLib"
+
+void InitLibs () {
+    libNtve_InitLib();
+}
+
+//--------------------------------------------------------------------------------------------------
+// Map Initialization
+//--------------------------------------------------------------------------------------------------
+void InitMap () {
+    InitLibs();
+}
+`;
+
+/** Whether MapInfo has Hide Errors During Test Document on. */
+const hidesErrors = (mapInfo: Buffer): boolean => hideErrorsDuringTest(mapInfo).equals(mapInfo);
 
 /** A promise and the function that settles it. */
 function gate() {
@@ -220,7 +272,7 @@ describe("the Editor Broker", () => {
     await until(() => t.calls.some((call) => call.startsWith("tour Other")));
     const first = runCaptureJob(t.job(yard, "a", [41, 42]), { socketPath: t.socketPath });
     await until(queued(t.socketPath, 1));
-    const lit = runCaptureJob(t.job(yard, "lit", [44], { copy: { stops: [[44, 30]], lighting: "Night" } }), { socketPath: t.socketPath });
+    const lit = runCaptureJob(t.job(yard, "lit", [44], { copy: { script: "generated", stops: [[44, 30]], lighting: "Night" } }), { socketPath: t.socketPath });
     await until(queued(t.socketPath, 2));
     const second = runCaptureJob(t.job(yard, "b", [43]), { socketPath: t.socketPath });
     await until(queued(t.socketPath, 3));
@@ -258,6 +310,112 @@ describe("the Editor Broker", () => {
     expect([a.late, b.late]).toEqual([[2], [1]]);
     expect([a.frames, b.frames]).toEqual([1, 0]);
     expect(await readdir(path.join(t.folder, "out", "a"))).toContain("01.jpg");
+  });
+
+  describe("a capture copy's recipe", () => {
+    it("copies a map with its own script inside writeMap, hiding data errors, and watches the bank it names with no hold", async () => {
+      const t = await setup();
+      await t.start();
+      const source = await t.ownMap("Clips", [12, 13]);
+      const result = await runCaptureJob(t.ownJob(source, "clips"), { socketPath: t.socketPath });
+
+      expect([result.frames, result.end]).toEqual([2, "done"]);
+      const [copy] = t.built;
+      expect(copy!.mapPath).toBe(result.copy);
+      expect(path.dirname(copy!.mapPath)).toBe(path.join(t.cacheDir, "capture", "maps"));
+      expect(copy!.existed).toBe(false);
+      expect(copy!.bank).toBe("OwnBank");
+      expect(hidesErrors(copy!.mapInfo)).toBe(true);
+      // The map's own script runs: nothing is added to it.
+      expect(copy!.triggers).toBe((await readFile(path.join(source, "Triggers"), "utf8")).replace(/&quot;/g, '"'));
+      expect(copy!.mapScript).toBe(OWN_MAP_SCRIPT);
+      expect(t.holds).toEqual([undefined]);
+      // The source is left as it was, and the finished copy is gone.
+      expect(hidesErrors(await readFile(path.join(source, "MapInfo")))).toBe(false);
+      expect(existsSync(result.copy!)).toBe(false);
+    });
+
+    it("sets a lighting and adds a custom script to an own script's copy, in Triggers and MapScript.galaxy, and keeps errors on screen when asked", async () => {
+      const t = await setup();
+      await t.start();
+      const source = await t.ownMap("Clips", [12]);
+      const customScript = { id: "TestScript", script: "void Test_Init () {\n}", init: "Test_Init" };
+      await runCaptureJob(t.ownJob(source, "lit", { lighting: "Night", hideErrors: false, customScript }), { socketPath: t.socketPath });
+
+      const [copy] = t.built;
+      expect(hidesErrors(copy!.mapInfo)).toBe(false);
+      expect(copy!.triggers).toContain('GameSetLighting("Night", 0.0);');
+      expect(copy!.triggers).toContain('<Element Type="CustomScript" Id="TestScript">');
+      expect(copy!.mapScript).toContain('GameSetLighting("Night", 0.0);');
+      expect(copy!.mapScript).toContain("    Test_Init(); // TestScript");
+      // The map's own script still announces its stops.
+      expect(copy!.triggers).toContain("exTourX[0] = 12.00;");
+    });
+
+    it("hides data errors in a generated tour's copy unless asked not to, and adds its custom script beside the tour", async () => {
+      const t = await setup();
+      await t.start();
+      // A map that shows data errors, so the first copy hiding them is the recipe's doing.
+      const yard = await t.ownMap("Yard", []);
+      await runCaptureJob(t.job(yard, "a", [40]), { socketPath: t.socketPath });
+      const customScript = { id: "TestScript", script: "void Test_Init () {\n}", init: "Test_Init" };
+      await runCaptureJob(t.job(yard, "b", [41], { copy: { script: "generated", stops: [[41, 30]], hideErrors: false, customScript } }), { socketPath: t.socketPath });
+
+      expect(t.built.map((copy) => hidesErrors(copy.mapInfo))).toEqual([true, false]);
+      expect(t.built.map((copy) => copy.bank)).toEqual(["ExTour", "ExTour"]);
+      expect(t.built[1]!.triggers).toContain('<Element Type="CustomScript" Id="TestScript">');
+      expect(t.built[1]!.triggers).toContain("exTourX[0] = 41.00;");
+      expect(t.built[1]!.mapScript).toContain("    Test_Init(); // TestScript");
+    });
+
+    it("runs a map with its own script where it is with attach, making no copy, and refuses attach to a generated tour", async () => {
+      const t = await setup();
+      await t.start();
+      const source = await t.ownMap("Sheet", [12]);
+      const result = await runCaptureJob(t.ownJob(source, "sheet", {}, { attach: true }), { socketPath: t.socketPath });
+
+      expect(result.copy).toBeUndefined();
+      expect(t.built).toEqual([expect.objectContaining({ mapPath: source, bank: "OwnBank", existed: true, attach: true })]);
+      await expect(runCaptureJob(t.job(source, "g", [40], { attach: true }), { socketPath: t.socketPath })).rejects.toThrow("attach watches a game already running its own script");
+      // What only a copy could take is refused, not dropped, before anything runs.
+      await expect(runCaptureJob(t.ownJob(source, "lit", { lighting: "Night", hideErrors: false }, { attach: true }), { socketPath: t.socketPath })).rejects.toThrow("attach makes no copy, so its recipe can't take lighting, hideErrors: false");
+      expect(t.built).toHaveLength(1);
+    });
+
+    it("puts an own script's custom script in place of its own of the same id, in a map with no MapScript.galaxy, as an effect-tour batch is", async () => {
+      const t = await setup();
+      await t.start();
+      const source = await t.ownMap("Batch", [12]);
+      await rm(path.join(source, "MapScript.galaxy"));
+      await writeFile(path.join(source, "Triggers"), withCustomScript(await readFile(path.join(source, "Triggers"), "utf8"), "FxTour", "void Fx_Init () {\n    // as made\n}", "Fx_Init"));
+      await runCaptureJob(t.ownJob(source, "batch", { customScript: { id: "FxTour", script: "void Fx_Init () {\n    // this run's\n}", init: "Fx_Init" } }), { socketPath: t.socketPath });
+
+      const [copy] = t.built;
+      expect(copy!.triggers).toContain("// this run's");
+      expect(copy!.triggers).not.toContain("// as made");
+      expect(copy!.mapScript).toBeUndefined();
+      // The batch's own map is left as it was made.
+      expect(await readFile(path.join(source, "Triggers"), "utf8")).toContain("// as made");
+    });
+
+    it("never merges waiting jobs that run their own script", async () => {
+      const hold = gate();
+      const t = await setup({ before: async (request) => (request.mapPath.includes("Other") ? hold.opened : undefined) });
+      await t.start();
+      const [other, clips] = [await t.map("Other"), await t.ownMap("Clips", [12])];
+      const blocker = runCaptureJob(t.job(other, "o", [40]), { socketPath: t.socketPath });
+      await until(() => t.calls.some((call) => call.startsWith("tour Other")));
+      const first = runCaptureJob(t.ownJob(clips, "a"), { socketPath: t.socketPath });
+      await until(queued(t.socketPath, 1));
+      const second = runCaptureJob(t.ownJob(clips, "b"), { socketPath: t.socketPath });
+      await until(queued(t.socketPath, 2));
+      hold.open();
+      const [, a, b] = await Promise.all([blocker, first, second]);
+
+      expect(t.calls.filter((call) => call.startsWith("tour Clips")).map((call) => call.replace(/-\w+\.SC2Map$/, ""))).toEqual(["tour Clips a", "tour Clips b"]);
+      expect([a.frames, b.frames]).toEqual([1, 1]);
+      expect(a.copy).not.toBe(b.copy);
+    });
   });
 
   it("closes the copies after a failing job, reports it in the status, and runs the next", async () => {
@@ -546,7 +704,7 @@ describe("the Editor Broker", () => {
       const t = await setup({ processes: true });
       await t.start();
       const foreign = t.spawnGame();
-      const base = t.job(await t.map("Alpha"), "a", [40]) as Extract<CaptureJob, { kind: "tour" }>;
+      const base = t.job(await t.map("Alpha"), "a", [40]);
       const result = await runCaptureJob({ ...base, settings: { ...base.settings, quitOtherGames: true } }, { socketPath: t.socketPath });
       expect(result.end).toBe("done");
       expect(t.quits).toEqual([`other ${foreign.pid}`, String(foreign.pid + 1)]);
@@ -573,7 +731,7 @@ describe("the Editor Broker", () => {
       await t.start();
       const [mission, alpha] = [await t.map("Mission"), await t.map("Alpha")];
       await testDocument(t, mission);
-      const base = t.job(alpha, "a", [40]) as Extract<CaptureJob, { kind: "tour" }>;
+      const base = t.job(alpha, "a", [40]);
       const result = await runCaptureJob({ ...base, settings: { ...base.settings, quitOtherGames: true } }, { socketPath: t.socketPath });
       expect(result.end).toBe("done");
       // The author's game first, for the hold; then the capture's own, once it is done.
@@ -642,7 +800,7 @@ describe("the Editor Broker", () => {
     it("is waited out by a quitOtherGames job, never stopped, and the job runs on the broker started after it", async () => {
       const t = await setup();
       await oldBroker(t.socketPath, 2);
-      const base = t.job(await t.map("Alpha"), "a", [40]) as Extract<CaptureJob, { kind: "tour" }>;
+      const base = t.job(await t.map("Alpha"), "a", [40]);
       const log: string[] = [];
       const result = await runCaptureJob({ ...base, settings: { ...base.settings, quitOtherGames: true } }, { socketPath: t.socketPath, start: () => t.start(), otherProtocolRetryMs: 20, log: (line) => log.push(line) });
       expect(result.end).toBe("done");

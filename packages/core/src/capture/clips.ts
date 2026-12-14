@@ -1,7 +1,7 @@
 // capture_clips (#221): films a test map's Clip Run (triggers/clip-run.ts) through the Editor
 // Broker with video on, then cuts the recording into one clip per Cue. The map is the clip copy
 // build_test_map writes beside a test map whose spec has clips, `<Name>-clips.SC2Map`, with its clip
-// list `<Name>-clips.json`. It is copied into `<cacheDir>/capture/maps/` (data errors hidden, and a
+// list `<Name>-clips.json`. The broker copies it into `<cacheDir>/capture/maps/` (data errors hidden, and a
 // lighting set when one is asked for), and filmed there with its own script, which saves the
 // ClipRun bank. The capture folder is `<the test map's folder>/clip-captures/<name>/`:
 //
@@ -14,16 +14,13 @@
 // web copy keep it, as AAC, and clips.json marks those clips `audio`.
 
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { requireCapability, type Host } from "../host/host.js";
-import { hostContext } from "../host/machine-config.js";
 import { type ClipList, clipFiles, readTestMapSpec } from "../map/build-test-map.js";
-import { CAPTURE_MAPS_FOLDER, type CaptureTourResult, type GameProcess } from "../plugins/plugin-api.js";
+import type { CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
 import type { ClipListing } from "../triggers/clip-run.js";
-import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
-import { galaxyString, hideErrorsDuringTest } from "./capture-copy.js";
 import { VIDEO_STOPS_FILE } from "./capture-tour.js";
 import { runBrokeredCapture } from "./editor-broker-client.js";
 import { parseVideoStops, type VideoTimeline } from "./effect-video.js";
@@ -177,38 +174,6 @@ export type CaptureClipsResult = {
 /** The recording's size, rate and HEVC quality, as the effect tour records (1600 wide, 30 fps, quality 0.9), with the game's sound. */
 const VIDEO = { width: 1600, fps: 30, quality: 0.9, audio: true } as const;
 
-/** The custom script that sets a lighting in the filmed copy. */
-const LIGHTING_SCRIPT_ID = "ClipCaptureLighting";
-const LIGHTING_INIT = "ClipCapture_LightingInit";
-
-/** Galaxy that sets `lighting` as the map starts and again a second later, after the map's own initialization triggers. */
-export function lightingScript(lighting: string): string {
-  return `bool ClipCapture_Lighting (bool testConds, bool runActions) {
-    GameSetLighting(${galaxyString(lighting)}, 0.0);
-    Wait(1.0, c_timeReal);
-    GameSetLighting(${galaxyString(lighting)}, 0.0);
-    return true;
-}
-
-void ${LIGHTING_INIT} () {
-    TriggerAddEventMapInit(TriggerCreate("ClipCapture_Lighting"));
-}`;
-}
-
-/** Copies the clip copy to `copy`, with data errors hidden during the run and `lighting` set if given. */
-async function writeFilmedCopy(map: string, copy: string, lighting: string | undefined): Promise<void> {
-  await rm(copy, { recursive: true, force: true });
-  await mkdir(path.dirname(copy), { recursive: true });
-  await cp(map, copy, { recursive: true });
-  await writeFile(path.join(copy, "MapInfo"), hideErrorsDuringTest(await readFile(path.join(copy, "MapInfo"))));
-  if (lighting === undefined) return;
-  const script = lightingScript(lighting);
-  const triggers = path.join(copy, "Triggers");
-  await writeFile(triggers, withCustomScript(existsSync(triggers) ? await readFile(triggers, "utf8") : undefined, LIGHTING_SCRIPT_ID, script, LIGHTING_INIT));
-  const mapScript = path.join(copy, "MapScript.galaxy");
-  await writeFile(mapScript, withCustomScriptInMapScript(await readFile(mapScript, "utf8"), LIGHTING_SCRIPT_ID, script, LIGHTING_INIT));
-}
-
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Films a test map's Clip Run and cuts one clip per Cue, as above. */
@@ -223,19 +188,17 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   const recordingDir = path.join(outputDir, "recording");
   const log = options.log ?? (() => undefined);
 
-  const copy = path.join(hostContext(options.host.machine).requirePath("cacheDir"), CAPTURE_MAPS_FOLDER, `${path.basename(map, ".SC2Map")} ${name}.SC2Map`);
-  await writeFilmedCopy(map, copy, options.lighting);
   if (list.clips.length === 0) throw new Error(`${listFile} lists no clips`);
   const longest = Math.max(...list.clips.map((clip) => clip.seconds));
   const capturedAt = new Date().toISOString();
   const result = await runBrokeredCapture(
     options.host,
     {
-      kind: "map",
-      source: copy,
+      kind: "capture",
+      source: map,
       label: `clips-${name}`,
-      copy: false,
-      bank: list.bank,
+      // The broker films a copy, with data errors hidden and the lighting set if one is asked for.
+      copy: { script: "own", bank: list.bank, ...(options.lighting !== undefined ? { lighting: options.lighting } : {}) },
       settings: {
         // A still of each clip's start, as recording/NN.jpg, at the stills' usual size and JPEG quality.
         frameDigits: 2,
@@ -252,8 +215,9 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     },
     { log, ...(options.onQueued ? { onQueued: options.onQueued } : {}), ...(options.signal ? { signal: options.signal } : {}) },
   );
-  // A copy that stopped early stays, to open and debug.
-  if (result.end === "done") await rm(copy, { recursive: true, force: true });
+  // The broker removed a copy that finished; one that stopped early stays, to open and debug. A
+  // clip capture never attaches, so the broker always made one.
+  const copy = result.copy!;
 
   const video = path.join(recordingDir, "video.mp4");
   const stops = path.join(recordingDir, VIDEO_STOPS_FILE);

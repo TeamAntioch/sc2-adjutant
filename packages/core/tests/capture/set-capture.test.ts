@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { captureSets, collateSheet } from "../../src/capture/set-capture.js";
 import { bareHost, loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
+import { writeMapInfo } from "../../src/terrain/write-map-info.js";
 import { closeTestBrokers, startTestBroker } from "../support/editor-broker.js";
 
 const studio = fileURLToPath(new URL("../fixtures/hosts/studio/", import.meta.url));
@@ -27,6 +28,7 @@ async function sheet() {
   const map = path.join(folder, "built", "cinematic-set-sheet.SC2Map");
   await mkdir(map, { recursive: true });
   await writeFile(path.join(map, "Triggers"), "<TriggerData/>");
+  await writeFile(path.join(map, "MapInfo"), writeMapInfo({ width: 64, height: 64, tilesetId: "Shakuras", fogType: "Dark", playableBounds: [8, 8, 56, 56], players: [] }));
   const manifest = path.join(folder, "built", "cinematic-set-sheet.manifest.json");
   const shots = [
     { stop: 1, setId: "corvette-bridge", setName: "Corvette Bridge", shot: 1, camera: "Wide Shot" },

@@ -9,7 +9,7 @@ import path from "node:path";
 
 import type { Host } from "../host/host.js";
 import type { CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
-import type { CaptureCopyOptions } from "./capture-copy.js";
+import type { GeneratedRecipe } from "./capture-copy.js";
 import { runBrokeredCapture } from "./editor-broker-client.js";
 
 /** A prefix (`capture-` by default) and the time in UTC, as the renders' folders are named. */
@@ -40,15 +40,15 @@ export async function refuseUsedFolder(outputDir: string, record: string, holds:
  */
 export async function runStopTour(
   host: Host,
-  request: { readonly source: string; readonly label: string; readonly copy: Omit<CaptureCopyOptions, "name">; readonly outputDir: string; readonly log: (line: string) => void; readonly onQueued?: (id: string) => void; readonly signal?: AbortSignal },
+  request: { readonly source: string; readonly label: string; readonly copy: GeneratedRecipe; readonly outputDir: string; readonly log: (line: string) => void; readonly onQueued?: (id: string) => void; readonly signal?: AbortSignal },
 ): Promise<CaptureTourResult & { readonly copy: string; readonly games: readonly GameProcess[]; readonly startedAt?: string }> {
   const result = await runBrokeredCapture(
     host,
     {
-      kind: "tour",
+      kind: "capture",
       source: request.source,
       label: request.label,
-      copy: request.copy,
+      copy: { script: "generated", ...request.copy },
       settings: { frameDigits: 2, recordKeys: ["x", "y"], width: 1600, quality: 85, startSeconds: 300, pressSpaceAfterSeconds: 30 },
       outputDir: request.outputDir,
     },
