@@ -20,8 +20,8 @@ describe("effectSegments", () => {
     const timeline = parseVideoStops("c1 2\n1 3\n2 5\n3 8\n4 10\nc2 13\n5 14\n6 16\n");
     const [first, second] = effectSegments(shots, timeline, 1.5);
     expect(first).toEqual({ effect: 0, base: 2 + BASE_AFTER_CUE, searchEnd: 5, end: 13 });
-    // The last effect's clip runs past its last stop by the frame's hold.
-    expect(second).toEqual({ effect: 1, base: 13 + BASE_AFTER_CUE, searchEnd: 14, end: 16 + 1.5 });
+    // The last effect's clip runs past its last stop by the frame's hold, open to its events after that.
+    expect(second).toEqual({ effect: 1, base: 13 + BASE_AFTER_CUE, searchEnd: 14, end: 16 + 1.5, open: true });
   });
 
   it("leaves out an effect none of whose stops were timed", () => {
@@ -102,6 +102,28 @@ describe("effectCut", () => {
     // An 8 s Death is cut 0.4 s before the next effect's reset Cue, as the copy is removed.
     expect(cut.spans[1]!.from).toBeCloseTo(21.6);
     expect(cut.spans[1]!.to).toBeCloseTo(27.3);
+  });
+
+  describe("for the last effect, which no reset Cue ends", () => {
+    const looping = { birth: 0, standShot: 0.5, standLoops: true, move: 0, death: 4, fast: false };
+    const own = [shot(1, 0, "stand"), shot(2, 0, "after-destroy"), shot(3, 0, "death")];
+    const events = [cue(3, 0, "attach"), cue(4, 0, "destroy"), cue(5, 0, "death")];
+
+    it("keeps a Death Cued after the last stop the watch noted", () => {
+      // The death frame's stop was missed; its Cue wasn't.
+      const stops = parseVideoStops("c1 10\nc3 11\n1 12.6\nc4 14.2\n2 14.9\nc5 22\n");
+      const cut = effectCut(effectSegments(own, stops, 1.5)[0]!, events, looping, stops);
+      expect(cut.spans.map((span) => span.parts)).toEqual([["attach"], ["destroy"], ["death"]]);
+      expect(cut.spans[2]!.from).toBeCloseTo(21.6);
+      expect(cut.spans[2]!.to).toBeCloseTo(30.3);
+    });
+
+    it("keeps all of a Destroy whose after-destroy stop was missed", () => {
+      const stops = parseVideoStops("c1 10\nc3 11\n1 12.6\nc4 14.2\n");
+      const cut = effectCut(effectSegments(own, stops, 1.5)[0]!, events, { ...looping, death: 0 }, stops);
+      expect(cut.spans.map((span) => span.parts)).toEqual([["attach"], ["destroy"]]);
+      expect(cut.spans[1]!.to).toBeCloseTo(15.45);
+    });
   });
 });
 

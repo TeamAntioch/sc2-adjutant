@@ -19,9 +19,10 @@ export { CLIP_QUALITY, type CutOptions } from "./video-cut.js";
 /**
  * One effect's place in the video, in seconds: `base` is a frame of the host on the pad before the
  * effect is attached; frames are searched from `base` to `searchEnd`, before the host moves; the
- * clip runs from `base` to `end`.
+ * clip runs from `base` to `end`. An `open` segment's end is its last stop's hold, not the next
+ * effect's reset Cue: the last effect placed, whose events can come after the last stop the watch noted.
  */
-export type EffectSegment = { readonly effect: number; readonly base: number; readonly searchEnd: number; readonly end: number };
+export type EffectSegment = { readonly effect: number; readonly base: number; readonly searchEnd: number; readonly end: number; readonly open?: true };
 
 /**
  * How long after its Cue an effect's base frame is. The tour Cues once the pad is reset and attaches
@@ -42,8 +43,8 @@ const RESET_WAIT = 0.5;
  * no previous one: its base is `leadIn(effect)` seconds before its first stop, the time the tour
  * spends from the attach to that frame, plus half the reset wait. The search ends at its stand
  * frame's stop (the host moves only after it), else its last stop; the clip ends at the next
- * effect's reset Cue (its base, without Cues), or `hold` after its own last stop. An effect with no
- * timed stop has no segment.
+ * effect's reset Cue (its base, without Cues), or `hold` after its own last stop, open then. An
+ * effect with no timed stop has no segment.
  */
 export function effectSegments(shots: readonly EffectShot[], timeline: VideoTimeline, hold: number, leadIn: (effect: number) => number = () => 4): EffectSegment[] {
   const effects = [...new Set(shots.map((shot) => shot.effect))].sort((a, b) => a - b);
@@ -71,8 +72,9 @@ export function effectSegments(shots: readonly EffectShot[], timeline: VideoTime
   }
   return placed.map((each, n) => {
     const next = placed[n + 1];
-    const end = next && next.effect === each.effect + 1 ? (next.reset ?? next.base) : each.last + hold;
-    return { effect: each.effect, base: each.base, searchEnd: Math.max(each.base, each.searchEnd), end: Math.max(each.searchEnd, end) };
+    const bounded = next !== undefined && next.effect === each.effect + 1;
+    const end = bounded ? (next.reset ?? next.base) : each.last + hold;
+    return { effect: each.effect, base: each.base, searchEnd: Math.max(each.base, each.searchEnd), end: Math.max(each.searchEnd, end), ...(bounded ? {} : { open: true as const }) };
   });
 }
 
@@ -123,7 +125,8 @@ const DESTROY_KEEP = 1.25;
  * Test Document runs them. A move whose end's Cue is missing ends `plan.move` after its start; an
  * event whose Cue is missing is left out. Without the attach's Cue (a recording made before the
  * tour Cued each event) the clip is the whole segment. Windows that touch are joined, and none
- * leaves the segment. A missile's or ribbon model's frames are searched through its move, where its
+ * leaves the segment, but an open one's end gives way to its events: a Death or Destroy Cued after
+ * the last stop the watch noted is kept whole. A missile's or ribbon model's frames are searched through its move, where its
  * trail is; others' up to the stand frame.
  */
 export function effectCut(segment: EffectSegment, cues: readonly EffectCue[], plan: Pick<EffectPlan, "birth" | "standShot" | "standLoops" | "move" | "death" | "fast">, timeline: VideoTimeline): EffectCut {
@@ -148,10 +151,11 @@ export function effectCut(segment: EffectSegment, cues: readonly EffectCue[], pl
   const dies = at.get("death");
   // The copy is removed and the next effect's pad reset a hold after the death frame, a long Death
   // cut short: the window ends before that reset's Cue.
-  if (plan.death > 0 && dies !== undefined) windows.push({ parts: ["death"], from: dies - LEAD, to: Math.min(dies + 2 * plan.death + TAIL, segment.end - LEAD) });
+  if (plan.death > 0 && dies !== undefined) windows.push({ parts: ["death"], from: dies - LEAD, to: segment.open ? dies + 2 * plan.death + TAIL : Math.min(dies + 2 * plan.death + TAIL, segment.end - LEAD) });
+  const end = segment.open ? Math.max(segment.end, ...windows.map((each) => each.to)) : segment.end;
   const spans: ClipSpan[] = [];
   for (const window of windows
-    .map((each) => ({ ...each, from: Math.max(segment.base, each.from), to: Math.min(segment.end, each.to) }))
+    .map((each) => ({ ...each, from: Math.max(segment.base, each.from), to: Math.min(end, each.to) }))
     .filter((each) => each.to > each.from)
     .sort((a, b) => a.from - b.from)) {
     const last = spans[spans.length - 1];
