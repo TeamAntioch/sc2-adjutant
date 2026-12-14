@@ -46,7 +46,7 @@ function outlineOf(reach: MissionTriggerReach, trigger: BlueprintTrigger, owner:
  * is, or an edit's, to outline it as it will be (tune_kept_triggers' dry run). Throws where it can't be read in the Editor's terms.
  */
 export function outlineKeptTriggerFrom(reach: MissionTriggerReach, id: string, triggers: MapTriggers, gameStrings: ReadonlyMap<string, string>): TriggerOutline {
-  const strings = stringTable(reach.files.triggerStrings);
+  const strings = triggers.stringTable();
   // Read as convert_triggers reads it, so it outlines as it will once converted.
   const { held } = recordConversionContext(reach.record?.entries ?? []);
   let trigger: BlueprintTrigger;

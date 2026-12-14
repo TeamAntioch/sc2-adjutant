@@ -107,7 +107,7 @@ export function keptCatalog(workspace: Workspace): KeptCatalog {
 type Package = {
   readonly dir: string;
   /** Its Triggers, MapScript and TriggerStrings, with the edits so far. */
-  triggers: MapTriggers;
+  model: MapTriggers;
   readonly names: ReadonlyMap<string, string>;
   /** GameStrings.txt per locale, by path in the package; a copied call's text is copied in each. */
   readonly gameStrings: Map<string, string>;
@@ -128,7 +128,7 @@ async function readPackage(dir: string): Promise<Package> {
   }
   return {
     dir,
-    triggers,
+    model: triggers,
     names: triggers.names(),
     gameStrings,
     placed: await packageContents(dir, new Set(["unit", "point", "camera", "region"])),
@@ -356,9 +356,9 @@ const wordsLine = (id: string): RegExp => new RegExp(`^(?<bom>\\uFEFF?)Param/(?<
 /** The placed object a ValueId parameter of each type names. */
 const PLACED_KINDS: Partial<Record<string, "unit" | "point" | "camera" | "region">> = { unit: "unit", point: "point", region: "region", camerainfo: "camera" };
 
-/** Applies one edit to `pkg.triggers` (and GameStrings for a removed or copied call), returning what changed. */
+/** Applies one edit to `pkg.model` (and GameStrings for a removed or copied call), returning what changed. */
 function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, target: Target, context: EditContext): string {
-  const triggers = pkg.triggers;
+  const triggers = pkg.model;
   const { root, inside } = triggers.keptBody(target.type, target.id);
   const holders = [root, ...inside];
   /** The call's line or the comment's, whichever `id` names; refused when, in an older map, a call and a comment there both have it. */
@@ -375,7 +375,7 @@ function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, ta
     case "set": {
       const param = among(inside, "Param", edit.param);
       if (!param) throw new Error(`${edit.param} isn't a parameter in ${target.name}`);
-      pkg.triggers = triggers.withParam(param, paramValue(triggers, param, param.id, edit.value, target, context));
+      pkg.model = triggers.withParam(param, paramValue(triggers, param, param.id, edit.value, target, context));
       return `${target.name}: parameter ${edit.param} set to ${JSON.stringify(edit.value)}`;
     }
     case "remove": {
@@ -383,7 +383,7 @@ function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, ta
       if (!line) throw new Error(`${edit.call} isn't a call or comment in ${target.name}`);
       refuseParamValue(line, edit.call, "removed");
       const { model, elements: removed } = triggers.withoutCall(line);
-      pkg.triggers = model;
+      pkg.model = model;
       // A removed text parameter's or text expression's words go too, in every locale.
       for (const [stringsFile, strings] of pkg.gameStrings) {
         let next = strings;
@@ -414,7 +414,7 @@ function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, ta
         const value = param.type === "Param" ? edit.set?.[param.id] : undefined;
         if (value !== undefined) values.set(param.id, paramValue(triggers, param, paramId(param.id), value, target, context));
       }
-      pkg.triggers = triggers.withCallCopied(line, after, ids, values);
+      pkg.model = triggers.withCallCopied(line, after, ids, values);
       // A copied text parameter's or text expression's words are copied under the new key, after the original's line.
       for (const [stringsFile, strings] of pkg.gameStrings) {
         let next = strings;
@@ -457,7 +457,7 @@ async function tuneKeptTriggersLocked(workspace: Workspace, blueprintPath: strin
   const compiled = new Set(record.entries.flatMap((entry) => (entry.kind === "trigger" ? [entry.id] : [])));
 
   const pkg = await readPackage(mapPackage);
-  const original = { triggers: pkg.triggers, gameStrings: new Map(pkg.gameStrings) };
+  const original = { model: pkg.model, gameStrings: new Map(pkg.gameStrings) };
   const catalog = keptCatalog(workspace);
   const libraries = await mapLibraries(workspace, pkg);
   const kept = blueprint.kept ?? [];
@@ -467,36 +467,36 @@ async function tuneKeptTriggersLocked(workspace: Workspace, blueprintPath: strin
   const texts = (): ReadonlyMap<string, string> => textKeys(pkg);
   parsed.forEach((edit, index) => {
     try {
-      const opened = pkg.triggers;
-      const target = resolveTarget(opened, pkg.names, kept, edit.trigger);
+      const current = pkg.model;
+      const target = resolveTarget(current, pkg.names, kept, edit.trigger);
       refuseCompiled(target, compiled);
       touched.set(elementKey(target.type, target.id), target);
       // By type and Id: an older map's trigger and function can share an Id.
       const galaxyKey = elementKey(target.type, target.id);
       if (!galaxies.has(galaxyKey)) {
         const galaxy = new ElementGalaxy(target, catalog, pkg.names, texts, libraries);
-        galaxy.check(original.triggers);
+        galaxy.check(original.model);
         galaxies.set(galaxyKey, galaxy);
       }
       const resolveTrigger = (name: string): string => {
-        const trigger = resolveTarget(opened, pkg.names, kept, name);
+        const trigger = resolveTarget(current, pkg.names, kept, name);
         if (trigger.type !== "Trigger") throw new Error(`${name} is a function, not a trigger`);
         return trigger.id;
       };
       changed.push(applyEdit(pkg, edit, target, { catalog, resolveTrigger, placed: pkg.placed }));
       // Rendered after each edit, so an edit that leaves the element unwritable is the one named.
-      pkg.triggers = galaxies.get(galaxyKey)!.splice(pkg.triggers);
+      pkg.model = galaxies.get(galaxyKey)!.splice(pkg.model);
     } catch (error) {
       throw new Error(`Edit ${index + 1} (${edit.op}): ${error instanceof Error ? error.message : String(error)}. Nothing was written`, { cause: error });
     }
   });
 
-  if (options.dryRun) return { changed, files: [], mapPackage, diffs: await dryRunDiffs(workspace, blueprintPath, [...touched.values()], original.triggers, pkg) };
+  if (options.dryRun) return { changed, files: [], mapPackage, diffs: await dryRunDiffs(workspace, blueprintPath, [...touched.values()], original.model, pkg) };
 
   // Only the files the edits changed, written together so the XML, the script and the strings never disagree.
   const candidates: readonly (readonly [string, string, string | undefined])[] = [
-    [TRIGGERS, pkg.triggers.triggers!, original.triggers.triggers],
-    [MAP_SCRIPT, pkg.triggers.script!, original.triggers.script],
+    [TRIGGERS, pkg.model.triggers!, original.model.triggers],
+    [MAP_SCRIPT, pkg.model.script!, original.model.script],
     ...[...pkg.gameStrings].map(([file, text]) => [file, text, original.gameStrings.get(file)] as const),
   ];
   const changedFiles = candidates.filter(([, text, was]) => text !== was).map(([file, text]) => [file, text] as const);
@@ -514,7 +514,7 @@ async function dryRunDiffs(workspace: Workspace, blueprintPath: string, targets:
   return targets.map((target) => {
     if (target.type !== "Trigger") return { trigger: target.name, diff: `${target.name} is a function: outline_trigger reads triggers, so its change isn't shown in the Editor's form` };
     try {
-      return { trigger: target.name, diff: outlineDiff(outlineKeptTriggerFrom(reach, target.id, was, reach.gameStrings), outlineKeptTriggerFrom(reach, target.id, now.triggers, now.gameStrings)) };
+      return { trigger: target.name, diff: outlineDiff(outlineKeptTriggerFrom(reach, target.id, was, reach.gameStrings), outlineKeptTriggerFrom(reach, target.id, now.model, now.gameStrings)) };
     } catch (error) {
       return { trigger: target.name, diff: `${target.name}: no Editor-form diff: ${error instanceof Error ? error.message : String(error)}` };
     }
@@ -529,8 +529,8 @@ export async function outlineKeptTrigger(workspace: Workspace, blueprintPath: st
   const blueprint = await parseMissionBlueprint(workspace, blueprintPath);
   const pkg = await readPackage(await missionMapPackage(blueprintPath));
   const record = await readCompileRecord(blueprintPath);
-  const file = pkg.triggers.file();
-  const target = resolveTarget(pkg.triggers, pkg.names, blueprint.kept ?? [], trigger);
+  const file = pkg.model.file();
+  const target = resolveTarget(pkg.model, pkg.names, blueprint.kept ?? [], trigger);
   const catalog = keptCatalog(workspace);
   const texts = textKeys(pkg);
   // The game's alone where the map's can't be read: the outline is still shown, the reason with it.
@@ -542,7 +542,7 @@ export async function outlineKeptTrigger(workspace: Workspace, blueprintPath: st
     const galaxy = new ElementGalaxy(target, catalog, pkg.names, () => texts, libraries);
     if (!record) throw new Error(`${blueprintPath} has no compile record yet: compile the Mission in place, or import its map, before tuning it`);
     refuseCompiled(target, new Set(record.entries.flatMap((entry) => (entry.kind === "trigger" ? [entry.id] : []))));
-    galaxy.check(pkg.triggers);
+    galaxy.check(pkg.model);
     names = galaxy.libraryNames;
   } catch (error) {
     reason = error instanceof Error ? error.message : String(error);
