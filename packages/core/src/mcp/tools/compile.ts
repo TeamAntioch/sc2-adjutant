@@ -37,7 +37,7 @@ import { MissionSchema, plain } from "./schemas.js";
 import { stageHint, insideWorkspace, defaultOutputDir, oneAtATime, readingMapToEdit } from "./mission-files.js";
 import { formatRunLogReport } from "../../host/game-run-report.js";
 import { closeAndAskAgain, describeHandoff, editorHasOpen, editorOpenText } from "./editor-handoff.js";
-import { TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "../../map/test-in-game.js";
+import { secondsLeft, testInGame } from "../../map/test-in-game.js";
 import { combatResults, testMission } from "../../map/test-mission.js";
 import { type CallContext } from "../call-context.js";
 import { BANK_FIXTURES_FOLDER } from "../../capture/bank-fixtures.js";
@@ -705,7 +705,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const built = await (plan.base !== undefined ? withPackageLock(plan.base, build) : build());
       const { map, buttons, clips, warnings } = built;
       const handoff = play
-        ? await testInGame(ctx.host, map, Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000)), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")
+        ? await testInGame(ctx.host, map, secondsLeft(started), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")
         : { automated: [], steps: [] };
       const lines = [`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`, ...describeClipMap(built), ...warnings.map((warning) => `Warning: ${warning}`), ...describeHandoff(handoff)];
       return ctx.reply(lines.join("\n"), {

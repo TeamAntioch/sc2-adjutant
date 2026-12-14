@@ -1,5 +1,5 @@
-// Testing a Mission in the game (test_mission) and reading back its combat tests (combat_results),
-// as structured results the MCP tools only format. A test run checks everything it can before it
+// Testing a Mission in the game (test_mission) and reading back its combat tests (combat_results)
+// (#242, ADR-0032), as structured results the MCP tools only format. A test run checks everything it can before it
 // compiles, so a refusal writes nothing; compiles the Mission in place; with combats, makes the
 // test copy (ADR-0029) under the same package lock as the compile, so no other compile lands
 // between; then hands the package, or the copy, to the Editor's Test Document.
@@ -8,7 +8,7 @@ import path from "node:path";
 
 import { bankReport } from "../capture/bank-report.js";
 import { missionBankFixture } from "../capture/bank-fixtures.js";
-import { hasKeptTerrain } from "../domain/mission-blueprint.js";
+import { type CombatTest, hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
 import { reportRunLogs, type RunLogReport } from "../host/game-run-report.js";
 import { type Host } from "../host/host.js";
 import { buildLayoutModel } from "../layout/layout-model.js";
@@ -20,7 +20,8 @@ import { type EditorDecisions } from "./editor-changes.js";
 import { EditorOpenError, refuseEditorOpen } from "./editor-refresh.js";
 import { missionMapPackage } from "./mission-package.js";
 import { withPackageLock } from "./package-lock.js";
-import { type Handoff, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./test-in-game.js";
+import { type PlacedCombat } from "../triggers/combat-test-triggers.js";
+import { type Handoff, secondsLeft, testInGame } from "./test-in-game.js";
 
 export type TestMissionOptions = {
   /** The machine, whose Host Adapter checks the Editor, runs Test Document and names the Banks and GameLogs folders. */
@@ -62,8 +63,13 @@ export type TestedMission = Pick<CompiledMission, "blueprint" | "warnings" | "pl
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** A combat test's places that can't be used, as a refusal's reason. */
-const placingProblems = (problems: readonly string[]): string => `a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`;
+/** Places the Blueprint's combats in the package's playable area; throws naming every place that can't be used. */
+async function placeOrThrow(blueprint: MissionBlueprint, mapPath: string): Promise<{ readonly combats: readonly CombatTest[]; readonly placed: PlacedCombat[] }> {
+  const combats = blueprint.tests?.combats ?? [];
+  const { placed, problems } = placeCombats(blueprint, combats, await combatBounds(blueprint, mapPath));
+  if (problems.length > 0) throw new Error(`a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
+  return { combats, placed };
+}
 
 /** The step for the author once the game runs a combat copy. */
 const WATCH_COMBATS = "Watch the fights if you like: they run by themselves, one after another, and combat_results reads each back as it ends. Quit the game once they're done.";
@@ -96,9 +102,7 @@ export async function testMission(workspace: Workspace, blueprintPath: string, o
       // The sides' unit types and places, checked before anything is compiled: the Blueprint's
       // own checks name an unknown type or place, and the places must be in the playable area.
       try {
-        const parsed = await parseMissionBlueprint(workspace, blueprintPath);
-        const { problems } = placeCombats(parsed, parsed.tests?.combats ?? [], await combatBounds(parsed, mapPath));
-        if (problems.length > 0) throw new Error(placingProblems(problems));
+        await placeOrThrow(await parseMissionBlueprint(workspace, blueprintPath), mapPath);
       } catch (error) {
         return refuse(`Not compiled; nothing was played: ${messageOf(error)}`);
       }
@@ -125,9 +129,7 @@ export async function testMission(workspace: Workspace, blueprintPath: string, o
       const compiled = await compileMission(workspace, blueprintPath, mapPath, { host, ...(options.decisions ? { decisions: options.decisions } : {}) });
       if (!fightCombats) return { ...compiled, combat: undefined };
       try {
-        const combats = compiled.blueprint.tests?.combats ?? [];
-        const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
-        if (problems.length > 0) throw new Error(placingProblems(problems));
+        const { combats, placed } = await placeOrThrow(compiled.blueprint, mapPath);
         return { ...compiled, combat: await makeCombatTestCopy(mapPath, missionDir, combats, placed) };
       } catch (error) {
         return { ...compiled, combat: { error: messageOf(error) } };
@@ -136,7 +138,7 @@ export async function testMission(workspace: Workspace, blueprintPath: string, o
     const { blueprint, warnings, placeholders, combat } = tested;
     if (combat && "error" in combat) return refuse(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${combat.error}`);
     // What is left of the request's time after the compile and its voice lines, for the Editor and the game.
-    const seconds = Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000));
+    const seconds = secondsLeft(started);
     const handoff = combat ? await testInGame(host, combat.manifest.copy, seconds, undefined, WATCH_COMBATS) : await testInGame(host, mapPath, seconds, fixture);
     // This run's game writes its logs when the author quits it, so what can be read now is the last Test Document run that quit.
     const previousRunLogs = !host.has("game.logsFolder")

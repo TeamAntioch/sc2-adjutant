@@ -1,6 +1,6 @@
 // Playing a compiled Map Package in the game through the Editor's Test Document, by the Host
 // Adapter where it can and as the author's steps where it can't: the hand-off of test_mission,
-// build_test_map and the capture tools.
+// build_test_map and the capture tools. In core since #242, so testMission can use it.
 
 import path from "node:path";
 import { EditorBusyError, runEditorAction } from "../capture/editor-broker-client.js";
@@ -19,8 +19,11 @@ export type Handoff = {
  * under an MCP client's usual 60 s request timeout. Test Document gets what the compile leaves,
  * but never less than the minimum, so a slow compile still gets a try.
  */
-export const TEST_BUDGET_SECONDS = 50;
-export const TEST_MIN_SECONDS = 15;
+const TEST_BUDGET_SECONDS = 50;
+const TEST_MIN_SECONDS = 15;
+
+/** What is left of the budget for Test Document, in seconds, for a request that began at `started` (Date.now()). */
+export const secondsLeft = (started: number): number => Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000));
 
 /**
  * Plays a compiled Map Package in the game through the Editor's Test Document: all of it by the
