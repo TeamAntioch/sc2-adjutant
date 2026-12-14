@@ -24,7 +24,7 @@ import { triggerStringNames } from "../../triggers/triggers-file.js";
 import { waveWarnings } from "../../triggers/wave-triggers.js";
 import { writeMapScript } from "../../triggers/write-map-script.js";
 import { triggerNameStrings, triggerTextStrings, writeStringsFile } from "../../triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../../triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../triggers/lower-trigger-document.js";
 import { TRIGGER_STRINGS } from "../editor-changes.js";
 import { refuseKeptScriptNames } from "../kept-references.js";
 import { GAME_STRINGS, MapCatalogs } from "../map-catalogs.js";

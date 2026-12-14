@@ -12,16 +12,16 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { compileMission } from "../../src/map/compile-mission.js";
 import { loadWorkspace, readMissionBlueprint } from "../../src/plugins/workspace.js";
 import { readMissionScript, scriptLines } from "../../src/script/name-script.js";
-import { writeTriggersXml as lowered } from "../../src/triggers/lower-trigger-document.js";
 import type { TriggerDocument } from "../../src/triggers/trigger-model.js";
+import { writeTriggersXml as old } from "../../src/triggers/write-triggers-xml.js";
 import { copyOf, tempFolder } from "../mcp/harness.js";
 
 const written = vi.hoisted(() => [] as TriggerDocument[]);
-vi.mock("../../src/triggers/write-triggers-xml.js", async (original) => {
-  const actual = await original<typeof import("../../src/triggers/write-triggers-xml.js")>();
+vi.mock("../../src/triggers/lower-trigger-document.js", async (original) => {
+  const actual = await original<typeof import("../../src/triggers/lower-trigger-document.js")>();
   return { ...actual, writeTriggersXml: (doc: TriggerDocument) => (written.push(doc), actual.writeTriggersXml(doc)) };
 });
-const { writeTriggersXml: old } = await vi.importActual<typeof import("../../src/triggers/write-triggers-xml.js")>("../../src/triggers/write-triggers-xml.js");
+const { writeTriggersXml: lowered } = await vi.importActual<typeof import("../../src/triggers/lower-trigger-document.js")>("../../src/triggers/lower-trigger-document.js");
 
 const workDir = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-lowering-"));
 afterAll(() => rm(workDir, { recursive: true, force: true }));

@@ -9,12 +9,7 @@ import { type GuiCall, type GuiParam, type GuiValue, type GuiVariable, LIBRARY_I
 import { ElementWriter, type MapTrigger } from "../mods/library-xml.js";
 import { blueprintTriggerXml, folderXml } from "./blueprint-triggers.js";
 import type { SubFunctionDef } from "./trigger-catalog.js";
-import { triggerCalls, triggerTree, type ParamValue, type TriggerCall, type TriggerDocument, type TriggerNode, type TriggerParam, type TriggerVariable } from "./trigger-model.js";
-
-/** A fixed value as the Editor writes it: a whole number with its `.0`. */
-export function formatFixed(value: number): string {
-  return Number.isInteger(value) ? value.toFixed(1) : String(value);
-}
+import { formatFixed, triggerCalls, triggerTree, type ParamValue, type TriggerCall, type TriggerDocument, type TriggerNode, type TriggerParam, type TriggerVariable } from "./trigger-model.js";
 
 /** The Editor's unit filter text, "<required>;<excluded>", "-" for an empty side ("-;Missile,Dead,Hidden"). */
 export function unitFilterValue(require: readonly string[], exclude: readonly string[]): string {

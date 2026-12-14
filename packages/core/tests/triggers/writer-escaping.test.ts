@@ -8,7 +8,7 @@ import type { FunctionDef } from "../../src/triggers/trigger-catalog.js";
 import type { ParamValue, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { galaxyString, writeMapScript } from "../../src/triggers/write-map-script.js";
 import { writeStringsFile } from "../../src/triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
 
 const SHOW: FunctionDef = {
   library: "Ntve",
@@ -47,11 +47,11 @@ describe("the trigger writers", () => {
     expect(() => writeMapScript({ mapName: "Escapes", triggers: doc({ ...ODD, link: { kind: "gamelink", gameType: "Unit", value: "a\tb" } }) })).toThrow(/control character/);
   });
 
-  it("XML-escape the values they write as element text", () => {
+  it("XML-escape the values they write as element text, a quote as the Editor writes one", () => {
     const xml = writeTriggersXml(odd);
-    expect(xml).toContain(`<Value>Say"&lt;&amp;&gt;</Value>`);
-    expect(xml).toContain(`<Value>Assets\\Textures\\a"b&amp;.dds</Value>`);
-    expect(xml).toContain(`<Value>Line"1&lt;2&gt;</Value>`);
+    expect(xml).toContain(`<Value>Say&quot;&lt;&amp;&gt;</Value>`);
+    expect(xml).toContain(`<Value>Assets\\Textures\\a&quot;b&amp;.dds</Value>`);
+    expect(xml).toContain(`<Value>Line&quot;1&lt;2&gt;</Value>`);
     expect(xml).toContain(`<Value>&quot;Talk&quot;&amp;&quot;</Value>`);
   });
 

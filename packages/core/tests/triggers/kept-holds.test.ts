@@ -11,7 +11,7 @@ import { CORE_PRIMITIVES, NTVE_FUNCTIONS as F } from "../../src/triggers/trigger
 import type { Trigger, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { elementOf, readTriggersFile } from "../../src/triggers/triggers-file.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
 
 const stealthRef = { id: "0000A002", name: "Stealth" };
 const opening: Trigger = {

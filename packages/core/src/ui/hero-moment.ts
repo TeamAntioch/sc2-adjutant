@@ -69,7 +69,7 @@ import { stableElementId } from "../triggers/trigger-builders.js";
 import type { FunctionDef } from "../triggers/trigger-catalog.js";
 import { galaxyIdentifier } from "../triggers/trigger-model.js";
 import { renderColor } from "../triggers/write-map-script.js";
-import { formatFixed as fx } from "../triggers/write-triggers-xml.js";
+import { formatFixed as fx } from "../triggers/trigger-model.js";
 import { CHOICE_PICKER_ID, SET_CHOICE_OPTION, SHOW_CHOICE_PICKER } from "./choice-picker.js";
 import { colorValue, defineUiComponent, IMAGE_FILE, inCinematicHelper, LookColor, type UiFunction, type UiLibraryContext } from "./ui-component.js";
 
