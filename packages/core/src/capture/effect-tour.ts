@@ -398,8 +398,13 @@ ${data.join("\n")}
 
 // Saves a Cue just before something its clip is cut by (none when cue is 0), for the watch to note
 // on the recording's timeline: only when the tour is recorded.
+// Two tests, not one: the Editor refuses !fxVideo, a const, joined to another with || ("Expected a
+// boolean expression").
 void FxTour_Cue(int cue) {
-    if (!fxVideo || (cue <= 0)) {
+    if (!fxVideo) {
+        return;
+    }
+    if (cue <= 0) {
         return;
     }
     BankValueSetFromInt(fxBank, "tour", "cue", cue);

@@ -214,13 +214,17 @@ describe("effectTourScript", () => {
     }
   });
 
-  it("parenthesises each comparison joined by || or &&, which Galaxy binds before the comparison (Expected a boolean expression)", () => {
-    for (const options of [{}, { video: true }]) {
-      const conditions = [...effectTourScript(batch, options).matchAll(/^\s*(?:if|while) \((.*)\) \{$/gm)].map((match) => match[1]!);
-      const joined = conditions.filter((condition) => /\|\||&&/.test(condition));
-      expect(joined.length).toBeGreaterThan(0);
-      for (const condition of joined) {
-        for (const operand of condition.split(/\s*(?:\|\||&&)\s*/)) expect(operand, condition).toMatch(/^!?[\w[\]]+$|^\(.*\)$/);
+  it("never joins a const bool to another test with || or &&, which the Editor refuses (Expected a boolean expression)", () => {
+    // Tried in the Editor on 2026-12-14: with const bool fxVideo, `fxVideo || (c <= 0)` and
+    // `!v || (c <= 0)` for a local v compile, but `!fxVideo || cue <= 0`, `(!fxVideo) || (c <= 0)`
+    // and `(fxVideo == false) || (c <= 0)` don't.
+    for (const options of [{}, { video: true }, { freeze: true }]) {
+      const script = effectTourScript(batch, options);
+      const consts = [...script.matchAll(/^const bool (\w+)/gm)].map((match) => match[1]!);
+      expect(consts).toContain("fxVideo");
+      const conditions = [...script.matchAll(/^\s*(?:if|while) \((.*)\) \{$/gm)].map((match) => match[1]!);
+      for (const condition of conditions.filter((each) => /\|\||&&/.test(each))) {
+        for (const name of consts) expect(condition).not.toMatch(new RegExp(`\\b${name}\\b`));
       }
     }
   });
@@ -276,7 +280,7 @@ describe("effectTourScript's Cues", () => {
   it("saves a Cue in bank FxTour's key cue only when the capture records video, and none numbered 0", () => {
     const script = effectTourScript(batch, { video: true });
     const cue = script.slice(script.indexOf("void FxTour_Cue(int cue) {"), script.indexOf("void FxTour_Shot("));
-    expect(cue).toContain("if (!fxVideo || (cue <= 0)) {\n        return;\n    }");
+    expect(cue).toContain("if (!fxVideo) {\n        return;\n    }\n    if (cue <= 0) {\n        return;\n    }");
     expect(cue).toContain('BankValueSetFromInt(fxBank, "tour", "cue", cue);\n    BankSave(fxBank);');
   });
 
