@@ -205,12 +205,28 @@ A rectangle of a map, in cells, that one in-game frame must show whole, with an 
 _Avoid_: Screenshot area, view, capture rect; "shot" for a cutscene's camera shot
 
 **Still Review**:
-The author judging versions of a map from the same Shots, captured on each version and laid side by side on a page published as an artifact, where they pick the best version per Shot, tag it and leave notes. A **set** fixes the Shots (`shots_for_zones` gives one per Zone); each **round** of it is one page (`build_still_review`), and its feedback (`record_still_feedback`) is shown beside each Shot in the next round. Every frame is checked against a reference capture first, so a frame of the wrong place (captured late, after the camera moved on) is left off the page and retaken.
+The author judging versions of a map from the same Shots, captured on each version and laid side by side on a page published as an artifact, where they give each Shot a verdict (good or needs work, or with several versions the best one), tags, a note and Marks. A **set** fixes the Shots (`shots_for_zones` gives one per Zone); each Review Round of it is one page (`build_still_review`), and its feedback (`record_still_feedback`) is shown beside each Shot in the next round. Every frame is checked against a reference capture first, so a frame of the wrong place (captured late, after the camera moved on) is left off the page and retaken.
 _Avoid_: Screenshot comparison, A/B page
+
+**Review Round**:
+One page of a Still Review or a Clip Review: every item of its set (a Shot or a Clip) shown for each version of the map, from the captures named for it, where the author gives each item a verdict, tags and a note. A later capture of a version fills the gaps an earlier one left. The next round of the set shows each item's feedback from the last, and a round that has feedback is never rebuilt.
+_Avoid_: Review page, pass, iteration
 
 **Mark**:
 A rectangle the author draws on a Still Review frame, with a note on what to do there ("move this so it hugs the cliff"). It is kept as fractions of the frame, so it sits on every version's frame of its Shot alike, and recorded with the ground it covers, in cells, through that Shot's camera on flat ground. It is not a Paint Region, though a Mark about a texture often becomes one, nor an Anchor, a named entity on the map.
 _Avoid_: Annotation, pin, region (for a Mark)
+
+**Capture Tour**:
+A capture copy of a map playing in the game, its script moving the camera and announcing each Stop in a bank, while the host watches the bank, takes a frame at each Stop and, when asked, records the game window with its Cues on the video's timeline. Shots, Clip Runs, effect tours, Exemplar captures and cinematic sets are all captured as Capture Tours. The tour ends when its script announces the end, the game quits, or no Stop comes in time.
+_Avoid_: Walkthrough, camera run, flythrough
+
+**Stop**:
+One moment of a Capture Tour, numbered from 1, that the host captures as one frame: the camera holds still for a set time after announcing it, and a frame taken after that hold may show the next place, so it is dropped as late.
+_Avoid_: Waypoint, step, frame (for the moment itself)
+
+**Cue**:
+A moment a recorded Capture Tour notes on its video's timeline without taking a frame, just before something worth timing (a Clip starting, an effect attaching), so the recording can be cut there. It is not a Mark, which the author draws on a Still Review frame.
+_Avoid_: Mark, marker, timestamp (for a Cue)
 
 **Combat Test**:
 A fight a Mission Blueprint declares in `tests.combats`: two sides, each a player's units at a place, fought a number of times in the game, each fight ending when one side has no unit left or a time limit passes, and passing when enough fights end as the author expects. It runs in a test copy of the Map Package whose triggers are the fights', never in the Mission's own package, and its results come back through a bank the copy saves (ADR-0029). It is not a route test, which walks the terrain without the game, nor an encounter, which is the Mission's own fight.
@@ -221,7 +237,7 @@ A floating panel in a test map with a button for each thing to try, whose descri
 _Avoid_: Cheat menu, test dialog, chat commands
 
 **Clip Run**:
-A trigger in a test map's clip copy that hides the Debug Menu and plays the spec's clips one after another, with no one at the keyboard, for a capture to film: each clip's setup, its camera, its number saved in a bank as `mark` and `stop`, what it sets off, and its length in real time, then `stop` -1 after the last. It runs only in the clip copy, `<Name>-clips.SC2Map` beside the test map, never in the test map the author plays.
+A trigger in a test map's clip copy that hides the Debug Menu and plays the spec's clips one after another, with no one at the keyboard, for a capture to film: each clip's setup, its camera, a Cue and a Stop for its number, what it sets off, and its length in real time, then the end of the Capture Tour after the last. A Clip Run is a Capture Tour. It runs only in the clip copy, `<Name>-clips.SC2Map` beside the test map, never in the test map the author plays.
 _Avoid_: Demo mode, autoplay, script run
 
 **Clip**:
@@ -229,7 +245,7 @@ One thing a test map's spec sets off for the camera, a few seconds long: a label
 _Avoid_: Test video, recording, take
 
 **Clip Review**:
-The author judging a test map's clips on a page published as an artifact, one card per clip with a looping video for each version of the map, with the game's sound when it was filmed with it, where they give each clip a verdict (good or needs work, or with several versions the best one), tags and a note. As in a Still Review, each **round** of a **set** is one page (`build_clip_review`, from `capture_clips` folders), and its feedback (`record_clip_feedback`) is shown under each clip in the next round. A version that lacks a clip's video shows a gap saying why.
+The author judging a test map's clips on a page published as an artifact, one card per clip with a looping video for each version of the map, with the game's sound when it was filmed with it, where they give each clip a verdict (good or needs work, or with several versions the best one), tags and a note. As in a Still Review, each Review Round of a **set** is one page (`build_clip_review`, from `capture_clips` folders), and its feedback (`record_clip_feedback`) is shown under each clip in the next round. A version that lacks a clip's video shows a gap saying why.
 _Avoid_: Video review, clip comparison, A/B page
 
 **Generating Zone**:
