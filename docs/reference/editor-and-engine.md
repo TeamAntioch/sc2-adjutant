@@ -135,6 +135,10 @@ Two binary files must agree with the rest of a package, or the game won't open t
 
   The Wings of Liberty calibration maps aren't kept on disk, so they weren't read. Another version is skipped until the formula is confirmed on it.
 
+## A negated const bool can't be joined with || or &&
+
+The Editor's script compiler refuses a negated `const bool` joined to another test with `||`, with "Expected a boolean expression". Tried in Test Document on 2026-12-14, with `const bool fxVideo = false;` and an `int c` parameter: `!fxVideo || cue <= 0`, `(!fxVideo) || (c <= 0)` and `(fxVideo == false) || (c <= 0)` failed, while `fxVideo || (c <= 0)`, `if (!fxVideo)` alone, and `!v || (c <= 0)` for a local `bool v = fxVideo` compiled. So generated Galaxy tests a const flag in an `if` of its own (the effect tour's `FxTour_Cue`, `packages/core/src/capture/effect-tour.ts`). `&&` wasn't tried and is avoided the same way.
+
 ## Test Document and MapScript.galaxy
 
 Test Document runs the map's `MapScript.galaxy` as it stands. Only an Editor save rebuilds it from `Triggers`. Deleting `MapScript.galaxy` to make the Editor regenerate it from the Triggers file's Custom Script made Test Document report "Script load failed: Core: a required object could not be found", and nothing ran.

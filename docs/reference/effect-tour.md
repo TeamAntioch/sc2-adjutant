@@ -2,7 +2,7 @@
 
 The effect tour films the game's effect models (`Assets/Effects`) in the game itself, for an effects gallery: the charge-ups, impacts and auras a mapper picks for an actor. A renderer can't do it. Blender with m3studio draws an effect's meshes but none of its particles, ribbons or lights. WhiteoutFlakes, the viewer behind the doodad thumbnails, lists SC2 effects as missing. Most of what an effect is, is particles.
 
-Code: `packages/core/src/capture/effect-tour.ts` (planning and the batch script) and `src/cli/effect-tour.ts` (the command).
+Code: `packages/core/src/capture/effect-tour.ts` (planning, the batch script, and the batches' lifecycle: making, filming and cutting them), `src/capture/effect-video.ts` (cutting a recording) and `src/cli/effect-tour.ts` (the command's arguments).
 
 ## Running it
 
@@ -38,12 +38,16 @@ Each clip is cut by phase (`effectCut` in `src/capture/effect-video.ts`) and its
 
 | Span | From | To |
 | --- | --- | --- |
-| `attach` | the base frame, the bare pad 0.8 s before the attach | the end of Birth, then 0.8 s of a looping Stand, or all of one that plays once |
-| `move` | 0.55 s before the host starts to move | 0.3 s after it stops |
-| `destroy` | 0.55 s before the plain `Destroy` | 1.25 s after it |
-| `death` | 0.55 s before Death is played on the fresh copy | 0.3 s after Death ends, or before the copy is removed if that is sooner |
+| `attach` | 0.5 s of bare pad before the attach | the end of Birth, then 0.8 s of a looping Stand, or all of one that plays once |
+| `move` | 0.4 s before the host starts to move | 0.3 s after it stops |
+| `destroy` | 0.4 s before the plain `Destroy` | 1.25 s after it |
+| `death` | 0.4 s before Death is played on the fresh copy | 0.3 s after Death ends, or 0.4 s before the next effect's reset if that is sooner, as the copy is removed then |
 
-Each event's time is reckoned from the stop of the frame that follows it, less that frame's waits in the script. A stop is noted up to about 0.45 s late, so each span opens that much early. Spans that touch are joined, and the manifest records each clip's spans under `cuts`, in seconds into `frames/video.mp4`.
+Each event's time is its Cue's. When the tour is recorded, the script saves the bank's `cue` key just before each event (`FxTour_Cue`), and the watch notes it on the video's timeline (`video-stops.txt`, `c<n>`). Cues 1 to the batch's count of effects are the effects' resets, the bare pad before each, which place each effect's segment of the recording. The events' Cues are numbered on from there, and `capture --video` records them in the batch's `manifest.json` under `cues`, with the hold it filmed with under `hold`. A Cue is noted up to a poll (0.1 s) late, more when a pass runs long; the move's start and the Destroy are Cued as a frame's hold ends, when the watch can still be finishing that frame's capture. So each span opens 0.4 s before its Cue. The attach opens 0.5 s early, as its first frame is the one the picks are scored against and has to show the bare pad; the tour waits a second on the bare pad before each attach when it records.
+
+A move whose end's Cue the watch missed ends the plan's move after its start, and an event whose Cue it missed is left out. A batch recorded before the tour Cued each event (2026-12) has no `cues` in its manifest: `recut` and `pick` cut each of its clips as its whole segment, from its reset to the next. Spans that touch are joined, and the manifest records each clip's spans under `cuts`, in seconds into `frames/video.mp4`.
+
+The script's waits (before each frame, on the bare pad, after the Destroy, before Death) are written once, in `effect-tour.ts` (`WAIT`), and no cut is reckoned from them; only the estimate of a batch's length (`batchSeconds`) reads them. Two margins in `effect-video.ts` lean on the bare pad's wait: the attach's 0.5 s opening fits inside its 1 s when recorded, and a recording with no Cues at all, from before the tour saved any, is placed by the 0.5 s it was then.
 
 The picked frames are searched in the clip's spans, so each one's time (its caption in `index.html`) is into the clip. For most effects the search runs to the stand frame, before the host moves. A missile, or a model with ribbons, forms its trail only while it moves, so its search runs through the move too, and two of its four picks are kept for the moving frames with the most new bright pixels. A plain change from the base frame can't find a trail there, since the camera pulls back and follows the host and the whole ground shifts.
 
@@ -55,12 +59,12 @@ A missile, and most ribbon models, draw nothing until they move, so their attach
 
 | | Size | Codec and quality | Where it is set |
 | --- | --- | --- | --- |
-| Recording, `frames/video.mp4` | 1600 × 900, the stills' size, up to 30 fps | HEVC, `AVVideoQualityKey` 0.9 | `VIDEO_SETTINGS` in `src/cli/effect-tour.ts`; the macOS host's recorder (`capture-tour.ts`) uses 0.9 when a request gives no `quality` |
+| Recording, `frames/video.mp4` | 1600 × 900, the stills' size, up to 30 fps | HEVC, `AVVideoQualityKey` 0.9 | `VIDEO_SETTINGS` in `src/capture/effect-tour.ts`; the macOS host's recorder (`capture-tour.ts`) uses 0.9 when a request gives no `quality` |
 | Clip, `clips/NNNN.mp4` | the recording's size | HEVC, `hevc_videotoolbox -q:v 90` | `CLIP_QUALITY` in `src/capture/effect-video.ts` |
 
 - **At quality 0.5, particles smeared away.** The 2026-11-23/24 run recorded at 1280 × 720 at `AVVideoQualityKey` 0.5, which came to about 83 kbps, and cut 960 × 540 clips at `-q:v 50`, about 72 kbps. Sparks and particles were lost in both. The stills, 1600 × 900 JPEGs at quality 85, were fine.
 - **1600 × 900 needs a Retina display.** The game window is 1280 points wide while it records (the macOS host's docs, "Watching the game"). On a display of 2 pixels a point that is 2560 pixels, scaled down to 1600. On a display of 1 pixel a point it is only 1280 pixels, scaled up, and the recorder logs `scaled up from 1280 pixels`. Keep the game window on the Retina display.
-- **The clips are encoded again, not copied.** A stream copy can start only at a keyframe. The recorder's keyframes come about 1.1 s apart, and its HEVC has B-frames. The bare pad before an attach can be as short as 0.3 s (the effect is attached a second after its Cue, and a Cue was noted up to half a second late when this was measured). So a copied clip would mostly start on the previous effect. At `-q:v 90` the second encode loses next to nothing more.
+- **The clips are encoded again, not copied.** A stream copy can start only at a keyframe. The recorder's keyframes come about 1.1 s apart, and its HEVC has B-frames. The bare pad a clip opens on before an attach is 0.5 s. So a copied clip would mostly start on the previous effect. At `-q:v 90` the second encode loses next to nothing more.
 - **The recorder writes a frame only when the window changes**, so a still scene costs little and size follows how much is moving, not the run's length alone.
 
 ### Sizes, as measured on 2026-11-24
