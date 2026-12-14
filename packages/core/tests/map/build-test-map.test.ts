@@ -261,6 +261,21 @@ describe("a test map", () => {
     expect(existsSync(path.join(map, "Base.SC2Data", "TriggerLibs"))).toBe(false);
   });
 
+  it("replaces the triggers of a base never compiled or saved in the Editor, which has no script", async () => {
+    const { spec, base, map } = await setup({ triggers: "replace" });
+    await rm(path.join(base, "MapScript.galaxy"));
+    await build(spec);
+    const script = await readFile(path.join(map, "MapScript.galaxy"), "utf8");
+    expect(script.match(/void InitMap/g)).toHaveLength(1);
+    expect(script).toContain("DebugTest_Init");
+  });
+
+  it("refuses to keep the triggers of a base with no script", async () => {
+    const { spec, base } = await setup();
+    await rm(path.join(base, "MapScript.galaxy"));
+    await expect(build(spec)).rejects.toThrow("has no MapScript.galaxy");
+  });
+
   it("goes into a map another script built when there is no base, the same each time", async () => {
     const { root, spec, map } = await setup();
     await build(spec);

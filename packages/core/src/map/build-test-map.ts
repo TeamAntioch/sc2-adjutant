@@ -110,7 +110,7 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   const source = plan.base ?? map;
   const replace = spec.triggers === "replace";
   const opened = await MapTriggers.openPackage(source);
-  if (opened.script === undefined) throw new Error(`${source} has no MapScript.galaxy: compile it, or save it in the Editor, first`);
+  if (!replace && opened.script === undefined) throw new Error(`${source} has no MapScript.galaxy: compile it, or save it in the Editor, first`);
   // Replaced, the map's triggers go: an empty Triggers, and a script with none that loads the libraries the map's did, so test code can call the map's mods.
   const base = replace ? opened.cleared(path.basename(map, ".SC2Map"), { keepLibraries: true }) : opened;
   const mapScript = base.script!;
