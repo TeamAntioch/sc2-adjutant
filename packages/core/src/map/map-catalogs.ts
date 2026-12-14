@@ -11,6 +11,7 @@ import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { buildMechanicGameData, type MechanicGameDataMade } from "../triggers/build-mission-triggers.js";
 import { catalogEntries } from "./catalog-entries.js";
 import { lightRegionOverride } from "./light-regions.js";
+import type { OwnershipPlan } from "./ownership-plan.js";
 import { compositeActorLines, compositeActors } from "./write-composite-actors.js";
 import { lightDataXml, mapLights } from "./write-lights.js";
 import { skyTerrainFields } from "./write-sky.js";
@@ -22,11 +23,17 @@ export const GAME_HOTKEYS = "enUS.SC2Data/LocalizedData/GameHotkeys.txt";
 /** One catalog entry, as its contributor wrote it, with its contributor. */
 type Entry = { readonly key: string; readonly text: string; readonly by: string };
 
+/** A strings file's value for one key, with its contributor. */
+type StringValue = { readonly value: string; readonly by: string };
+
+/** How the builder's catalog files are written: whole, or merged by entry beside the package's Kept ones. */
+export type CatalogsMode = "whole" | "by-entry";
+
 export class MapCatalogs {
   /** Each catalog file's entries, in the order they were added, by its path in the package as first spelled. */
   private readonly catalogs = new Map<string, Entry[]>();
   /** Each strings file's keys, in the order they were added, with who set each. */
-  private readonly stringFiles = new Map<string, Map<string, { readonly value: string; readonly by: string }>>();
+  private readonly stringFiles = new Map<string, Map<string, StringValue>>();
 
   /** The file as it was first spelled: the game reads its files in any case. */
   private spelled(file: string, files: Iterable<string>): string {
@@ -39,15 +46,11 @@ export class MapCatalogs {
    */
   addEntries(file: string, xml: string | readonly string[], by: string): void {
     const text = typeof xml === "string" ? xml : xml.join("\r\n");
-    this.add(file, `<Catalog>\r\n${text}\r\n</Catalog>`, by);
+    this.addCatalog(file, `<Catalog>\r\n${text}\r\n</Catalog>`, by);
   }
 
-  /** Adds the entries of `document`, a whole catalog file `by` wrote, to the catalog file `file`: as addEntries. */
+  /** Adds the entries of `document`, a whole catalog file `by` wrote, to the catalog file `file`, as addEntries does. */
   addCatalog(file: string, document: string, by: string): void {
-    this.add(file, document, by);
-  }
-
-  private add(file: string, document: string, by: string): void {
     const at = this.spelled(file, this.catalogs.keys());
     const entries = this.catalogs.get(at) ?? [];
     this.catalogs.set(at, entries);
@@ -61,11 +64,11 @@ export class MapCatalogs {
   /** Adds `by`'s strings to the strings file `file` (GameStrings.txt, GameHotkeys.txt) by key: a key another contributor set is refused. */
   addStrings(file: string, strings: Readonly<Record<string, string>>, by: string): void {
     const at = this.spelled(file, this.stringFiles.keys());
-    const keys = this.stringFiles.get(at) ?? new Map<string, { readonly value: string; readonly by: string }>();
+    const keys = this.stringFiles.get(at) ?? new Map<string, StringValue>();
     this.stringFiles.set(at, keys);
     for (const [key, value] of Object.entries(strings)) {
       const other = keys.get(key);
-      if (other) throw new Error(`${key} in ${at} is set by ${other.by} and by ${by}: a key has one writer`);
+      if (other) throw new Error(`${key} in ${at} is set by ${other.by} and by ${by}: a key has one writer, so give one of them another key`);
       keys.set(key, { value, by });
     }
   }
@@ -78,12 +81,12 @@ export class MapCatalogs {
 
   /**
    * The catalog files, each with every entry its contributors gave (a file added with none is
-   * written empty), as the ownership plan has them written: `whole` when the compile owns the
-   * package's catalogs, in CRLF lines as the Editor writes them, or `by-entry`, merged into the
+   * written empty), as the ownership plan has them written (catalogsMode): `whole` when the compile
+   * owns the Mission's data, in CRLF lines as the Editor writes them, or `by-entry`, merged into the
    * package's own beside its Kept entries (PackageOutput's "catalog"). A file in a folder of
    * GameData, which only the includes list loads, is merged by entry either way, as a mod's is.
    */
-  files(mode: "whole" | "by-entry"): MapCatalogFile[] {
+  files(mode: CatalogsMode): MapCatalogFile[] {
     return [...this.catalogs].map(([path, entries]) => {
       const whole = mode === "whole" && path.startsWith(GAME_DATA_DIR) && !path.slice(GAME_DATA_DIR.length).includes("/");
       const eol = whole ? "\r\n" : "\n";
@@ -92,6 +95,9 @@ export class MapCatalogs {
     });
   }
 }
+
+/** How the ownership plan has the map's catalogs written: whole when the compile owns the Mission's data, else by entry beside the Kept ones. */
+export const catalogsMode = (plan: Pick<OwnershipPlan, "owner">): CatalogsMode => (plan.owner("missionData") === "compile" ? "whole" : "by-entry");
 
 /** A catalog file the builder gives, for PackageOutput.write: its path in the package, content and kind. */
 export type MapCatalogFile = { readonly path: string; readonly content: string; readonly kind: "file" | "catalog" };

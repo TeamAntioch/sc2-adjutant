@@ -122,7 +122,7 @@ describe("writeMapPackage", () => {
 
     const componentList = await readFile(path.join(outputDir, "ComponentList.SC2Components"), "utf8");
     expect(componentList).toContain('<DataComponent Type="gada">GameData</DataComponent>');
-    await expect(readFile(path.join(outputDir, "Base.SC2Data", "GameData", "LightData.xml"), "utf8")).resolves.toBe("<Catalog/>");
+    await expect(readFile(path.join(outputDir, "Base.SC2Data", "GameData", "LightData.xml"), "utf8")).resolves.toBe(`<?xml version="1.0" encoding="utf-8"?>\r\n<Catalog>\r\n</Catalog>\r\n`);
     await expect(readFile(path.join(outputDir, "GameData.version"))).resolves.toBeDefined();
   });
 });

@@ -1,17 +1,26 @@
 // The map catalogs builder (src/map/map-catalogs.ts, ADR-0032): map-local catalog entries, strings
 // and hotkeys from named contributors, one writer per entry, written whole or by entry.
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
 
-import { MapCatalogs } from "../../src/map/map-catalogs.js";
+import { MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
+import { addCoreCosmetic, MapCatalogs } from "../../src/map/map-catalogs.js";
+
+const raw = JSON.parse(await readFile(new URL("../fixtures/terrain-test/blueprint.json", import.meta.url), "utf8")) as Record<string, unknown>;
 
 const TERRAIN_DATA = "Base.SC2Data/GameData/TerrainData.xml";
 
 describe("map catalogs", () => {
   it("refuses a texture set and the tileset override writing one CTerrain, naming both", () => {
+    // terrain-test is BelShirEx2: its lighting makes core override the tileset's CTerrain.
+    const blueprint = MissionBlueprintSchema.parse({ ...raw, lighting: "BelShirSunset" });
     const catalogs = new MapCatalogs();
-    catalogs.addEntries(TERRAIN_DATA, ['    <CTerrain id="BelShirEx2">', '        <Lighting value="BelShirSunset"/>', "    </CTerrain>"], "the tileset's CTerrain override");
-    expect(() => catalogs.addEntries(TERRAIN_DATA, ['    <CTerrain id="BelShirEx2">', '        <BlendTextures index="0" value="MarSaraPanels"/>', "    </CTerrain>"], "texture set metal")).toThrow(
-      "CTerrain:BelShirEx2 in Base.SC2Data/GameData/TerrainData.xml is written by the tileset's CTerrain override and by texture set metal: an entry has one writer",
+    addCoreCosmetic(catalogs, blueprint);
+    // A texture set's override, as textureSetTerrainEntries writes one, for a set named after the same tileset.
+    const textureSet = ['    <CTerrain id="BelShirEx2">', '        <BlendTextures index="0" value="MarSaraPanels"/>', "    </CTerrain>"];
+    expect(() => catalogs.addEntries(TERRAIN_DATA, textureSet, "the Blueprint's texture sets")).toThrow(
+      "CTerrain:BelShirEx2 in Base.SC2Data/GameData/TerrainData.xml is written by the tileset's CTerrain override and by the Blueprint's texture sets: an entry has one writer",
     );
   });
 
@@ -52,7 +61,7 @@ describe("map catalogs", () => {
     catalogs.addStrings(strings, { "DocInfo/Name": "Ember Reach" }, "core");
     catalogs.addStrings(strings, { "Behavior/Name/Glow": "Glow" }, "Mechanic mechanics.0");
     expect(() => catalogs.addStrings(strings, { "Behavior/Name/Glow": "Glow" }, "Mechanic mechanics.1")).toThrow(
-      "Behavior/Name/Glow in enUS.SC2Data/LocalizedData/GameStrings.txt is set by Mechanic mechanics.0 and by Mechanic mechanics.1: a key has one writer",
+      "Behavior/Name/Glow in enUS.SC2Data/LocalizedData/GameStrings.txt is set by Mechanic mechanics.0 and by Mechanic mechanics.1: a key has one writer, so give one of them another key",
     );
     expect(catalogs.strings(strings)).toEqual({ "DocInfo/Name": "Ember Reach", "Behavior/Name/Glow": "Glow" });
     expect(catalogs.strings("enUS.SC2Data/LocalizedData/GameHotkeys.txt")).toEqual({});

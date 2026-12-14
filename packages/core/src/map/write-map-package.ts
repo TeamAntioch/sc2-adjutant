@@ -23,7 +23,7 @@ import { boundsRegions, boundsWarnings } from "../triggers/beat-bounds.js";
 import { waveWarningRegions, waveWarnings } from "../triggers/wave-triggers.js";
 import { GAME_DATA_DIR } from "../domain/declared-content.js";
 import { assumedPlayableBounds, playableBounds, playableMarginWarnings } from "./map-bounds.js";
-import { addCoreCosmetic, addMechanicData, GAME_HOTKEYS, GAME_STRINGS, MapCatalogs } from "./map-catalogs.js";
+import { addCoreCosmetic, addMechanicData, catalogsMode, GAME_HOTKEYS, GAME_STRINGS, MapCatalogs } from "./map-catalogs.js";
 import { MAP_BOUNDS_ENTRY_NAME, type MapBoundsEntry, mapInfoBounds, maskMinimap, patchMapInfoBounds, planKeptBounds } from "./patch-map-info.js";
 import type { TriggerDocument } from "../triggers/trigger-model.js";
 import { type Script, scriptLines } from "../script/name-script.js";
@@ -104,8 +104,8 @@ export type WriteMapPackageOptions = {
   /** Replaces the triggers built from the blueprint (implies includeTriggers). */
   readonly triggers?: TriggerDocument;
   /**
-   * Extra catalog files written whole to Base.SC2Data/GameData, e.g. { "LightData.xml": "<Catalog>…" },
-   * each in place of the compile's file of that name. Given for a melee map, they replace its cosmetic catalogs.
+   * Extra catalog files for Base.SC2Data/GameData, e.g. { "LightData.xml": "<Catalog>…" }: their entries go in
+   * beside the compile's own, an entry it writes too refused. Given for a melee map, they replace its cosmetic catalogs.
    */
   readonly gameData?: Readonly<Record<string, string>>;
   /** The screenplay's parsed script, its voice files and their format in the package, .ogg unless given (required when the blueprint references a script). */
@@ -682,15 +682,10 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   }
   // The Blueprint's Declared Content's catalog entries, beside the compile's own (mission-declared.ts).
   if (declared) addDeclaredCatalogs(catalogs, declared);
-  // Written whole when the compile owns the package's catalogs, else merged by entry beside the Kept
-  // ones. A caller's own gameData files are written whole, in place of the builder's file of that name.
-  const catalogFiles = catalogs.files(plan.owner("doodadCatalogs") === "patch" ? "by-entry" : "whole");
-  for (const [fileName, content] of Object.entries(gameData)) {
-    const file = { path: `${GAME_DATA_DIR}${fileName}`, content, kind: "file" as const };
-    const at = catalogFiles.findIndex((other) => other.path.toLowerCase() === file.path.toLowerCase());
-    if (at >= 0) catalogFiles[at] = file;
-    else catalogFiles.push(file);
-  }
+  // A caller's own catalog files are a contributor too, by entry like the rest.
+  for (const [fileName, content] of Object.entries(gameData)) catalogs.addCatalog(`${GAME_DATA_DIR}${fileName}`, content, "the gameData option");
+  // Written whole when the compile owns the Mission's data, else merged by entry beside the Kept ones.
+  const catalogFiles = catalogs.files(catalogsMode(plan));
   const placedDoodadWarnings: string[] = [];
   const customData = plan.melee ? catalogFiles.map((file) => file.path.slice(GAME_DATA_DIR.length)).filter((fileName) => !MELEE_CATALOGS.has(fileName)) : [];
   if (customData.length > 0) throw new Error(`A melee map can't carry ${customData.join(", ")}: the Editor would call it Custom`);
