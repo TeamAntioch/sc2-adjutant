@@ -17,19 +17,14 @@ import { missionPackageMode, type MissionPackageMode } from "../domain/mission-p
 import { bindLikeOriginal, type CampaignLibrary } from "../plugins/plugin-api.js";
 import { rasterizeTerrain, type TerrainRasterizationResult, terrainHeightAt, terraceNotes } from "../terrain/rasterize.js";
 import type { Rot180 } from "../terrain/symmetry.js";
-import { buildMechanicGameData, buildMechanicWarnings, buildMissionGameData, buildMissionGameHotkeys, buildMissionGameStrings, buildMissionTriggers } from "../triggers/build-mission-triggers.js";
+import { buildMechanicGameData, buildMechanicWarnings, buildMissionTriggers } from "../triggers/build-mission-triggers.js";
 import { boundsFindings } from "../layout/bounds-checks.js";
 import { boundsRegions, boundsWarnings } from "../triggers/beat-bounds.js";
 import { waveWarningRegions, waveWarnings } from "../triggers/wave-triggers.js";
+import { GAME_DATA_DIR } from "../domain/declared-content.js";
 import { assumedPlayableBounds, playableBounds, playableMarginWarnings } from "./map-bounds.js";
+import { addCoreCosmetic, addMechanicData, GAME_HOTKEYS, GAME_STRINGS, MapCatalogs } from "./map-catalogs.js";
 import { MAP_BOUNDS_ENTRY_NAME, type MapBoundsEntry, mapInfoBounds, maskMinimap, patchMapInfoBounds, planKeptBounds } from "./patch-map-info.js";
-
-/** Core's game strings with the Mechanics' added; a Mechanic's key can't replace one of core's (DocInfo/Name, a trigger's text). */
-function mergeStrings(core: Readonly<Record<string, string>>, mechanics: Readonly<Record<string, string>>): Record<string, string> {
-  const clash = Object.keys(mechanics).find((key) => Object.hasOwn(core, key));
-  if (clash) throw new Error(`A Mechanic sets the game string ${clash}, which core already writes`);
-  return { ...core, ...mechanics };
-}
 import type { TriggerDocument } from "../triggers/trigger-model.js";
 import { type Script, scriptLines } from "../script/name-script.js";
 import { type Derive, machineDerive } from "../host/derive.js";
@@ -81,7 +76,7 @@ import { PackageOutput } from "./package-output.js";
 import { type OwnershipPlan, planOwnership } from "./ownership-plan.js";
 import { EquivalenceCheck } from "../mods/equivalence.js";
 import { replaceKeptLessRemovals } from "../mods/removals.js";
-import { declaredItemNames, doodadNameStrings, mergeDeclaredCatalogs, type MissionDeclared, writeDeclaredRest } from "./mission-declared.js";
+import { addDeclaredCatalogs, declaredItemNames, doodadNameStrings, type MissionDeclared, writeDeclaredRest } from "./mission-declared.js";
 import { CUTSCENES_DIR, packageFilesBelow } from "./kept-package.js";
 import { CONVERSATION_DATA, conversationItemNames, conversationParts, keptTriggersName, keptVoiceFile, orphanedParts, ownSounds, relinkCutscene, SOUND_DATA, voicedHere, withoutEntries } from "./mission-conversation.js";
 import { catalogModelAnims } from "../catalog/model-anims.js";
@@ -108,7 +103,10 @@ export type WriteMapPackageOptions = {
   readonly includeTriggers?: boolean;
   /** Replaces the triggers built from the blueprint (implies includeTriggers). */
   readonly triggers?: TriggerDocument;
-  /** Extra catalog files written to Base.SC2Data/GameData, e.g. { "LightData.xml": "<Catalog>…" }. */
+  /**
+   * Extra catalog files written whole to Base.SC2Data/GameData, e.g. { "LightData.xml": "<Catalog>…" },
+   * each in place of the compile's file of that name. Given for a melee map, they replace its cosmetic catalogs.
+   */
   readonly gameData?: Readonly<Record<string, string>>;
   /** The screenplay's parsed script, its voice files and their format in the package, .ogg unless given (required when the blueprint references a script). */
   readonly script?: { readonly script: Script; readonly audioDir: string; readonly voiceFormat?: VoiceFormat };
@@ -214,8 +212,7 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
     melee,
     triggers: triggerOverride = melee ? meleeInitializationTriggers() : undefined,
     includeTriggers: triggersRequested = triggerOverride !== undefined,
-    // A Mission's cosmetic catalogs come with its triggers; a melee map has the stock trigger, so they come here.
-    gameData = melee ? buildMissionGameData(blueprint, []) : {},
+    gameData = {},
     script: scriptRequested,
     cutscenes = {},
     cinematicLights = [],
@@ -346,8 +343,8 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   out.adoptObjects(blueprint.anchors.flatMap((anchor) => (anchor.editorId !== undefined ? [anchor.editorId] : [])));
   // A line with two voice files neither is known to be the placeholder of (host/voice-files.ts).
   const voiceWarnings: string[] = [];
-  // Whether the texture sets' CTerrain overrides go in TerrainData.xml: then the package needs its GameData component.
-  let writesTerrainData = false;
+  // The map-local catalogs, strings and hotkeys, by entry from each contributor (ADR-0032).
+  const catalogs = new MapCatalogs();
   if (plan.keptFiles.length > 0) out.keep(plan.keptFiles);
   if (besideKept) {
     const { zones, changes } = besideKept;
@@ -366,8 +363,9 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
       const keptOverrides = zones.keptSetTilesets.length && existsSync(terrainDataFile)
         ? catalogEntries(await readFile(terrainDataFile, "utf8")).filter((entry) => entry.className === "CTerrain" && entry.id !== undefined && zones.keptSetTilesets.includes(entry.id)).map((entry) => `    ${entry.text.trim()}`)
         : [];
-      out.write(TERRAIN_DATA, ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...zones.textureSetTerrain, ...keptOverrides, "</Catalog>", ""].join("\r\n"), "catalog");
-      writesTerrainData = true;
+      // Added even with none, so the file is merged and a dropped set's override goes.
+      catalogs.addEntries(TERRAIN_DATA, zones.textureSetTerrain, "the Blueprint's texture sets");
+      catalogs.addEntries(TERRAIN_DATA, keptOverrides, "the kept texture sets");
     }
     out.addChanges(changes);
     if (besideKept.hiddenCells) out.recordEntries([besideKept.hiddenCells]);
@@ -610,7 +608,6 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
 
   // Same order as an Editor-saved map's ComponentList.
   const components: { type: string; path: string; locale?: string }[] = [];
-  // Mechanics' catalogs come with the blueprint's triggers; explicit gameData wins on a clash.
   // Beside Kept terrain an unconverted conversation is the package's own, and the compile warns (compileMission).
   if (blueprint.screenplay.script && includeTriggers && !triggerOverride && !script && packageMode.conversation !== "kept") {
     throw new Error("The blueprint's screenplay references a script; pass `script` to writeMapPackage");
@@ -619,25 +616,16 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   // Beside Kept terrain the map's data is Kept Content, edited in place: the compile writes none.
   const compilesData = includeTriggers && !triggerOverride && plan.owner("missionData") === "compile";
   const mechanicData = compilesData ? buildMechanicGameData(blueprint) : [];
-  const gameDataFiles = Object.entries({
-    ...(compilesData ? buildMissionGameData(blueprint, mechanicData, cinematicLights) : {}),
-    ...(script && !conversation
-      ? { "ConversationData.xml": conversationDataXml(script.script), "SoundData.xml": soundDataXml(script.script, script.voiceFormat ?? DEFAULT_VOICE_FORMAT) }
-      : {}),
-    ...gameData,
-  });
-  // Each set's tileset lists its textures in a map-local CTerrain override, or the Editor swaps them for the tileset's own (ADR-0016).
-  if (textureSets) {
-    const entries = textureSetTerrainEntries(textureSets.plan);
-    const at = gameDataFiles.findIndex(([fileName]) => fileName === "TerrainData.xml");
-    if (at < 0) gameDataFiles.push(["TerrainData.xml", ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...entries, "</Catalog>", ""].join("\r\n")]);
-    else {
-      const [fileName, content] = gameDataFiles[at]!;
-      const end = content.lastIndexOf("</Catalog>");
-      if (end < 0) throw new Error("TerrainData.xml has no </Catalog> for the texture sets' CTerrain overrides to go before");
-      gameDataFiles[at] = [fileName, `${content.slice(0, end)}${entries.join("\r\n")}\r\n${content.slice(end)}`];
-    }
+  // Core's cosmetic data comes with the Blueprint's triggers; a melee map has the stock trigger, so it comes here unless the caller gives its own gameData.
+  if (compilesData) addCoreCosmetic(catalogs, blueprint, cinematicLights);
+  else if (melee && options.gameData === undefined) addCoreCosmetic(catalogs, blueprint);
+  addMechanicData(catalogs, mechanicData);
+  if (script && !conversation) {
+    catalogs.addCatalog(CONVERSATION_DATA, conversationDataXml(script.script), "the Screenplay's conversation");
+    catalogs.addCatalog(SOUND_DATA, soundDataXml(script.script, script.voiceFormat ?? DEFAULT_VOICE_FORMAT), "the Screenplay's conversation");
   }
+  // Each set's tileset lists its textures in a map-local CTerrain override, or the Editor swaps them for the tileset's own (ADR-0016).
+  if (textureSets) catalogs.addEntries(TERRAIN_DATA, textureSetTerrainEntries(textureSets.plan), "the Blueprint's texture sets");
   // A converted conversation goes into the Kept catalogs by entry, beside the package's other entries.
   const removedParts: string[] = [];
   if (conversation && script) {
@@ -661,9 +649,9 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
         named(entry.id) &&
         (options.previousRecord?.entries ?? []).some((recorded) => recorded.kind === "catalog-entry" && recorded.file === SOUND_DATA && recorded.id === entry.key),
     );
-    const written = carried.length > 0 ? conversation.soundData.replace("</Catalog>", `${carried.map((entry) => entry.text).join("\r\n")}\r\n</Catalog>`) : conversation.soundData;
-    out.write(CONVERSATION_DATA, conversation.conversationData, "catalog");
-    out.write(SOUND_DATA, written, "catalog");
+    catalogs.addCatalog(CONVERSATION_DATA, conversation.conversationData, "the converted conversation");
+    catalogs.addCatalog(SOUND_DATA, conversation.soundData, "the converted conversation");
+    catalogs.addEntries(SOUND_DATA, carried.map((entry) => entry.text), "the converted conversation's Sounds a Kept trigger names");
     for (const sound of stays) removedParts.push(`Kept the Sound ${sound}, which the conversation no longer plays, since a Kept trigger names it`);
     if (current) {
       if (sounds.length > 0) out.amend(SOUND_DATA, (text) => withoutEntries(text, new Set(sounds.map((sound) => `CSound:${sound}`))));
@@ -680,44 +668,34 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
     }
   }
   // The Blueprint's own doodads (custom-doodads.ts): their files at their storage paths, and a CModel
-  // and a CActorDoodad each (and a CTexture per swap), in the catalog file the compile writes, else merged by entry beside the Kept ones.
+  // and a CActorDoodad each (and a CTexture per swap).
   // Doodads a recipe makes from a model are the map's own, not the catalog's.
   const ownActors = new Set(compositeActors(blueprint).map((actor) => actor.id));
   // Only with the objects that place them: a terrain-only package has no use for them.
   const ownDoodads = includeObjects ? blueprint.doodads : [];
   if (ownDoodads.length > 0 && !options.doodadFiles) throw new Error(`${blueprint.id} declares doodads: pass their files (missionDoodadFiles) to writeMapPackage`);
   if (ownDoodads.length > 0) for (const file of options.doodadFiles ?? []) out.write(file.path, file.data);
-  const doodadEntries = ownDoodads.flatMap((doodad) => {
+  for (const doodad of ownDoodads) {
     const swaps = options.doodadSwaps?.get(doodad.id);
     if (doodad.swaps.length > 0 && !swaps) throw new Error(`${blueprint.id}'s doodad ${doodad.id} swaps textures: pass its swaps' slots (missionDoodadFiles) to writeMapPackage`);
-    return customDoodadEntries(doodad, swaps);
-  });
-  const clash = ownDoodads.find((doodad) => ownActors.has(doodad.id));
-  if (clash) throw new Error(`The Blueprint's doodad ${clash.id} has the id of a Composite's actor: give one of them another id`);
-  let writesDoodadData = false;
-  for (const [fileName, catalogName] of [["ModelData.xml", "Model"], ["ActorData.xml", "Actor"], ["TextureData.xml", "Texture"]] as const) {
-    const entries = doodadEntries.filter((entry) => entry.catalog === catalogName).map(entryXml);
-    if (entries.length === 0) continue;
-    // A file the compile writes whole has the CRLF lines of the rest of its catalogs.
-    const lines = entries.map((entry) => entry.replace(/\n/g, "\r\n"));
-    const at = gameDataFiles.findIndex(([name]) => name === fileName);
-    if (at >= 0) {
-      const [name, content] = gameDataFiles[at]!;
-      const end = content.lastIndexOf("</Catalog>");
-      if (end < 0) throw new Error(`${name} has no </Catalog> for the Blueprint's doodads to go before`);
-      gameDataFiles[at] = [name, `${content.slice(0, end)}${lines.join("\r\n")}\r\n${content.slice(end)}`];
-    } else if (plan.owner("doodadCatalogs") === "patch") {
-      out.write(`Base.SC2Data/GameData/${fileName}`, `<?xml version="1.0" encoding="utf-8"?>\n<Catalog>\n${entries.map((entry) => `${entry}\n`).join("")}</Catalog>\n`, "catalog");
-      writesDoodadData = true;
-    } else gameDataFiles.push([fileName, ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...lines, "</Catalog>", ""].join("\r\n")]);
+    for (const entry of customDoodadEntries(doodad, swaps)) catalogs.addEntries(`${GAME_DATA_DIR}${entry.catalog}Data.xml`, [entryXml(entry)], `the Blueprint's doodad ${doodad.id}`);
   }
   // The Blueprint's Declared Content's catalog entries, beside the compile's own (mission-declared.ts).
-  const writesDeclaredData = declared ? mergeDeclaredCatalogs(declared, gameDataFiles, out, plan.owner("doodadCatalogs") === "patch") : false;
+  if (declared) addDeclaredCatalogs(catalogs, declared);
+  // Written whole when the compile owns the package's catalogs, else merged by entry beside the Kept
+  // ones. A caller's own gameData files are written whole, in place of the builder's file of that name.
+  const catalogFiles = catalogs.files(plan.owner("doodadCatalogs") === "patch" ? "by-entry" : "whole");
+  for (const [fileName, content] of Object.entries(gameData)) {
+    const file = { path: `${GAME_DATA_DIR}${fileName}`, content, kind: "file" as const };
+    const at = catalogFiles.findIndex((other) => other.path.toLowerCase() === file.path.toLowerCase());
+    if (at >= 0) catalogFiles[at] = file;
+    else catalogFiles.push(file);
+  }
   const placedDoodadWarnings: string[] = [];
-  const customData = plan.melee ? gameDataFiles.map(([fileName]) => fileName).filter((fileName) => !MELEE_CATALOGS.has(fileName)) : [];
+  const customData = plan.melee ? catalogFiles.map((file) => file.path.slice(GAME_DATA_DIR.length)).filter((fileName) => !MELEE_CATALOGS.has(fileName)) : [];
   if (customData.length > 0) throw new Error(`A melee map can't carry ${customData.join(", ")}: the Editor would call it Custom`);
-  if (gameDataFiles.length > 0 || conversation || writesTerrainData || writesDoodadData || writesDeclaredData) {
-    for (const [fileName, content] of gameDataFiles) out.write(`Base.SC2Data/GameData/${fileName}`, content);
+  if (catalogFiles.length > 0) {
+    for (const file of catalogFiles) out.write(file.path, file.content, file.kind);
     components.push({ type: "gada", path: "GameData" });
   }
   // The doodads' names and the Declared Content's strings are localized text too.
@@ -913,29 +891,26 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
     out.write("MapScript.galaxy", withAuthored?.script ?? generated.script, "mapscript");
 
     const localized = "enUS.SC2Data/LocalizedData";
-    out.write(
-      `${localized}/GameStrings.txt`,
-      writeStringsFile(
-        mergeStrings(
-          {
-            // Beside Kept terrain the map's name and descriptions are the package's own.
-            ...(plan.owner("missionData") === "package"
-              ? {}
-              : { "DocInfo/Name": blueprint.title, "DocInfo/DescLong": blueprint.summary ?? blueprint.setting, "DocInfo/DescShort": blueprint.setting }),
-            ...triggerTextStrings(triggers),
-            ...withAuthored?.gameStrings[`${localized}/GameStrings.txt`],
-          },
-          triggerOverride || plan.owner("missionData") === "package" ? {} : buildMissionGameStrings(blueprint, mechanicData),
-        ),
-      ),
-      "strings",
+    // Core's game strings beside the Mechanics' (added with their catalogs), by key.
+    catalogs.addStrings(
+      GAME_STRINGS,
+      {
+        // Beside Kept terrain the map's name and descriptions are the package's own.
+        ...(plan.owner("missionData") === "package"
+          ? {}
+          : { "DocInfo/Name": blueprint.title, "DocInfo/DescLong": blueprint.summary ?? blueprint.setting, "DocInfo/DescShort": blueprint.setting }),
+        ...triggerTextStrings(triggers),
+        ...withAuthored?.gameStrings[GAME_STRINGS],
+      },
+      "the Mission's name and triggers",
     );
+    out.write(GAME_STRINGS, writeStringsFile(catalogs.strings(GAME_STRINGS)), "strings");
     out.write(`${localized}/TriggerStrings.txt`, writeStringsFile({ ...generated.names, ...withAuthored?.triggerStrings }), "strings");
     // A Blueprint trigger's words in another locale's GameStrings.
-    for (const [file, strings] of Object.entries(withAuthored?.gameStrings ?? {})) if (file !== `${localized}/GameStrings.txt`) out.write(file, writeStringsFile(strings), "strings");
-    const hotkeys = triggerOverride || plan.owner("missionData") === "package" ? {} : buildMissionGameHotkeys(blueprint, mechanicData);
+    for (const [file, strings] of Object.entries(withAuthored?.gameStrings ?? {})) if (file !== GAME_STRINGS) out.write(file, writeStringsFile(strings), "strings");
+    const hotkeys = catalogs.strings(GAME_HOTKEYS);
     if (Object.keys(hotkeys).length > 0) {
-      out.write(`${localized}/GameHotkeys.txt`, writeStringsFile(hotkeys), "strings");
+      out.write(GAME_HOTKEYS, writeStringsFile(hotkeys), "strings");
     }
   }
   if (script && (includeTriggers || conversation)) {

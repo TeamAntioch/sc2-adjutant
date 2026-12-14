@@ -5,7 +5,7 @@
 
 import { type KeptKind, type KeptReference, type MissionBlueprint, waveUnitAnchors } from "../domain/mission-blueprint.js";
 import { stableObjectId } from "../map/stable-object-id.js";
-import { regionIdForZone } from "../map/write-regions-xml.js";
+import { regionIdForZone } from "../map/region-ids.js";
 import { triggerVariable } from "./trigger-builders.js";
 import { NTVE_PRESETS as P } from "./trigger-catalog.js";
 import type { ParamValue, TriggerRef, TriggerVariable } from "./trigger-model.js";

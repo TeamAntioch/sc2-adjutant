@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
 import { expandDressing } from "../../src/dressing/expand-dressing.js";
-import { poolWaterId, t3WaterBuffer, waterDataXml, waterWarnings } from "../../src/map/write-water.js";
+import { t3WaterBuffer, waterDataXml, waterWarnings } from "../../src/map/write-water.js";
+import { poolWaterId } from "../../src/map/water-ids.js";
 import { rasterizeTerrain, terrainHeightAt } from "../../src/terrain/rasterize.js";
 import { writeCellAttribute } from "../../src/terrain/write-cell-attribute.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";

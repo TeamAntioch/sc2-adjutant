@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { getStockLight } from "../../src/catalog/light-catalog.js";
 import { lightXml, missionLightFields } from "../../src/map/write-lights.js";
 import { CrossingBlueprintSchema, crossingRaw, crossingScript } from "../support/workspaces.js";
-import { buildMissionGameData, buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
+import { missionGameData } from "../../src/map/map-catalogs.js";
+import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 
 const raw = crossingRaw;
@@ -48,7 +49,7 @@ describe("mission lights (DL-09)", () => {
   });
 
   it("puts the mission's lights in LightData.xml and points the tileset at its light", () => {
-    const files = buildMissionGameData(CrossingBlueprintSchema.parse(withLighting));
+    const files = missionGameData(CrossingBlueprintSchema.parse(withLighting));
     expect(files["LightData.xml"]).toContain('<CLight id="MoonDusk">');
     expect(files["TerrainData.xml"]).toContain('<Lighting value="MoonDusk"/>');
   });

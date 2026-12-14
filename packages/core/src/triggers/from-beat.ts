@@ -2,7 +2,7 @@
 // encounter only once a Beat has started (`fromBeat`), and meeting it then if it already holds.
 
 import type { EncounterStart, MissionBlueprint, OutcomeCondition } from "../domain/mission-blueprint.js";
-import { regionIdForZone } from "../map/write-regions-xml.js";
+import { regionIdForZone } from "../map/region-ids.js";
 import { NTVE_FUNCTIONS as F, NTVE_PRESETS as P } from "./trigger-catalog.js";
 import type { Trigger, TriggerCall, TriggerParam, TriggerRef, TriggerVariable } from "./trigger-model.js";
 import { call, callValue, compare, ifThen, ifTriggerOn, runTrigger, stableElementId, triggerVariable, turnOffCurrentTrigger, USER_PLAYER } from "./trigger-builders.js";

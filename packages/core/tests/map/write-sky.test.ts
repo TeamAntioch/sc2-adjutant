@@ -8,7 +8,7 @@ import { expandDressing } from "../../src/dressing/expand-dressing.js";
 import { hidesLowestLevel } from "../../src/catalog/tileset-sky.js";
 import { skyTerrainFields, skyWarnings } from "../../src/map/write-sky.js";
 import { rasterizeTerrain } from "../../src/terrain/rasterize.js";
-import { buildMissionGameData } from "../../src/triggers/build-mission-triggers.js";
+import { missionGameData } from "../../src/map/map-catalogs.js";
 
 // terrain-test: BelShirEx2 with a level-0 pit (`pit`) holding the anchor `plant_pit`.
 const raw = JSON.parse(await readFile(new URL("../fixtures/terrain-test/blueprint.json", import.meta.url), "utf8")) as Record<string, unknown>;
@@ -19,7 +19,7 @@ describe("sky (DL-14)", () => {
     const blueprint = parse({
       sky: { skybox: "Void_Skybox", hideLowestLevel: true, fog: { from: "Starship", color: [0, 0.675, 1], density: 0.2 } },
     });
-    const xml = buildMissionGameData(blueprint)["TerrainData.xml"]!;
+    const xml = missionGameData(blueprint)["TerrainData.xml"]!;
     expect(xml).toContain('<CTerrain id="BelShirEx2">');
     expect(xml).toContain('<FixedSkyboxModel value="Void_Skybox"/>');
     expect(xml).toContain('<HideLowestLevel value="1"/>');
@@ -34,7 +34,7 @@ describe("sky (DL-14)", () => {
   it("writes only what the blueprint sets", () => {
     expect(skyTerrainFields(parse({ sky: { skybox: "ShakurasSkyBox" } }))).toEqual(['        <FixedSkyboxModel value="ShakurasSkyBox"/>']);
     expect(skyTerrainFields(parse({}))).toEqual([]);
-    expect(buildMissionGameData(parse({}))["TerrainData.xml"]).toBeUndefined();
+    expect(missionGameData(parse({}))["TerrainData.xml"]).toBeUndefined();
   });
 
   it("copies a tileset's two sky layers, either overridable", () => {

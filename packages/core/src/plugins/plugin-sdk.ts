@@ -62,7 +62,7 @@ export { readM3MaterialTextures, readM3TexturePaths, type M3LayerSlot, type M3Ma
 export { readPng, type RgbaImage } from "../preview/read-png.js";
 export { exportGltfWithViewer, exportWithViewer, renderWithViewer, stageModel, type TexturePlacement, type ViewerRun, viewerRendererKey, WorkerPool } from "../host/whiteoutflakes.js";
 export { writeRgbaPng } from "../preview/write-png.js";
-export { regionIdForZone } from "../map/write-regions-xml.js";
+export { regionIdForZone } from "../map/region-ids.js";
 export { stableObjectId } from "../map/stable-object-id.js";
 export {
   behaviorLink,

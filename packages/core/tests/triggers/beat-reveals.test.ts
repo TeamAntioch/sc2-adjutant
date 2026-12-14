@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { compileMission } from "../../src/map/compile-mission.js";
-import { regionIdForZone } from "../../src/map/write-regions-xml.js";
+import { regionIdForZone } from "../../src/map/region-ids.js";
 import { loadWorkspace } from "../../src/plugins/workspace.js";
 import { keptMaskWarnings, revealShape, revealWarnings, widestCircleInside } from "../../src/triggers/beat-reveals.js";
 import { objectIdOf } from "../../src/triggers/kept-ids.js";

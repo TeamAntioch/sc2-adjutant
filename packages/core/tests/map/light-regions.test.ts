@@ -9,7 +9,7 @@ import { fingerprint } from "../../src/domain/compile-record.js";
 import { MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
 import { editorChanges } from "../../src/map/editor-changes.js";
 import { cellRegionWeights, LIGHTING_MAP, lightingMapTga, lightRegionOverride, lightRegionWarnings, regionFields, withTgaFooter } from "../../src/map/light-regions.js";
-import { buildMissionGameData } from "../../src/triggers/build-mission-triggers.js";
+import { missionGameData } from "../../src/map/map-catalogs.js";
 
 // terrain-test: BelShirEx2. Its Zones are replaced by a backdrop over the whole map and two
 // walkable Zones with 8 cells of rock between them: `west` (x 0-16) and `east` (x 24-32).
@@ -104,7 +104,7 @@ describe("lighting regions", () => {
     expect(lightingMapTga(parse())).toBeUndefined();
     expect(lightingMapTga(parse({ rock: 2 }))).toBeUndefined();
     expect(lightingMapTga(parse({ east: 3 }))).toBeUndefined();
-    expect(buildMissionGameData(parse())["LightData.xml"]).toBeUndefined();
+    expect(missionGameData(parse())["LightData.xml"]).toBeUndefined();
   });
 
   it("copies a region's ambient and directional colours from its `from`, knobs turned", () => {
@@ -141,7 +141,7 @@ describe("lighting regions", () => {
   });
 
   it("writes the regions as a map-local override of a stock Light holding only them", () => {
-    const xml = buildMissionGameData(parse({ east: 2, extra: { lighting: "BelShirSunset" } }))["LightData.xml"]!;
+    const xml = missionGameData(parse({ east: 2, extra: { lighting: "BelShirSunset" } }))["LightData.xml"]!;
     const light = /<CLight id="BelShirSunset">[^]*?<\/CLight>/.exec(xml)![0];
     expect(light).toContain('<LightRegions index="1">');
     expect(light).toContain('<DiffuseColor index="Key" value=');
@@ -151,7 +151,7 @@ describe("lighting regions", () => {
 
   it("writes the regions into the Blueprint's own Light when `lighting` is one of `lights`", () => {
     const blueprint = parse({ east: 2, extra: { lighting: "Dusk", lights: [{ id: "Dusk", from: "BelShirSunset", exposure: 1.2 }] } });
-    const xml = buildMissionGameData(blueprint)["LightData.xml"]!;
+    const xml = missionGameData(blueprint)["LightData.xml"]!;
     expect(xml.match(/<CLight /g)).toHaveLength(1);
     const light = /<CLight id="Dusk">[^]*?<\/CLight>/.exec(xml)![0];
     expect(light).toContain('<Param index="HDRExposure" value="1.200000"/>');

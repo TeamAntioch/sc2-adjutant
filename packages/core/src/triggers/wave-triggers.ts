@@ -10,7 +10,7 @@ import { DIFFICULTY_NAMES as DIFFICULTIES, isPlaced, type MissionBlueprint, wave
 import { buildLayoutModel, cellCentre, deepestCell, groundRoute, type LayoutModel, REFERENCE_SPEED, zonePoint } from "../layout/layout-model.js";
 import { expandPlacements } from "../map/expand-placements.js";
 import { assumedPlayableBounds, intersect, rectText } from "../map/map-bounds.js";
-import { regionIdForZone, type RegionSource, type WrittenRegion } from "../map/write-regions-xml.js";
+import { regionIdForZone, type RegionSource, type WrittenRegion } from "../map/region-ids.js";
 import { beatsDuring } from "./beat-bounds.js";
 import type { Point } from "../terrain/rasterize.js";
 import { beatStart } from "./beat-start.js";

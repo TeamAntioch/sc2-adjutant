@@ -17,6 +17,7 @@ import type { MissionBlueprint, WaterPool } from "../domain/mission-blueprint.js
 import { type TerrainRasterizationResult, terrainHeightAt } from "../terrain/rasterize.js";
 import { canonicalXml } from "../util/xml.js";
 import { catalogEntries } from "./catalog-entries.js";
+import { poolWaterId, WATER_NAME_BYTES } from "./water-ids.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CATALOG_PATH = path.resolve(__dirname, "../../data/water-types.json");
@@ -33,24 +34,8 @@ export function getStockWater(id: string): StockWater | undefined {
 /** The Mission's water types, which the Editor also saves once the author draws water. */
 export const WATER_DATA = "Base.SC2Data/GameData/WaterData.xml";
 
-const NAME_BYTES = 40;
+const NAME_BYTES = WATER_NAME_BYTES;
 const ENTRY_BYTES = NAME_BYTES + 16;
-
-/** The pool's own CWater id: its type plus the pool id in TitleCase ("Agria_TemplePit"). */
-export function poolWaterId(pool: WaterPool): string {
-  const suffix = pool.id
-    .split(/[-_]/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("");
-  const id = `${pool.type}_${suffix}`;
-  if (id.length >= NAME_BYTES) throw new Error(`Water pool ${pool.id}: CWater id ${id} is longer than ${NAME_BYTES - 1} characters`);
-  return id;
-}
-
-/** A pool's state as the triggers name it: "default" is the CWater's first state. */
-export function poolStateValue(pool: WaterPool, state: string): string {
-  return `${poolWaterId(pool)}|${state === "default" ? "[Default]" : state}`;
-}
 
 type Rect = [number, number, number, number];
 

@@ -18,14 +18,9 @@ import {
 import { enemyAiSettings, enemyPlayers } from "../ai/enemy-ai.js";
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { missionLight } from "../catalog/tileset-lights.js";
-import { getTilesetTextures, missionTextures } from "../catalog/tileset-textures.js";
 import { bySpeaker } from "../domain/character.js";
-import { compositeActorLines, compositeActors } from "../map/write-composite-actors.js";
-import { lightRegionOverride } from "../map/light-regions.js";
-import { lightDataXml, mapLights } from "../map/write-lights.js";
-import { skyTerrainFields } from "../map/write-sky.js";
-import { poolStateValue, waterDataXml } from "../map/write-water.js";
-import { regionIdForZone } from "../map/write-regions-xml.js";
+import { poolStateValue } from "../map/water-ids.js";
+import { regionIdForZone } from "../map/region-ids.js";
 import { mechanicContext } from "../plugins/mechanic-context.js";
 import { type CampaignLibrary, type Mechanic, type MechanicGameData, type MechanicTriggers, pluginMechanicEntries, runHook } from "../plugins/plugin-api.js";
 import type { Script, ScriptLine } from "../script/name-script.js";
@@ -2280,9 +2275,9 @@ function checkPrimitives(label: string, mechanic: Mechanic, hook: string, calls:
 export type MechanicGameDataMade = readonly { readonly data: MechanicGameData; readonly label: string }[];
 
 /**
- * Runs each Plugin Mechanic's buildGameData hook once, for one compile: pass the result to
- * buildMissionGameData, buildMissionGameStrings and buildMissionGameHotkeys, so the hooks run once
- * rather than once each, and nothing is kept between compiles.
+ * Runs each Plugin Mechanic's buildGameData hook once, for one compile: its catalogs, strings and
+ * hotkeys go to the map catalogs builder (map/map-catalogs.ts addMechanicData), and nothing is kept
+ * between compiles.
  */
 export function buildMechanicGameData(blueprint: MissionBlueprint): MechanicGameDataMade {
   const context = mechanicContext(blueprint);
@@ -2305,21 +2300,6 @@ export function buildMechanicWarnings(blueprint: MissionBlueprint): string[] {
   });
 }
 
-/** One table of strings or hotkeys from every Plugin Mechanic; two setting one key fails, naming both. */
-function pluginMechanicTable(made: MechanicGameDataMade, table: "strings" | "hotkeys"): Record<string, string> {
-  const merged: Record<string, string> = {};
-  const setBy = new Map<string, string>();
-  for (const { data, label } of made) {
-    for (const [key, value] of Object.entries(data[table] ?? {})) {
-      const clash = setBy.get(key);
-      if (clash) throw new Error(`Two Mechanics set the ${table === "strings" ? "game string" : "hotkey"} ${key}: ${clash} and ${label}`);
-      setBy.set(key, label);
-      merged[key] = value;
-    }
-  }
-  return merged;
-}
-
 function collectIds(doc: TriggerDocument): string[] {
   const ids: string[] = [];
   const visit = (call: TriggerCall): void => {
@@ -2336,64 +2316,4 @@ function collectIds(doc: TriggerDocument): string[] {
     triggerCalls(trigger).forEach(visit);
   }
   return ids;
-}
-
-const catalogFile = (body: readonly string[]): string =>
-  ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...body, "</Catalog>", ""].join("\r\n");
-
-/**
- * Map-local catalog files, keyed by GameData file name. Static setup lives here rather
- * than in map-init triggers so the Editor shows what the game shows. `cinematicLights` are the
- * Light ids the Mission's Cinematics switch to, so a Plugin's Light among them is written too.
- */
-export function buildMissionGameData(blueprint: MissionBlueprint, made: MechanicGameDataMade = buildMechanicGameData(blueprint), cinematicLights: readonly string[] = []): Record<string, string> {
-  const files: Record<string, string> = {};
-  const lights = lightDataXml(mapLights(blueprint, cinematicLights), lightRegionOverride(blueprint));
-  if (lights) files["LightData.xml"] = lights;
-  const water = waterDataXml(blueprint);
-  if (water) files["WaterData.xml"] = water;
-  const actors = compositeActors(blueprint);
-  if (actors.length > 0) files["ActorData.xml"] = catalogFile(compositeActorLines(actors));
-
-  // A palette's textures may come from other tilesets: override the blend textures whenever they differ.
-  const catalog = blueprintCatalog(blueprint);
-  const blend = blueprint.textures ?? (blueprint.texturePalette ? missionTextures(catalog, blueprint).filter(Boolean) : undefined);
-  const stock = getTilesetTextures(catalog, blueprint.tilesetId ?? "KorhalCityEx2");
-  const overridesTextures = blend !== undefined && blend.some((name, index) => name !== stock[index]);
-  const sky = skyTerrainFields(blueprint);
-  if (blueprint.lighting || overridesTextures || sky.length > 0) {
-    // Partial override of the stock tileset, as Kept maps can do for KorhalCityEx2.
-    const tileset = blueprint.tilesetId ?? "KorhalCityEx2";
-    files["TerrainData.xml"] = catalogFile([
-      `    <CTerrain id="${tileset}">`,
-      ...(blueprint.lighting ? [`        <Lighting value="${blueprint.lighting}"/>`] : []),
-      ...(overridesTextures ? blend : []).map((texture, index) => `        <BlendTextures index="${index}" value="${texture}"/>`),
-      ...sky,
-      "    </CTerrain>",
-    ]);
-  }
-
-  // Mechanics share catalog files, so collect their entries per file first.
-  const catalogs = new Map<string, string[]>();
-  const add = (fileName: string, lines: readonly string[]): void => {
-    catalogs.set(fileName, [...(catalogs.get(fileName) ?? []), ...lines]);
-  };
-  for (const { data } of made) {
-    for (const [fileName, lines] of Object.entries(data.catalogs ?? {})) add(fileName, lines);
-  }
-  for (const [fileName, lines] of catalogs) {
-    if (files[fileName]) throw new Error(`Two sources write ${fileName}`);
-    files[fileName] = catalogFile(lines);
-  }
-  return files;
-}
-
-/** Hotkeys for the Mechanics' buttons (GameHotkeys.txt). */
-export function buildMissionGameHotkeys(blueprint: MissionBlueprint, made: MechanicGameDataMade = buildMechanicGameData(blueprint)): Record<string, string> {
-  return pluginMechanicTable(made, "hotkeys");
-}
-
-/** Display names and tooltips for the Mechanics' map-local data (GameStrings.txt). */
-export function buildMissionGameStrings(blueprint: MissionBlueprint, made: MechanicGameDataMade = buildMechanicGameData(blueprint)): Record<string, string> {
-  return pluginMechanicTable(made, "strings");
 }
