@@ -830,6 +830,9 @@ export async function captureBatches(out: string, host: Host, { from, to, freeze
     const { cues: _, cuts: __, failedCuts: ___, ...rest } = made;
     const manifest: Manifest = { ...rest, hold: DEFAULT_HOLD, ...(video ? { cues: batch.cues } : {}) };
     await rm(framesDir, { recursive: true, force: true });
+    // Written before filming, so a run that stops part way (cancelled, a failed launch) leaves its
+    // recording the hold and Cues a later pick or recut cuts it by; written again with the cuts.
+    await writeManifest(dir, manifest);
     const started = Date.now();
     log(`${name}: filming ${manifest.effects.length} effects, ${manifest.shots.length} frames (about ${Math.ceil(batchSeconds(batch, options) / 60)} min once the game is up)`);
     const { frames, end, logs } = await runCaptureTour(host, {

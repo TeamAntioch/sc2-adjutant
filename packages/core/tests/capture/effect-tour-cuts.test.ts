@@ -7,10 +7,25 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { captureBatches, failureLines, pickBatches, planEffectBatch, recutBatches, type RunFailures, type TourEffect } from "../../src/capture/effect-tour.js";
 import { cutEffect } from "../../src/capture/effect-video.js";
+
+// A tour that films into its frames/ what `filmed` holds, then fails, as a cancelled one does.
+const tourRun = vi.hoisted(() => ({ filmed: new Map<string, string>() }));
+vi.mock("../../src/capture/capture-tour-run.js", async (original) => {
+  const { mkdir: makeDir, writeFile: write } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  return {
+    ...(await original<typeof import("../../src/capture/capture-tour-run.js")>()),
+    runCaptureTour: async (_host: unknown, run: { readonly outputDir: string }) => {
+      await makeDir(run.outputDir, { recursive: true });
+      for (const [file, text] of tourRun.filmed) await write(join(run.outputDir, file), text);
+      throw new Error("the capture was cancelled");
+    },
+  };
+});
 
 // It lists VideoToolbox among its encoders, for the cutter to pick. The probe gets a black frame and
 // a white one, so each effect has one picked frame; a clip gets half its bytes, then the rest unless
@@ -160,6 +175,24 @@ describe.skipIf(process.platform === "win32")("cutting an effect tour's batches"
     expect((await manifest(dir)).failedCuts).toEqual([1]);
     expect(await readFile(path.join(dir, "index.html"), "utf8")).not.toContain("clips/0002.mp4");
     expect([...failures.get("batch-01")!].map((each) => each.effect)).toEqual([1]);
+  });
+
+  it("capture --video that fails part way leaves the manifest its Cues and hold, so a later pick cuts each event", async () => {
+    process.env["FAKE_FFMPEG_FAIL"] = "";
+    await filmBatch("batch-02", true);
+    const dir = path.join(tour, "batch-02");
+    for (const file of ["video.mp4", "video-stops.txt"]) tourRun.filmed.set(file, await readFile(path.join(dir, "frames", file), "utf8"));
+    // As make left it: no hold, no Cues, not filmed.
+    const { cues: _, hold: __, ...made } = JSON.parse(await readFile(path.join(dir, "manifest.json"), "utf8")) as Record<string, unknown>;
+    await writeFile(path.join(dir, "manifest.json"), JSON.stringify(made));
+    await rm(path.join(dir, "index.html"));
+
+    const settings = { from: 2, to: 2, freeze: false, video: true, redo: false, quitOtherGames: false, ...quiet };
+    await expect(captureBatches(tour, undefined as unknown as Parameters<typeof captureBatches>[1], settings, new Map())).rejects.toThrow(/cancelled/);
+    expect(await manifest(dir)).toMatchObject({ hold: 1.5, cues: expect.any(Array) });
+
+    await pickBatches(tour, { from: 2, to: 2, ...quiet }, new Map());
+    expect((await manifest(dir)).cuts[0]!.spans.map((span) => span.parts)).toEqual([["attach"], ["move"], ["destroy"]]);
   });
 
   it("capture --video cuts a filmed batch's missing clips again from its recording, without filming it", async () => {
