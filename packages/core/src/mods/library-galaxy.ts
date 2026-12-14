@@ -107,7 +107,7 @@ export type GameLibrary = {
    * `lv_artanis`) and its type where it can be read. The game's library data holds none.
    */
   readonly variables?: Readonly<Record<string, LibraryVariable>>;
-  /** Why every call into this library is refused (library-reach.ts): its mod's package can't be read, or another mod's library has its id. A clause: "the library Cmpn of the mod cmpn-story can't be read: …". */
+  /** Why every call into this library is refused (library-reach.ts): its mod's package can't be read, another mod's library has its id, or it is the Campaign Mod's and the map doesn't load the mod (missionLibraries). A clause: "the library Cmpn of the mod cmpn-story can't be read: …". */
   readonly refused?: string;
   /** A mod library's functions whose definition can't be read (library-reach.ts), with why: a call to one is refused naming it. */
   readonly unreadable?: Readonly<Record<string, string>>;

@@ -134,7 +134,12 @@ async function readPackage(dir: string): Promise<Package> {
   };
 }
 
-/** The libraries the map's Kept triggers can call: the game's, and those of the Workspace mods its DocumentInfo depends on. */
+/**
+ * The libraries the map's Kept triggers can call: the game's, and those of the Workspace mods its
+ * DocumentInfo depends on. Not missionLibraries, which reads the Blueprint's dependencies: tuning
+ * rewrites the package as the Editor saved it, whose Kept triggers were written against the
+ * dependencies it holds, which may not be the Blueprint's until the next compile writes them.
+ */
 const mapLibraries = async (workspace: Workspace, pkg: Package): Promise<Readonly<Record<string, GameLibrary>>> => librariesInReach(workspace, await readDependencies(pkg.dir));
 
 /** The text parameters' string keys that GameStrings gives text, in any locale: a text parameter without one is empty. */

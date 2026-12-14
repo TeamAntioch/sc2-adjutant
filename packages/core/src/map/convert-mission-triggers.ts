@@ -34,7 +34,7 @@ import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
 import { CORE_PRIMITIVES } from "../triggers/trigger-catalog.js";
 import { elementKey, readTriggersFile, triggerStringNames } from "../triggers/triggers-file.js";
 import { TRIGGER_STRINGS } from "./editor-changes.js";
-import { missionLibraries } from "./compile-mission.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import { missionMapPackage, readCompileRecord } from "./mission-package.js";
 
 export type ConvertMissionTriggersOptions = {
@@ -704,7 +704,7 @@ export async function convertMissionTriggers(workspace: Workspace, blueprintPath
   const listed = new Set((blueprint.triggers ?? []).map((each) => each.toLowerCase()));
   const { converted: triggers, refused: refusedTriggers, functions, globals, comments, folders, presets, records, customScripts } = convertKeptTriggers(files, {
     ...(asked ? { triggers: asked } : {}),
-    libraries: given ?? (await missionLibraries(workspace, blueprint.dependencies ?? [])),
+    libraries: given ?? (await missionLibraries(workspace, blueprint)),
     ...recordConversionContext(record.entries),
     authored: await readAuthoredTriggers(blueprint, blueprintPath),
     fileTaken: (file) => listed.has(file) || existsSync(path.join(dir, ...file.split("/"))),

@@ -328,6 +328,8 @@ Where two counts are known, either one passes. Two natives have two FunctionDefs
 
 Every call the compile's template engine writes for a function in the data passes the check (`tests/mods/game-library-calls.test.ts`). The one exception is Declare Next Town: its template in the data is `AIDeclareTown(` and nothing more, so the engine writes an unclosed call for it. The Editor fixtures in `tests/fixtures/editor-triggers/` have no wrong counts either (`tests/triggers/native-calls.test.ts`), and the reference Missions' golden has no findings.
 
+A call into a library in reach that is refused is reported once per library, at its first call, with why. The Campaign Mod's library is refused for a map whose Blueprint doesn't load the mod, the same scope the compile, `check` and `search_trigger_functions` read (`missionLibraries`), and a Workspace mod's library is refused when its package can't be read or another mod's library has its id.
+
 ### What it leaves alone
 
 - A function the script defines, and every library's `lib<X>_InitLib`.

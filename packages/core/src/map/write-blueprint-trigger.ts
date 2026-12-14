@@ -25,7 +25,7 @@ import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
 import { CORE_PRIMITIVES } from "../triggers/trigger-catalog.js";
 import { readTriggersFile, triggerStringNames } from "../triggers/triggers-file.js";
 import { xmlAttribute, type XmlNode } from "../util/xml.js";
-import { missionLibraries } from "./compile-mission.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import { enUSFirst, fileSlug, gameStringsFiles } from "./convert-mission-triggers.js";
 import { TRIGGER_STRINGS } from "./editor-changes.js";
 import { missionMapPackage, readCompileRecord } from "./mission-package.js";
@@ -196,7 +196,7 @@ export async function missionTriggerReach(workspace: Workspace, blueprintPath: s
     ...(authored.customScripts ?? []).map(({ item }) => `CustomScript/${item.id}`),
   ]);
   const kept = [...libraryItems(files.triggers)].filter(([key]) => !compiled.has(key) && !owned.has(key)).map(([, item]) => item);
-  return { blueprint, authored, libraries: await missionLibraries(workspace, blueprint.dependencies ?? []), files, gameStrings, record, compiled, kept };
+  return { blueprint, authored, libraries: await missionLibraries(workspace, blueprint), files, gameStrings, record, compiled, kept };
 }
 
 /**
