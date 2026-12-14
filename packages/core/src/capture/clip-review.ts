@@ -20,7 +20,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { clipReviewPage } from "./clip-review-page.js";
-import { checkCaptureName } from "./stop-tour.js";
+import { checkCaptureName } from "./capture-tour-run.js";
 
 /** The verdict that says no version is better than the first, with several versions. */
 export const NO_CHANGE = "no-change";

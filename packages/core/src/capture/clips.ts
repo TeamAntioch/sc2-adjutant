@@ -19,12 +19,10 @@ import path from "node:path";
 
 import { requireCapability, type Host } from "../host/host.js";
 import { type ClipList, clipFiles, readTestMapSpec } from "../map/build-test-map.js";
-import type { CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
+import type { RunLogReport } from "../host/game-run-report.js";
+import type { CaptureTourResult } from "../plugins/plugin-api.js";
 import type { ClipListing } from "../triggers/clip-run.js";
-import { VIDEO_STOPS_FILE } from "./capture-tour.js";
-import { runBrokeredCapture } from "./editor-broker-client.js";
-import { parseVideoStops, type VideoTimeline } from "./effect-video.js";
-import { checkCaptureName, defaultName, refuseUsedFolder } from "./stop-tour.js";
+import { checkCaptureName, defaultName, refuseUsedFolder, runCaptureTour, type VideoTimeline } from "./capture-tour-run.js";
 import { cutEach, type CutOptions, encodeClip, hasAudio, posterFrame, type Span, videoSeconds } from "./video-cut.js";
 
 /**
@@ -153,6 +151,8 @@ export type CaptureClipsOptions = {
   readonly lighting?: string;
   /** Quit games the tool didn't start instead of refusing, for an unattended run. */
   readonly quitOtherGames?: boolean;
+  /** The Workspace's root, whose known-error list the game's logs are read against. */
+  readonly workspaceRoot?: string;
   readonly log?: (line: string) => void;
   readonly onQueued?: (id: string) => void;
   readonly signal?: AbortSignal;
@@ -168,7 +168,8 @@ export type CaptureClipsResult = {
   readonly failed: readonly string[];
   /** The copy that was filmed: removed after a run that finished, kept to debug one that ended early. */
   readonly copy: string;
-  readonly run: { readonly games: readonly GameProcess[]; readonly startedAt?: string };
+  /** The game's logs for this run, read after it quit (host/game-run-report.ts). */
+  readonly logs: RunLogReport;
 };
 
 /** The recording's size, rate and HEVC quality, as the effect tour records (1600 wide, 30 fps, quality 0.9), with the game's sound. */
@@ -191,38 +192,34 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   if (list.clips.length === 0) throw new Error(`${listFile} lists no clips`);
   const longest = Math.max(...list.clips.map((clip) => clip.seconds));
   const capturedAt = new Date().toISOString();
-  const result = await runBrokeredCapture(
-    options.host,
-    {
-      kind: "capture",
-      source: map,
-      label: `clips-${name}`,
-      // The broker films a copy, with data errors hidden and the lighting set if one is asked for.
-      copy: { script: "own", bank: list.bank, ...(options.lighting !== undefined ? { lighting: options.lighting } : {}) },
-      settings: {
-        // A still of each clip's start, as recording/NN.jpg, at the stills' usual size and JPEG quality.
-        frameDigits: 2,
-        width: VIDEO.width,
-        quality: 85,
-        // Until the first stop, the run's lead and its first clip's setup, after the game has loaded:
-        // never less than the lead plus the longest clip, so a slow load isn't taken for a run that never started.
-        startSeconds: 300 + list.leadSeconds + longest,
-        pressSpaceAfterSeconds: 90,
-        video: VIDEO,
-        ...(options.quitOtherGames ? { quitOtherGames: true } : {}),
-      },
-      outputDir: recordingDir,
+  const result = await runCaptureTour(options.host, {
+    source: map,
+    label: `clips-${name}`,
+    // The broker films a copy, with data errors hidden and the lighting set if one is asked for.
+    copy: { script: "own", bank: list.bank, ...(options.lighting !== undefined ? { lighting: options.lighting } : {}) },
+    // A still of each clip's start, as recording/NN.jpg, at the default size and JPEG quality, the recording's width.
+    record: VIDEO,
+    settings: {
+      // Until the first stop, the run's lead and its first clip's setup, after the game has loaded:
+      // never less than the lead plus the longest clip, so a slow load isn't taken for a run that never started.
+      startSeconds: 300 + list.leadSeconds + longest,
+      pressSpaceAfterSeconds: 90,
+      ...(options.quitOtherGames ? { quitOtherGames: true } : {}),
     },
-    { log, ...(options.onQueued ? { onQueued: options.onQueued } : {}), ...(options.signal ? { signal: options.signal } : {}) },
-  );
+    outputDir: recordingDir,
+    ...(options.workspaceRoot ? { knownErrors: { workspaceRoot: options.workspaceRoot } } : {}),
+    log,
+    ...(options.onQueued ? { onQueued: options.onQueued } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
   // The broker removed a copy that finished; one that stopped early stays, to open and debug. A
   // clip capture never attaches, so the broker always made one.
   const copy = result.copy!;
 
+  const { recording } = result;
+  const recorded = recording !== undefined;
   const video = path.join(recordingDir, "video.mp4");
-  const stops = path.join(recordingDir, VIDEO_STOPS_FILE);
-  const recorded = existsSync(video) && existsSync(stops);
-  const places = recorded ? clipSpans(list.clips, parseVideoStops(await readFile(stops, "utf8")), await videoSeconds(video)) : list.clips.map(({ mark }) => ({ mark, missing: true as const }));
+  const places = recording ? clipSpans(list.clips, recording.timeline, await videoSeconds(recording.video)) : list.clips.map(({ mark }) => ({ mark, missing: true as const }));
   const placed = places.filter((place): place is ClipCut => !("missing" in place));
   if (placed.length) log(`cutting ${plural(placed.length, "clip")}`);
   const { made, failed, audio } = await cutClips(video, placed, outputDir);
@@ -261,5 +258,5 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
   ].join("");
   log(summary);
-  return { summary, outputDir, clipsJson, capture, missing, failed: failedNames, copy, run: { games: result.games ?? [], ...(result.startedAt ? { startedAt: result.startedAt } : {}) } };
+  return { summary, outputDir, clipsJson, capture, missing, failed: failedNames, copy, logs: result.logs };
 }

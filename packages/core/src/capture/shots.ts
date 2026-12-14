@@ -19,9 +19,10 @@ import { hostContext } from "../host/machine-config.js";
 import { missionMapPackage } from "../map/mission-package.js";
 import { coverageOf, FIRST_PACKAGE_STAGE } from "../session/evidence-coverage.js";
 import { readMapInfo } from "../map/read-map-info.js";
-import type { CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
+import type { RunLogReport } from "../host/game-run-report.js";
+import type { CaptureTourResult } from "../plugins/plugin-api.js";
 import { type FittedCamera, fitRect, HIGH_PITCH, PLAYER_CAMERA } from "./area-tour.js";
-import { checkCaptureName, defaultName, nameFrames, refuseUsedFolder, runStopTour, tourSummary } from "./stop-tour.js";
+import { checkCaptureName, defaultName, nameFrames, refuseUsedFolder, runCaptureTour, tourSummary } from "./capture-tour-run.js";
 
 /** The most Shots one capture takes: frames are numbered in two digits. */
 const MAX_SHOTS = 99;
@@ -53,6 +54,8 @@ export type CaptureShotsOptions = {
   readonly name?: string;
   /** A lighting to set: the copy's triggers are the tour's, so the map's own lighting triggers don't run. */
   readonly lighting?: string;
+  /** The Workspace's root, whose known-error list (and a Mission's own) the game's logs are read against. */
+  readonly workspaceRoot?: string;
   readonly log?: (line: string) => void;
   /** Called with the Editor Broker's id for the job once it is queued: its status lists the job by that id. */
   readonly onQueued?: (id: string) => void;
@@ -92,8 +95,8 @@ export type CaptureShotsResult = {
   readonly outputDir: string;
   /** The capture copy the tour ran on. */
   readonly copy: string;
-  /** The games the capture started, and when it began: what the run's GameLogs are found by (host/game-run-report.ts). */
-  readonly run: { readonly games: readonly GameProcess[]; readonly startedAt?: string };
+  /** The game's logs for this capture, read after it quit (host/game-run-report.ts). */
+  readonly logs: RunLogReport;
 };
 
 /** A label as a file name's tail: lower case, runs of anything else as one dash. */
@@ -140,21 +143,24 @@ export async function captureShots(source: ShotsSource, shots: readonly Shot[], 
 
   // Through the Editor Broker, which names the copy for the job and removes it once the tour is
   // done; one that stopped early stays, to open and debug.
-  const result = await runStopTour(options.host, {
+  const result = await runCaptureTour(options.host, {
     source: mapPackage,
     label: `shots-${name}`,
     copy: {
+      script: "generated",
       stops: planned.map((shot) => shot.camera.target),
       cameras: planned.map(({ camera: { distance, pitch, yawOffset } }) => ({ distance, pitch, yawOffset })),
       playableCameraBounds: true,
       ...(options.lighting ? { lighting: options.lighting } : {}),
     },
     outputDir,
+    ...(options.workspaceRoot ? { knownErrors: { workspaceRoot: options.workspaceRoot, ...("blueprintPath" in source ? { missionDir: path.dirname(source.blueprintPath) } : {}) } } : {}),
     log,
     ...(options.onQueued ? { onQueued: options.onQueued } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  const { copy } = result;
+  // A Shots tour never attaches, so the broker always made a copy.
+  const copy = result.copy!;
   // What the frames vouch for (#748): a Mission's Blueprint and Map Package as they stand now, after the tour.
   const coveredBy = "blueprintPath" in source ? await coverageOf(source.blueprintPath, FIRST_PACKAGE_STAGE) : undefined;
 
@@ -170,5 +176,5 @@ export async function captureShots(source: ShotsSource, shots: readonly Shot[], 
   const partial = planned.filter((shot) => !shot.whole).map(named);
   const summary = tourSummary(`Captured ${frames.length} Shot${frames.length === 1 ? "" : "s"} in ${outputDir}`, result.end, missing, partial, { its: "rectangle", why: "too big for the camera, or at the map's edge" }, { names: late, noun: "Shot" });
   log(summary);
-  return { summary, end: result.end, shots: captured, frames, missing, late, partial, outputDir, copy, run: { games: result.games, ...(result.startedAt ? { startedAt: result.startedAt } : {}) } };
+  return { summary, end: result.end, shots: captured, frames, missing, late, partial, outputDir, copy, logs: result.logs };
 }

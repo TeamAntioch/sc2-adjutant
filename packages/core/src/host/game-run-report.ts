@@ -48,7 +48,8 @@ export type RunLogReport = {
 
 export type RunLogOptions = {
   readonly host: Host;
-  readonly workspaceRoot: string;
+  /** The Workspace's root, for its list. Without one (the effect-tour CLI runs outside any Workspace), no list applies and every error is new. */
+  readonly workspaceRoot?: string;
   /** The Mission's folder (beside its Blueprint), for its own list. */
   readonly missionDir?: string;
   readonly selection: SessionSelection;
@@ -72,13 +73,12 @@ export async function reportRunLogs(options: RunLogOptions): Promise<RunLogRepor
   const sessions = selectSessions(await readGameSessions(folder), selection);
   if (sessions.length === 0) return { folder, sessions: [], stale: [], note: `no game session in ${folder} matches this run (its logs are written when the game quits; a game killed may have left none)` };
 
-  const lists: { readonly level: "workspace" | "mission"; readonly file: string }[] = [
-    { level: "workspace", file: path.join(options.workspaceRoot, KNOWN_ERRORS_FILE) },
-    ...(options.missionDir ? [{ level: "mission" as const, file: path.join(options.missionDir, KNOWN_ERRORS_FILE) }] : []),
-  ];
+  const root = options.workspaceRoot;
+  const lists: { readonly level: "workspace" | "mission"; readonly file: string }[] =
+    root === undefined ? [] : [{ level: "workspace", file: path.join(root, KNOWN_ERRORS_FILE) }, ...(options.missionDir ? [{ level: "mission" as const, file: path.join(options.missionDir, KNOWN_ERRORS_FILE) }] : [])];
   const patterns: ListedPattern[] = [];
   for (const { level, file } of lists) {
-    const list = path.relative(options.workspaceRoot, file).split(path.sep).join("/");
+    const list = path.relative(root!, file).split(path.sep).join("/");
     try {
       patterns.push(...(await readKnownErrors(file, list)).map((pattern) => ({ ...pattern, level, list })));
     } catch (error) {

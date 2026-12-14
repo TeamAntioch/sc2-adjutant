@@ -14,6 +14,8 @@ import { writeMapScript } from "../triggers/write-map-script.js";
 
 /** The bank the tour saves, with int key `stop` and fixed keys `x` and `y` (the camera target, in cells). */
 export const TOUR_BANK = "ExTour";
+/** The fixed keys the tour saves beside `stop`: each Stop's camera target. */
+export const TOUR_KEYS = ["x", "y"] as const;
 /** The tour's Custom Script element and its init function, in Triggers and MapScript.galaxy. */
 const TOUR_SCRIPT_ID = "E7700001";
 const TOUR_INIT = "ExTour_Init";
@@ -63,9 +65,6 @@ export type CopyRecipe = (({ readonly script: "generated" } & TourOptions) | { r
   /** A custom script added beside the map's script, replacing any of the same id. */
   readonly customScript?: CustomScript;
 };
-
-/** A generated tour's recipe, without its `script`: what a caller of runStopTour gives. */
-export type GeneratedRecipe = Omit<Extract<CopyRecipe, { script: "generated" }>, "script">;
 
 /** The bank a copy built from `recipe` announces its stops in. */
 export const recipeBank = (recipe: CopyRecipe): string => (recipe.script === "generated" ? TOUR_BANK : recipe.bank);

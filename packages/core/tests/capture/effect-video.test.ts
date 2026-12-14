@@ -1,5 +1,4 @@
-// The effect tour's video (capture/effect-video.ts): reading the recording's timeline, placing each
-// effect in it, picking the frames that changed most, and cutting each effect's clip.
+// The effect tour's video (capture/effect-video.ts): placing each effect in the recording's timeline, picking the frames that changed most, and cutting each effect's clip.
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -8,27 +7,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { EffectShot } from "../../src/capture/effect-tour.js";
-import { BASE_AFTER_CUE, brightScores, changeScores, cutEffect, effectCut, effectSegments, joinedPlace, parseVideoStops, pickPeaks, recordingTime, spansUntil, trimToTrail } from "../../src/capture/effect-video.js";
+import { parseVideoStops } from "../../src/capture/capture-tour-run.js";
+import { BASE_AFTER_CUE, brightScores, changeScores, cutEffect, effectCut, effectSegments, joinedPlace, pickPeaks, recordingTime, spansUntil, trimToTrail } from "../../src/capture/effect-video.js";
 
 const shot = (stop: number, effect: number, label: EffectShot["label"]): EffectShot => ({ stop, effect, file: `Assets/Effects/E${effect}.m3`, label });
-
-describe("parseVideoStops", () => {
-  it("reads Stops and Cues, keeping each one's first time and skipping lines it can't read", () => {
-    const timeline = parseVideoStops("c1 2.000\n1 2.700\n2 4.100\n2 4.300\nc2 9.5\nnonsense\n\n");
-    expect([...timeline.stops]).toEqual([
-      [1, 2.7],
-      [2, 4.1],
-    ]);
-    expect([...timeline.cues]).toEqual([
-      [1, 2],
-      [2, 9.5],
-    ]);
-  });
-
-  it("reads an older recording's m<n> lines, from before the bank key was renamed, as Cues", () => {
-    expect([...parseVideoStops("m1 2.000\n1 2.700\n").cues]).toEqual([[1, 2]]);
-  });
-});
 
 describe("effectSegments", () => {
   const shots = [shot(1, 0, "birth"), shot(2, 0, "stand"), shot(3, 0, "moving"), shot(4, 0, "after-destroy"), shot(5, 1, "stand"), shot(6, 1, "after-destroy")];

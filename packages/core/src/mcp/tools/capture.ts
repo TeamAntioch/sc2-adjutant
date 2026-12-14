@@ -17,9 +17,9 @@ import { type CaptureShotsResult, captureShots, ShotSchema } from "../../capture
 import { type CaptureClipsResult, captureClips, CLIP_LEAD, CLIP_TAIL } from "../../capture/clips.js";
 import { WEB_WIDTH } from "../../capture/video-cut.js";
 import { CLIP_RUN_LEAD_SECONDS } from "../../triggers/clip-run.js";
-import { formatRunLogReport, reportRunLogs, type RunLogReport } from "../../host/game-run-report.js";
+import { formatRunLogReport } from "../../host/game-run-report.js";
 import { hostContext } from "../../host/machine-config.js";
-import { captureJobs, type JobState, placeOf, waitLength as waitLengthOf } from "../capture-jobs.js";
+import { captureJobs, type JobHooks, type JobState, placeOf, waitLength as waitLengthOf } from "../capture-jobs.js";
 import { MissionSchema, IssueSchema, MapSchema } from "./schemas.js";
 import { stageHint, insideWorkspace, existingMapPackage, oneAtATime, readingMapToEdit } from "./mission-files.js";
 import { describeHandoff, editorHasOpen, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
@@ -126,8 +126,15 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
 
   // Listed whatever the Host Adapter, unlike the other bulk tools, so a call on a machine that
   // can't capture is refused with the reason rather than finding no tool.
-  const shotJobs = captureJobs<CaptureShotsResult & { readonly logs: RunLogReport }>();
   const waitLength = waitLengthOf(captureWaitMs);
+  const shotCalls = captureJobCalls<CaptureShotsResult>({
+    tool: "capture_shots",
+    nothing: "No Shots were captured.",
+    newCapture: "a new capture takes a mission or a mapPath, and shots",
+    collect: "collect the frames",
+    kept: "its frames and shots.json stay in its folder",
+    done: shotsReply,
+  });
   tool(
     "capture_shots",
     {
@@ -161,48 +168,26 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
         gameLogs: z.unknown().optional(),
       },
     },
-    async ({ mission, mapPath, shots, lighting, name, job, cancel }, extra: { readonly signal?: AbortSignal }) => {
-      if (!ctx.host.has("editor.captureTour")) {
-        const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
-        return ctx.fail(
-          `capture_shots needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. No Shots were captured.`,
-        );
-      }
-      if (job !== undefined) {
-        if (mission !== undefined || mapPath !== undefined || shots !== undefined || lighting !== undefined || name !== undefined) return ctx.fail("Give job alone, to collect it, or with cancel; a new capture takes a mission or a mapPath, and shots.");
-        if (cancel) {
-          if (!shotJobs.cancel(job)) return shotsReply(job, undefined);
-          const state = await shotJobs.wait(job, captureWaitMs);
-          // One that finished before the cancel reached it is collected as usual.
-          if (state?.state === "failed") return ctx.reply(`Cancelled capture job ${job}: ${state.message}`, { state: "cancelled" as const, job });
-          return shotsReply(job, state);
-        }
-        return shotsReply(job, await shotJobs.wait(job, captureWaitMs, extra.signal));
-      }
-      if (cancel) return ctx.fail("cancel goes with job: the id of the capture to cancel.");
-      if ((mission === undefined) === (mapPath === undefined)) return ctx.fail("capture_shots takes a mission or a mapPath (one of them), and shots; or a job alone.");
-      if (!shots) return ctx.fail("capture_shots needs shots: the rectangles to capture, all of them in one call.");
-      const workspace = await ctx.workspace();
-      const source = mission !== undefined ? { blueprintPath: await missionBlueprintPath(workspace, mission) } : { mapPath: path.resolve(workspace.root, mapPath!) };
-      const id = shotJobs.start(async ({ onQueued, log, signal }) => {
-        const began = new Date();
-        const captured = await captureShots(source, shots, { host: ctx.host, onQueued, log, signal, ...(name ? { name } : {}), ...(lighting ? { lighting } : {}) });
-        // The game has quit by now (the broker quits the games it started), so its logs are written.
-        const logs = await reportRunLogs({
-          host: ctx.host,
-          workspaceRoot: workspace.root,
-          ...("blueprintPath" in source ? { missionDir: path.dirname(source.blueprintPath) } : {}),
-          selection: { after: new Date(captured.run.startedAt ?? began), parameters: [path.basename(captured.copy), "EditorTest.SC2Map"], pids: captured.run.games.map((game) => game.pid) },
-        }).catch((error: unknown): RunLogReport => ({ folder: "", sessions: [], stale: [], note: `couldn't read the game's logs: ${(error as Error).message}` }));
-        return { ...captured, logs };
-      });
-      return shotsReply(id, await shotJobs.wait(id, captureWaitMs, extra.signal));
-    },
+    async ({ mission, mapPath, shots, lighting, name, job, cancel }, extra: { readonly signal?: AbortSignal }) =>
+      shotCalls.call({ job, cancel, more: [mission, mapPath, shots, lighting, name] }, extra.signal, async () => {
+        if ((mission === undefined) === (mapPath === undefined)) return ctx.fail("capture_shots takes a mission or a mapPath (one of them), and shots; or a job alone.");
+        if (!shots) return ctx.fail("capture_shots needs shots: the rectangles to capture, all of them in one call.");
+        const workspace = await ctx.workspace();
+        const source = mission !== undefined ? { blueprintPath: await missionBlueprintPath(workspace, mission) } : { mapPath: path.resolve(workspace.root, mapPath!) };
+        return (hooks: JobHooks) => captureShots(source, shots, { host: ctx.host, workspaceRoot: workspace.root, ...hooks, ...(name ? { name } : {}), ...(lighting ? { lighting } : {}) });
+      }),
   );
 
   registerStillTools(tool, ctx);
 
-  const clipJobs = captureJobs<CaptureClipsResult & { readonly logs: RunLogReport }>();
+  const clipCalls = captureJobCalls<CaptureClipsResult>({
+    tool: "capture_clips",
+    nothing: "Nothing was filmed.",
+    newCapture: "a new capture takes a spec or a mapPath",
+    collect: "collect the clips",
+    kept: "its clips and clips.json stay in its folder",
+    done: clipsReply,
+  });
   tool(
     "capture_clips",
     {
@@ -232,53 +217,80 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
         gameLogs: z.unknown().optional(),
       },
     },
-    async ({ spec, mapPath, lighting, name, job, cancel }, extra: { readonly signal?: AbortSignal }) => {
-      if (!ctx.host.has("editor.captureTour")) {
-        const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
-        return ctx.fail(
-          `capture_clips needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. Nothing was filmed.`,
-        );
-      }
-      if (job !== undefined) {
-        if (spec !== undefined || mapPath !== undefined || lighting !== undefined || name !== undefined) return ctx.fail("Give job alone, to collect it, or with cancel; a new capture takes a spec or a mapPath.");
-        if (cancel) {
-          if (!clipJobs.cancel(job)) return clipsReply(job, undefined);
-          const state = await clipJobs.wait(job, captureWaitMs);
-          if (state?.state === "failed") return ctx.reply(`Cancelled capture job ${job}: ${state.message}`, { state: "cancelled" as const, job });
-          return clipsReply(job, state);
-        }
-        return clipsReply(job, await clipJobs.wait(job, captureWaitMs, extra.signal));
-      }
-      if (cancel) return ctx.fail("cancel goes with job: the id of the capture to cancel.");
-      if ((spec === undefined) === (mapPath === undefined)) return ctx.fail("capture_clips takes a spec or a mapPath (one of them); or a job alone.");
-      const root = await ctx.root();
-      const source = spec !== undefined ? { spec: await insideWorkspace(root, spec, "The spec", "a file inside") } : { mapPath: await insideWorkspace(root, mapPath!, "The test map", "inside") };
-      const id = clipJobs.start(async ({ onQueued, log, signal }) => {
-        const began = new Date();
-        const captured = await captureClips(source, { host: ctx.host, onQueued, log, signal, ...(name ? { name } : {}), ...(lighting ? { lighting } : {}) });
-        const logs = await reportRunLogs({
-          host: ctx.host,
-          workspaceRoot: root,
-          selection: { after: new Date(captured.run.startedAt ?? began), parameters: [path.basename(captured.copy), "EditorTest.SC2Map"], pids: captured.run.games.map((game) => game.pid) },
-        }).catch((error: unknown): RunLogReport => ({ folder: "", sessions: [], stale: [], note: `couldn't read the game's logs: ${(error as Error).message}` }));
-        return { ...captured, logs };
-      });
-      return clipsReply(id, await clipJobs.wait(id, captureWaitMs, extra.signal));
-    },
+    async ({ spec, mapPath, lighting, name, job, cancel }, extra: { readonly signal?: AbortSignal }) =>
+      clipCalls.call({ job, cancel, more: [spec, mapPath, lighting, name] }, extra.signal, async () => {
+        if ((spec === undefined) === (mapPath === undefined)) return ctx.fail("capture_clips takes a spec or a mapPath (one of them); or a job alone.");
+        const root = await ctx.root();
+        const source = spec !== undefined ? { spec: await insideWorkspace(root, spec, "The spec", "a file inside") } : { mapPath: await insideWorkspace(root, mapPath!, "The test map", "inside") };
+        return (hooks: JobHooks) => captureClips(source, { host: ctx.host, workspaceRoot: root, ...hooks, ...(name ? { name } : {}), ...(lighting ? { lighting } : {}) });
+      }),
   );
 
   registerClipReviewTools(tool, ctx);
 
-  /** capture_clips's reply for a job where it stands. */
-  async function clipsReply(job: string, state: JobState<CaptureClipsResult & { readonly logs: RunLogReport }> | undefined) {
-    if (!state) return ctx.fail(`No capture job ${job} on this server: it never started here, or finished over an hour ago (its clips and clips.json stay in its folder), or the server restarted, which drops a job still waiting.`);
-    if (state.state === "failed") return ctx.fail(`Capture job ${job} failed: ${state.message}`);
-    if (state.state === "waiting") {
-      const place = placeOf(await editorBrokerStatus(brokerSocketPath(hostContext(ctx.host.machine).requirePath("cacheDir"))), state.brokerId);
-      const lines = [`Capture job ${job} is still going (${place}) after waiting ${waitLength}. Call capture_clips({ job: "${job}" }) to wait again and collect the clips.`, ...(state.lastLine ? [`Last: ${state.lastLine}`] : [])];
-      return ctx.reply(lines.join("\n"), { state: "waiting" as const, job, place });
+
+  /**
+   * What a capture tool run as a job does with a call (capture_shots, capture_clips): refuses on a
+   * machine whose Host Adapter can't capture; with `job`, waits for that job again, or cancels it;
+   * else `begin` checks the call and gives the capture to start as a job, or a refusal. A job not
+   * done within the wait gets the "waiting" reply, with its place in the broker's queue; one done
+   * gets `done`'s.
+   */
+  function captureJobCalls<Result>(spec: {
+    readonly tool: string;
+    /** What the refusal on a machine that can't capture ends with. */
+    readonly nothing: string;
+    /** What a new capture takes, for a call that gives job with more. */
+    readonly newCapture: string;
+    /** What waiting again does, in the waiting reply. */
+    readonly collect: string;
+    /** What stays of a job this server no longer has. */
+    readonly kept: string;
+    readonly done: (job: string, result: Result) => ReturnType<CallContext["reply"]>;
+  }) {
+    const jobs = captureJobs<Result>();
+    async function reply(job: string, state: JobState<Result> | undefined) {
+      if (!state) return ctx.fail(`No capture job ${job} on this server: it never started here, or finished over an hour ago (${spec.kept}), or the server restarted, which drops a job still waiting.`);
+      if (state.state === "failed") return ctx.fail(`Capture job ${job} failed: ${state.message}`);
+      if (state.state === "waiting") {
+        const place = placeOf(await editorBrokerStatus(brokerSocketPath(hostContext(ctx.host.machine).requirePath("cacheDir"))), state.brokerId);
+        const lines = [`Capture job ${job} is still going (${place}) after waiting ${waitLength}. Call ${spec.tool}({ job: "${job}" }) to wait again and ${spec.collect}.`, ...(state.lastLine ? [`Last: ${state.lastLine}`] : [])];
+        return ctx.reply(lines.join("\n"), { state: "waiting" as const, job, place });
+      }
+      return spec.done(job, state.result);
     }
-    const { result } = state;
+    return {
+      async call(
+        { job, cancel, more }: { readonly job: string | undefined; readonly cancel: boolean | undefined; readonly more: readonly unknown[] },
+        signal: AbortSignal | undefined,
+        begin: () => Promise<ReturnType<CallContext["fail"]> | ((hooks: JobHooks) => Promise<Result>)>,
+      ) {
+        if (!ctx.host.has("editor.captureTour")) {
+          const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
+          return ctx.fail(
+            `${spec.tool} needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. ${spec.nothing}`,
+          );
+        }
+        if (job !== undefined) {
+          if (more.some((given) => given !== undefined)) return ctx.fail(`Give job alone, to collect it, or with cancel; ${spec.newCapture}.`);
+          if (!cancel) return reply(job, await jobs.wait(job, captureWaitMs, signal));
+          if (!jobs.cancel(job)) return reply(job, undefined);
+          const state = await jobs.wait(job, captureWaitMs);
+          // One that finished before the cancel reached it is collected as usual.
+          if (state?.state === "failed") return ctx.reply(`Cancelled capture job ${job}: ${state.message}`, { state: "cancelled" as const, job });
+          return reply(job, state);
+        }
+        if (cancel) return ctx.fail("cancel goes with job: the id of the capture to cancel.");
+        const run = await begin();
+        if (typeof run !== "function") return run;
+        const id = jobs.start(run);
+        return reply(id, await jobs.wait(id, captureWaitMs, signal));
+      },
+    };
+  }
+
+  /** capture_clips's reply for a job done. */
+  function clipsReply(job: string, result: CaptureClipsResult) {
     const inFolder = (file: string) => path.join(result.outputDir, file);
     const clips = result.capture.clips.map((clip) => ({
       mark: clip.mark,
@@ -298,19 +310,8 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
     return ctx.reply(lines.join("\n"), { state: "done" as const, job, outputDir: result.outputDir, clipsJson: result.clipsJson, clips, missing: [...result.missing], failed: [...result.failed], end: result.capture.end, gameLogs: result.logs });
   }
 
-  /** capture_shots's reply for a job where it stands. */
-  async function shotsReply(job: string, state: JobState<CaptureShotsResult & { readonly logs: RunLogReport }> | undefined) {
-    if (!state) return ctx.fail(`No capture job ${job} on this server: it never started here, or finished over an hour ago (its frames and shots.json stay in its folder), or the server restarted, which drops a job still waiting.`);
-    if (state.state === "failed") return ctx.fail(`Capture job ${job} failed: ${state.message}`);
-    if (state.state === "waiting") {
-      const place = placeOf(await editorBrokerStatus(brokerSocketPath(hostContext(ctx.host.machine).requirePath("cacheDir"))), state.brokerId);
-      const lines = [
-        `Capture job ${job} is still going (${place}) after waiting ${waitLength}. Call capture_shots({ job: "${job}" }) to wait again and collect the frames.`,
-        ...(state.lastLine ? [`Last: ${state.lastLine}`] : []),
-      ];
-      return ctx.reply(lines.join("\n"), { state: "waiting" as const, job, place });
-    }
-    const { result } = state;
+  /** capture_shots's reply for a job done. */
+  function shotsReply(job: string, result: CaptureShotsResult) {
     const shotsJson = path.join(result.outputDir, "shots.json");
     const shots = result.shots.map(({ shot, label, frame, whole, late }) => ({ shot, ...(label ? { label } : {}), frame: frame === null ? null : path.join(result.outputDir, frame), whole, ...(late ? { late } : {}) }));
     const logLines = formatRunLogReport(result.logs, "Game logs");

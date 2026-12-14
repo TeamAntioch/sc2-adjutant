@@ -103,6 +103,7 @@ export async function captureStylePack(workspace: Workspace, host: Host, options
   if (captureDir === path.dirname(mixturesFile(workspace))) await ignoreCaptures(captureDir);
   const outcomes = await captureExemplarTours(host, planned.tours, {
     capturesRoot: captureDir,
+    workspaceRoot: workspace.root,
     ...(options.startOnInit ? { startOnInit: true } : {}),
     ...(options.showErrors ? { showErrors: true } : {}),
     ...(options.log ? { log: options.log } : {}),

@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { EMPTY_CATALOG } from "../../src/catalog/catalog-layer.js";
 import { areasOf, captureKeptAreas } from "../../src/capture/edit-capture.js";
-import { defaultName } from "../../src/capture/stop-tour.js";
+import { defaultName } from "../../src/capture/capture-tour-run.js";
 import { readKeptCliffs } from "../../src/kept-terrain/kept-cliffs.js";
 import { editKeptTerrain } from "../../src/map/edit-kept-terrain.js";
 import { bareHost, loadHost } from "../../src/host/host.js";
