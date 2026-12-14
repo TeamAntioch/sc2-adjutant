@@ -40,7 +40,7 @@ describe("the triggers section", () => {
   it("writes the Mission's Triggers, MapScript.galaxy and TriggerStrings, and hands its game strings to the map's catalogs", async () => {
     const { result, entries } = await compile({});
 
-    expect((await readdir(dir!, { recursive: true })).filter((file) => !file.endsWith("LocalizedData") && !file.endsWith(".SC2Data")).sort()).toEqual([
+    expect((await readdir(dir!, { recursive: true })).map((file) => file.split(path.sep).join("/")).filter((file) => !file.endsWith("LocalizedData") && !file.endsWith(".SC2Data")).sort()).toEqual([
       "MapScript.galaxy",
       "Triggers",
       "enUS.SC2Data/LocalizedData/TriggerStrings.txt",
