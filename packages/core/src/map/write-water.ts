@@ -17,6 +17,7 @@ import type { MissionBlueprint, WaterPool } from "../domain/mission-blueprint.js
 import { type TerrainRasterizationResult, terrainHeightAt } from "../terrain/rasterize.js";
 import { canonicalXml } from "../util/xml.js";
 import { catalogEntries } from "./catalog-entries.js";
+import { poolWaterId, WATER_NAME_BYTES } from "./water-ids.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CATALOG_PATH = path.resolve(__dirname, "../../data/water-types.json");
@@ -33,24 +34,7 @@ export function getStockWater(id: string): StockWater | undefined {
 /** The Mission's water types, which the Editor also saves once the author draws water. */
 export const WATER_DATA = "Base.SC2Data/GameData/WaterData.xml";
 
-const NAME_BYTES = 40;
-const ENTRY_BYTES = NAME_BYTES + 16;
-
-/** The pool's own CWater id: its type plus the pool id in TitleCase ("Agria_TemplePit"). */
-export function poolWaterId(pool: WaterPool): string {
-  const suffix = pool.id
-    .split(/[-_]/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("");
-  const id = `${pool.type}_${suffix}`;
-  if (id.length >= NAME_BYTES) throw new Error(`Water pool ${pool.id}: CWater id ${id} is longer than ${NAME_BYTES - 1} characters`);
-  return id;
-}
-
-/** A pool's state as the triggers name it: "default" is the CWater's first state. */
-export function poolStateValue(pool: WaterPool, state: string): string {
-  return `${poolWaterId(pool)}|${state === "default" ? "[Default]" : state}`;
-}
+const ENTRY_BYTES = WATER_NAME_BYTES + 16;
 
 type Rect = [number, number, number, number];
 
@@ -92,7 +76,7 @@ export function t3WaterBuffer(blueprint: MissionBlueprint): Buffer {
   areas.forEach(({ water, rect }, index) => {
     const offset = 32 + index * ENTRY_BYTES;
     buffer.write(water, offset, "ascii");
-    rect.forEach((value, k) => buffer.writeFloatLE(value, offset + NAME_BYTES + k * 4));
+    rect.forEach((value, k) => buffer.writeFloatLE(value, offset + WATER_NAME_BYTES + k * 4));
   });
   return buffer;
 }
@@ -108,9 +92,9 @@ export function readT3Water(buffer: Uint8Array): WaterArea[] {
   if (bytes.length < 32 + count * ENTRY_BYTES) throw new Error(`t3Water: truncated (${bytes.length} B for ${count} areas)`);
   return Array.from({ length: count }, (_, index) => {
     const offset = 32 + index * ENTRY_BYTES;
-    const name = bytes.toString("latin1", offset, offset + NAME_BYTES);
+    const name = bytes.toString("latin1", offset, offset + WATER_NAME_BYTES);
     const end = name.indexOf("\0");
-    const rect = [0, 1, 2, 3].map((k) => bytes.readFloatLE(offset + NAME_BYTES + k * 4)) as [number, number, number, number];
+    const rect = [0, 1, 2, 3].map((k) => bytes.readFloatLE(offset + WATER_NAME_BYTES + k * 4)) as [number, number, number, number];
     return { water: end < 0 ? name : name.slice(0, end), rect };
   });
 }

@@ -65,7 +65,7 @@ A refusal names what's missing:
 - **A file can't be read, or isn't in the Mission's folder** (Mission only): the `source` or `textures` path is wrong. It's relative to the Mission's folder.
 - **Two doodads write one storage path from different files** (Mission only): give one of them its own path, or ship one file for both.
 - **A schema problem** (`doodads.0 (Ring): …`): a `fields.model` or `fields.actor` entry names a field or value the game's data doesn't have. Fix the field it names.
-- **The id is also a Composite's actor** (Mission only): rename one of the two.
+- **An entry "has one writer"** (Mission only, `CActorDoodad:<id> … is written by the Blueprint's Composites and by the Blueprint's doodad <id>`): the id is also a Composite's actor, or another part of the Mission writes that entry. Rename one of the two.
 - **`source` with a `gameModel`, or no `source` without one**: leave `source` out for the game's own model; give it, or set `gameModel`, otherwise.
 - **"a gameModel's textures are the game's own"**: `textures` or `gameTextures` lists a texture that isn't a swap's `with`. Remove it: the game model's own textures are the game's already.
 - **A swap replaces a texture its model doesn't name**: copy the path from the list the message gives.

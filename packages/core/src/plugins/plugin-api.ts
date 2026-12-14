@@ -157,9 +157,12 @@ export type MechanicThreatContext = MechanicEntryContext & {
   walkableFrom(zoneId: string): ReadonlySet<string>;
 };
 
-/** A Mechanic's map-local data. Core merges every source's, and fails the compile when two set the same string or hotkey. */
+/**
+ * A Mechanic's map-local data. Core merges every source's by entry and by key (map/map-catalogs.ts),
+ * and fails the compile when two write the same catalog entry, string or hotkey.
+ */
 export type MechanicGameData = {
-  /** Catalog entries as XML lines, by GameData file name (`BehaviorData.xml`); core wraps each file's lines from every source in one `<Catalog>`. */
+  /** Catalog entries as XML lines, by GameData file name (`BehaviorData.xml`); each top-level element is an entry, and text between them isn't kept. */
   readonly catalogs?: Readonly<Record<string, readonly string[]>>;
   /** GameStrings.txt entries, such as `Button/Name/<id>`. */
   readonly strings?: Readonly<Record<string, string>>;

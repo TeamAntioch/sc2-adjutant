@@ -11,7 +11,7 @@
 import type { BoundsArea, BoundsRect, MissionBlueprint } from "../domain/mission-blueprint.js";
 import { assumedPlayableBounds, boxOf, type Rect, rectText, roundIn, roundOut, union } from "../map/map-bounds.js";
 import { regionBounds } from "../map/read-regions-xml.js";
-import { type RegionSource, regionsBeforeBounds, type WrittenRegion } from "../map/write-regions-xml.js";
+import { type RegionSource, regionsBeforeBounds, type WrittenRegion } from "../map/region-ids.js";
 import { beatStart } from "./beat-start.js";
 import { regionValueOf, zoneNameOf } from "./kept-ids.js";
 import { call, callValue } from "./trigger-builders.js";
