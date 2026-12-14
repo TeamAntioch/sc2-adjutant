@@ -56,6 +56,7 @@ export class MapCatalogs {
     this.catalogs.set(at, entries);
     for (const entry of catalogEntries(document)) {
       const other = entries.find(({ key }) => key === entry.key);
+      if (other?.by === by) throw new Error(`${entry.key} in ${at} is written twice by ${by}: an entry has one writer, once`);
       if (other) throw new Error(`${entry.key} in ${at} is written by ${other.by} and by ${by}: an entry has one writer, so give one of them another id`);
       entries.push({ key: entry.key, text: entry.text, by });
     }

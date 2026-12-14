@@ -73,15 +73,19 @@ export function conversationDataXml(script: Script): string {
 }
 
 /**
- * SoundData.xml: a CSound per line, playing its voice file. `played` gives a line the Sound it
+ * SoundData.xml: a CSound per line, playing its voice file, once for lines that play the same Sound. `played` gives a line the Sound it
  * plays and its file's extension where those aren't its sound ID and `extension` (a converted
  * Kept conversation's line keeps its imported Sound and recording).
  */
 export function soundDataXml(script: Script, extension: "wav" | "ogg", played?: (line: ScriptLine) => { readonly soundId: string; readonly extension: "wav" | "ogg" }): string {
   const id = script.conversationId;
   const body: string[] = [];
+  const written = new Set<string>();
   for (const line of scriptLines(script)) {
     const sound = played?.(line) ?? { soundId: line.soundId, extension };
+    // Two lines playing one Sound (a converted conversation's imported bark) share its CSound: the first line's.
+    if (written.has(sound.soundId)) continue;
+    written.add(sound.soundId);
     body.push(
       `    <CSound id="${xml(sound.soundId)}" parent="Campaign2D" Subtitle="${xml(id)}" Speaker="${xml(line.characterId)}" Actor="" Line="${xml(line.soundLine)}">`,
       '        <AssetArray index="0">',

@@ -244,6 +244,19 @@ describe("Doodad Composites (DL-07)", () => {
     }
   }, 20_000);
 
+  it("refuses a Blueprint doodad with the id of a Composite's actor in a package that writes no triggers", async () => {
+    const doodad = { id: "AntimatterMissileDoodad", model: "Assets/Models/Missile.m3", source: "art/Missile.m3", group: "Structures" };
+    const raw = { ...blueprint([setPiece("silo", { x: 48, y: 48 }, { anchor: [{ composite: "missile-tower" }] })]), doodads: [doodad] };
+    const outputDir = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-composite-actors-"));
+    try {
+      await expect(writeMapPackage({ blueprint: missionBlueprintSchema(registry).parse(raw), outputDir, includeObjects: true, includeTriggers: false, doodadFiles: [] })).rejects.toThrow(
+        "The Blueprint's doodad AntimatterMissileDoodad has the id of a Composite's actor: give one of them another id",
+      );
+    } finally {
+      await rm(outputDir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   it("writes an actor's animation as an ActorCreation event in place of the stock Stand loop, and reads it back", () => {
     const actor = { id: "HarbourLamp", model: "HarbourLampModel", scale: 1, animate: false, animation: "Unpowered" };
     const xml = compositeActorLines([actor]).join("\n");

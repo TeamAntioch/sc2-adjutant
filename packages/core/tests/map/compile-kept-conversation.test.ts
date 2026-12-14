@@ -178,6 +178,22 @@ describe("after the first compile", () => {
   }, 90_000);
 });
 
+describe("two lines playing one imported Sound", () => {
+  it("writes the Sound's CSound once", async () => {
+    const harbour = await converted(true);
+    await compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt });
+    // Line1-2 plays Line1-1's Kept Sound too, as a bark heard twice in a conversation does.
+    const raw = JSON.parse(await readFile(harbour.blueprintPath, "utf8"));
+    raw.screenplay.script.conversion.importedSounds["Line1-2"] = raw.screenplay.script.conversion.importedSounds["Line1-1"];
+    await writeFile(harbour.blueprintPath, JSON.stringify(raw, null, 2));
+
+    await compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt });
+    const sounds = await file(harbour, "Base.SC2Data/GameData/SoundData.xml");
+    expect(sounds.match(/<CSound id="ashen_crossing-1-1"/g)).toHaveLength(1);
+    expect(await file(harbour, "Base.SC2Data/GameData/ConversationData.xml")).toMatch(/<Id value="Line1-2"\/>[\s\S]*?<Sound value="ashen_crossing-1-1"\/>/);
+  }, 90_000);
+});
+
 describe("an unconverted Kept conversation", () => {
   it("compiles the Blueprint's own triggers, keeps the package's conversation and says how to convert it", async () => {
     fixture = await keptConversation();

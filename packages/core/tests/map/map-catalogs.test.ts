@@ -24,6 +24,13 @@ describe("map catalogs", () => {
     );
   });
 
+  it("names one contributor once when it writes an entry twice", () => {
+    const catalogs = new MapCatalogs();
+    expect(() => catalogs.addEntries("Base.SC2Data/GameData/SoundData.xml", ['    <CSound id="Bark01"/>', '    <CSound id="Bark01" Line="1"/>'], "the converted conversation")).toThrow(
+      "CSound:Bark01 in Base.SC2Data/GameData/SoundData.xml is written twice by the converted conversation: an entry has one writer, once",
+    );
+  });
+
   it("writes a file whole, its contributors' entries in the order given, in CRLF lines as the Editor writes them", () => {
     const catalogs = new MapCatalogs();
     catalogs.addEntries("Base.SC2Data/GameData/ActorData.xml", ['    <CActorDoodad id="Arch">', '        <Model value="Arch"/>', "    </CActorDoodad>"], "core");

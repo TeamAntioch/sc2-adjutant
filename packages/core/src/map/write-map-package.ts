@@ -680,6 +680,10 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
     if (doodad.swaps.length > 0 && !swaps) throw new Error(`${blueprint.id}'s doodad ${doodad.id} swaps textures: pass its swaps' slots (missionDoodadFiles) to writeMapPackage`);
     for (const entry of customDoodadEntries(doodad, swaps)) catalogs.addEntries(`${GAME_DATA_DIR}${entry.catalog}Data.xml`, [entryXml(entry)], `the Blueprint's doodad ${doodad.id}`);
   }
+  // Its type would name the Composite's actor too. The catalogs refuse the clash when they hold the Composites' actors, which
+  // only a compile that writes the Mission's data adds: this refuses it in a package that writes none.
+  const clash = ownDoodads.find((doodad) => ownActors.has(doodad.id));
+  if (clash) throw new Error(`The Blueprint's doodad ${clash.id} has the id of a Composite's actor: give one of them another id`);
   // The Blueprint's Declared Content's catalog entries, beside the compile's own (mission-declared.ts).
   if (declared) addDeclaredCatalogs(catalogs, declared);
   // A caller's own catalog files are a contributor too, by entry like the rest.
