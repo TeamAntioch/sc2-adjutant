@@ -3,7 +3,7 @@
 // is painted. Beside Kept terrain the file is the package's.
 
 import type { Catalog } from "../../catalog/catalog-layer.js";
-import type { MissionBlueprint } from "../../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../../domain/ground-blueprint.js";
 import type { TerrainRasterizationResult } from "../../terrain/rasterize.js";
 import { PATHING_FILE, writeCellAttribute } from "../../terrain/write-cell-attribute.js";
 import { compiledPathing, pathingCutWarnings, pathWidthWarnings } from "../compiled-pathing.js";
@@ -12,7 +12,7 @@ import type { PackageOperation, SectionResult } from "../package-sections.js";
 
 export type PathingInput = {
   /** The Blueprint: its pools, paths and pathingPaint. */
-  readonly blueprint: MissionBlueprint;
+  readonly blueprint: GroundBlueprint;
   readonly terrain: TerrainRasterizationResult;
   /** The dressing's doodads, whose footprints block pathing. */
   readonly doodads: Parameters<typeof compiledPathing>[2];

@@ -9,8 +9,8 @@ const COMPILED: MissionPackageMode = { terrain: "compiled", conversation: "scree
 const BESIDE: MissionPackageMode = { terrain: "beside-kept", conversation: "kept" };
 const zone = (terrain?: "generate" | "kept") => ({ terrain }) as never;
 // The package mode as the compile decides it from the Zones (domain/mission-package-mode.ts), unless given.
-const plan = (zones: readonly unknown[], melee = false, kept: readonly unknown[] = [], packageMode = missionPackageMode({ zones: zones as never, screenplay: {} })) =>
-  planOwnership({ blueprint: { id: "m1", zones: zones as never, kept: kept as never }, outputDir: "/pkg", melee, packageMode });
+const plan = (zones: readonly unknown[], kept: readonly unknown[] = [], packageMode = missionPackageMode({ zones: zones as never, screenplay: {} })) =>
+  planOwnership({ blueprint: { id: "m1", zones: zones as never, kept: kept as never }, outputDir: "/pkg", packageMode });
 
 describe("planOwnership", () => {
   it("compiles a Mission whose Zones all generate its ground whole", () => {
@@ -25,17 +25,17 @@ describe("planOwnership", () => {
     expect(compiled.writesTriggers(true, false)).toBe(true);
   });
 
-  it("treats a melee map as compiled even with no Zones", () => {
-    const melee = plan([], true);
-    expect(melee.mode).toBe("melee");
+  it("compiles a map with no Kept References whole when told to, as the melee orchestrator does", () => {
+    const melee = planOwnership({ blueprint: { id: "melee", zones: [] }, outputDir: "/pkg", packageMode: { terrain: "compiled" } });
+    expect(melee.mode).toBe("compiled");
     expect(melee.besideKept).toBe(false);
-    expect(melee.owner("terrain")).toBe("compile");
+    expect(PARTS.map((part) => melee.owner(part))).toEqual(PARTS.map(() => "compile"));
+    expect(melee.keptReferencesRefusal(true, false, new Set())).toBeUndefined();
   });
 
   it("reads the package mode it is given, not the Zones", () => {
-    expect(plan([zone()], false, [], BESIDE).mode).toBe("beside-kept");
-    expect(plan([], false, [], COMPILED).mode).toBe("compiled");
-    expect(plan([], true, [], BESIDE).mode).toBe("melee");
+    expect(plan([zone()], [], BESIDE).mode).toBe("beside-kept");
+    expect(plan([], [], COMPILED).mode).toBe("compiled");
   });
 
   it("keeps the package's terrain, pathing and data beside Kept ground, and patches what the compile adds", () => {
@@ -63,7 +63,7 @@ describe("planOwnership", () => {
   });
 
   it("refuses Kept References with no record, only when the compile builds the Mission's triggers", () => {
-    const withKept = plan([zone("kept")], false, [{}]);
+    const withKept = plan([zone("kept")], [{}]);
     expect(withKept.keptReferencesRefusal(true, false, new Set())).toContain("has Kept References");
     expect(withKept.keptReferencesRefusal(false, false, new Set())).toBeUndefined();
     expect(withKept.keptReferencesRefusal(true, true, new Set())).toBeUndefined();
@@ -71,7 +71,7 @@ describe("planOwnership", () => {
   });
 
   it("needs no record for Kept References that each name one of the Blueprint's own triggers", () => {
-    const naming = (...editorIds: string[]) => plan([zone()], false, editorIds.map((editorId) => ({ kind: "trigger" as const, editorId })));
+    const naming = (...editorIds: string[]) => plan([zone()], editorIds.map((editorId) => ({ kind: "trigger" as const, editorId })));
     expect(naming("15E66F7A").keptReferencesRefusal(true, false, new Set(["15E66F7A"]))).toBeUndefined();
     expect(naming("15E66F7A", "00000029").keptReferencesRefusal(true, false, new Set(["15E66F7A"]))).toContain("has Kept References");
   });
@@ -98,7 +98,7 @@ describe("planOwnership", () => {
   });
 
   it("reads every entry of the table: handing a part to the compile changes what the plan derives", () => {
-    const input = { blueprint: { id: "m1", zones: [] as never, kept: [] as never }, outputDir: "/pkg", melee: false, packageMode: BESIDE };
+    const input = { blueprint: { id: "m1", zones: [] as never, kept: [] as never }, outputDir: "/pkg", packageMode: BESIDE };
     const base = planOwnership(input);
     for (const part of PARTS) {
       const flipped = planOwnership(input, { ...BESIDE_KEPT, [part]: { owner: "compile" } });

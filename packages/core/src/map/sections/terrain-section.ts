@@ -5,7 +5,7 @@
 import type { Catalog } from "../../catalog/catalog-layer.js";
 import { missionTextures } from "../../catalog/tileset-textures.js";
 import { type CompileRecord, type CompileRecordEntry, entryName } from "../../domain/compile-record.js";
-import type { MissionBlueprint } from "../../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../../domain/ground-blueprint.js";
 import { readCellFlagCells } from "../../kept-terrain/kept-cliffs.js";
 import { setBoundaryWarnings } from "../../kept-terrain/set-boundaries.js";
 import { writeTextureSetXml } from "../../kept-terrain/texture-sets.js";
@@ -33,7 +33,7 @@ import { setDoodadHeights } from "../edit-kept-objects.js";
 
 export type TerrainInput = {
   /** The Blueprint the terrain was drawn from: its tileset, size, textures, hidden cells, water and sky. */
-  readonly blueprint: MissionBlueprint;
+  readonly blueprint: GroundBlueprint;
   /** The terrain as drawn: the generator's, or beside Kept ground the package's with the Zones in it. */
   readonly terrain: TerrainRasterizationResult;
   /** Beside Kept ground, the generating Zones written into the package's terrain. */

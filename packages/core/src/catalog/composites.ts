@@ -1,4 +1,5 @@
-import type { Composite, MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import type { Composite } from "../domain/mission-blueprint.js";
 import { blueprintPlugins } from "../plugins/plugin-api.js";
 
 /**
@@ -7,8 +8,8 @@ import { blueprintPlugins } from "../plugins/plugin-api.js";
  * doesn't hold, asked of a Blueprint with no Plugins bound (one made in code, not parsed), is
  * refused rather than looked up in no library at all.
  */
-export function getComposite(blueprint: MissionBlueprint, id: string): Composite | undefined {
-  const own = blueprint.composites.find((composite) => composite.id === id);
+export function getComposite(blueprint: GroundBlueprint, id: string): Composite | undefined {
+  const own = (blueprint.composites ?? []).find((composite) => composite.id === id);
   if (own) return own;
   return blueprintPlugins(blueprint, `Doodad Composite ${id}, which isn't one of the Mission's own,`).composite(id);
 }

@@ -172,3 +172,37 @@ async function keptTriggersOf(pkg: PackageView, record: CompileRecord | undefine
   if (!record || triggers === undefined) return {};
   return { kept: { triggers, names: triggerStringNames((await pkg.text(TRIGGER_STRINGS)) ?? ""), compiled: recordedItemKeys(record.entries) } };
 }
+
+export type StockTriggersInput = {
+  /** The stock document, written as it is: a melee map's Melee Initialization. */
+  readonly triggers: TriggerDocument;
+  /** The map's name, which the map script's header gives. */
+  readonly mapName: string;
+  /** The map's name and descriptions in GameStrings, by key: written before the triggers' own words. */
+  readonly nameStrings: Readonly<Record<string, string>>;
+  /** Who the strings are by, for a clash's refusal. */
+  readonly by: string;
+};
+
+/**
+ * The triggers section of a map with a stock trigger document and no Mission (a melee map):
+ * Triggers, MapScript.galaxy and TriggerStrings written whole, and the game strings handed to the
+ * map's catalogs.
+ */
+export function stockTriggersSection(input: StockTriggersInput): SectionResult {
+  const { triggers } = input;
+  const catalogs = new MapCatalogs();
+  catalogs.addStrings(GAME_STRINGS, { ...input.nameStrings, ...triggerTextStrings(triggers) }, input.by);
+  return {
+    operations: [
+      { kind: "write", file: "Triggers", content: writeTriggersXml(triggers), as: "triggers" },
+      { kind: "write", file: "MapScript.galaxy", content: writeMapScript({ mapName: input.mapName, triggers }), as: "mapscript" },
+      { kind: "write", file: TRIGGER_STRINGS, content: writeStringsFile(triggerNameStrings(triggers)), as: "strings" },
+    ],
+    catalogs,
+    components: [
+      { type: "text", path: "GameText", locale: "enUS" },
+      { type: "trig", path: "Triggers" },
+    ],
+  };
+}

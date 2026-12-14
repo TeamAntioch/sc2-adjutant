@@ -4,7 +4,8 @@
 
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { getStockLight, isKnownLight } from "../catalog/light-catalog.js";
-import type { MissionBlueprint, MissionLight } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import type { MissionLight } from "../domain/mission-blueprint.js";
 import { blueprintPlugins, boundPlugins } from "../plugins/plugin-api.js";
 
 /** The map's lighting regions as fields over the Light that holds them (light-regions.ts lightRegionOverride). */
@@ -83,10 +84,10 @@ export function lightXml(id: string, fields: Readonly<Record<string, string>>): 
 }
 
 /** The Light ids a Mission's Blueprint names, each with where: its `lighting` and its transitions'. */
-function blueprintLightNames(blueprint: MissionBlueprint): [string, string][] {
+function blueprintLightNames(blueprint: GroundBlueprint): [string, string][] {
   return [
     ...(blueprint.lighting ? [["lighting", blueprint.lighting] as [string, string]] : []),
-    ...blueprint.transitions.flatMap((transition): [string, string][] =>
+    ...(blueprint.transitions ?? []).flatMap((transition): [string, string][] =>
       transition.light
         ? [
             [`transition ${transition.id}`, transition.light.to],
@@ -101,8 +102,8 @@ function blueprintLightNames(blueprint: MissionBlueprint): [string, string][] {
  * Notes for light ids the mission uses that are neither its own, a Plugin's, stock nor the
  * Campaign Mod's: another dependency may define them, but a typo shows as the default light.
  */
-export function unknownLightWarnings(blueprint: MissionBlueprint): string[] {
-  const own = new Set(blueprint.lights.map((light) => light.id));
+export function unknownLightWarnings(blueprint: GroundBlueprint): string[] {
+  const own = new Set((blueprint.lights ?? []).map((light) => light.id));
   const plugins = boundPlugins(blueprint);
   const catalog = blueprintCatalog(blueprint);
   return blueprintLightNames(blueprint)
@@ -115,15 +116,15 @@ export function unknownLightWarnings(blueprint: MissionBlueprint): string[] {
  * Blueprint or in its Cinematics (`cinematicLights`, the ids they switch to), once each. A Plugin's
  * Light it doesn't name stays out of the map.
  */
-export function mapLights(blueprint: MissionBlueprint, cinematicLights: readonly string[] = []): MissionLight[] {
-  const own = new Set(blueprint.lights.map((light) => light.id));
+export function mapLights(blueprint: GroundBlueprint, cinematicLights: readonly string[] = []): MissionLight[] {
+  const own = new Set((blueprint.lights ?? []).map((light) => light.id));
   const plugins = blueprintPlugins(blueprint);
   const named = [...new Set([...blueprintLightNames(blueprint).map(([, id]) => id), ...cinematicLights])];
   const fromPlugins = named.flatMap((id) => {
     const contributed = own.has(id) ? undefined : plugins.light(id);
     return contributed ? [contributed.light] : [];
   });
-  return [...blueprint.lights, ...fromPlugins];
+  return [...(blueprint.lights ?? []), ...fromPlugins];
 }
 
 /**

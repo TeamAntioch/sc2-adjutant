@@ -4,12 +4,13 @@
 
 import { type ModelAnims } from "../catalog/model-anims.js";
 import { getComposite } from "../catalog/composites.js";
-import { type CompositeActor, type MissionBlueprint, SetPieceParamsSchema } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { type CompositeActor, SetPieceParamsSchema } from "../domain/mission-blueprint.js";
 
 /** The actors of every recipe the mission's set pieces stamp, once each by id. */
-export function compositeActors(blueprint: MissionBlueprint): CompositeActor[] {
+export function compositeActors(blueprint: GroundBlueprint): CompositeActor[] {
   const actors = new Map<string, CompositeActor>();
-  for (const placement of blueprint.placements) {
+  for (const placement of blueprint.placements ?? []) {
     if (placement.kind !== "set-piece") continue;
     const params = SetPieceParamsSchema.parse(placement.params);
     for (const member of [...params.anchor, ...params.props, ...params.clutter]) {

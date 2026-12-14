@@ -6,6 +6,7 @@
 // load, so the compiler writes it into the vertex levels like any other cliff.
 
 import { getTerrainObject, type TerrainObject } from "../catalog/terrain-objects.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 
 import { CLIFF_HEIGHTS, type CornerGrid } from "./cliffs.js";
@@ -53,7 +54,7 @@ export function stampVertices(object: TerrainObject, x: number, y: number, rotat
  * The blueprint's terrain objects and any `extra` (the bridges its connections need), with their
  * stamps; throws on an unknown type, one off the map or off the cliff grid, or a repeated id.
  */
-export function placeTerrainObjects(blueprint: MissionBlueprint, extra: MissionBlueprint["terrainObjects"] = []): PlacedTerrainObject[] {
+export function placeTerrainObjects(blueprint: GroundBlueprint, extra: MissionBlueprint["terrainObjects"] = []): PlacedTerrainObject[] {
   const { width, height } = blueprint.mapSize;
   const ids = new Set(blueprint.terrainObjects.map((placement) => placement.id));
   for (const placement of extra) if (ids.has(placement.id)) throw new Error(`Terrain object ${placement.id}: the id is taken by a bridge connection's bridge`);

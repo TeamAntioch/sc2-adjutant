@@ -962,17 +962,17 @@ export function bindLikeOriginal<Blueprint extends object>(copy: Blueprint, orig
  * has any Mechanics, since every Mechanic comes from one, or if the caller names a `need` of its
  * own, such as a Doodad Composite that isn't the Mission's.
  */
-export function blueprintPlugins(blueprint: MissionBlueprint, need?: string): PluginRegistry {
+export function blueprintPlugins(blueprint: object & Partial<Pick<MissionBlueprint, "mechanics">>, need?: string): PluginRegistry {
   const bound = BOUND.get(blueprint);
   if (bound) return bound;
-  const entry = blueprint.mechanics[0];
+  const entry = blueprint.mechanics?.[0];
   const needs = need ?? (entry ? `Mechanic mechanics.0 (${entry.id}, type ${entry.type})` : undefined);
   if (needs) throw new Error(`${needs} needs a Plugin, but this Blueprint wasn't parsed with missionBlueprintSchema(registry), so no Plugins are bound to it`);
   return EMPTY_REGISTRY;
 }
 
 /** The Plugins a Blueprint was validated against, or none: for advice that may go without a Plugin's knowledge rather than fail. */
-export function boundPlugins(blueprint: MissionBlueprint): PluginRegistry {
+export function boundPlugins(blueprint: object): PluginRegistry {
   return BOUND.get(blueprint) ?? EMPTY_REGISTRY;
 }
 

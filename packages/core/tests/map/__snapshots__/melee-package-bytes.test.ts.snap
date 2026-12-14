@@ -1,0 +1,69 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a melee map's package > is written byte for byte as before 1`] = `
+{
+  "files": {
+    "ComponentList.SC2Components": "95300cc35abd95dd3e5eaa85a2078daaaaa4632d39d93081712f192f71801939",
+    "DocumentHeader": "771a350df5eee83f7530c26ec21c815731dd8bfb13558a7e74e5d19e94d08550",
+    "DocumentInfo": "9bc0746ff579e9264d36c772de46f00b066196d26a37b2d1f1880d86aff73fd3",
+    "DocumentInfo.version": "e88d54c4440f0bc8a7644f7e8de97fb92cdc854fa87fdc4c2d525b46e206d48f",
+    "GameText.version": "88db6887f3ceefbbb2ccfb1f97c17fdde8002c4b0eebd6903e3b4f8010a47c65",
+    "MapInfo": "4271234224589a7ec98ee0c888483a17290d1c6f9835929e3f0e56ac33b011a9",
+    "MapInfo.version": "71055c9f8066cbaa0becc7c42c64dae2492702a7b827a1a2cdb4a6dc69dc045d",
+    "MapScript.galaxy": "31146270ee8395e8e9e2f25e45d9bd21bc5e03459d1b848cd7585ddbab4d0719",
+    "Minimap.tga": "cedb8492180eada16292b9d71fd0a7148b98ee259b366587c8acbe48b63948a3",
+    "Objects": "1a3440103685f23a59efc88b4a4ca60584e0b0d811702af2742cfe76ef4ba11b",
+    "Objects.version": "a2f90d853308e733b0946eea26966452f053b33e78f49df14eb7b5a68d95bc6a",
+    "Triggers": "27b64cbdcc567a86d050e1631211b591454c80e69c56dc70cf7a8d8ea20f83a7",
+    "Triggers.version": "670722947955d56413fea77b4abbbe9c690a225bfc9ba7bd567970f3ae48525d",
+    "enUS.SC2Data/LocalizedData/GameStrings.txt": "e3ada9b262df406bac5093fed0f071c388c268c2daec9dd2cd65aa4a225dce2a",
+    "enUS.SC2Data/LocalizedData/TriggerStrings.txt": "c111c8aad33d774af80ff4f7dfaf7dda8f56efa55a729523b836ff0e66cd6811",
+    "t3CellFlags": "36c41d0deefeec3ca5ff042cef4121f467512e65f2a1ae57efee06ec95691353",
+    "t3HeightMap": "8c0af4a864e4d55e53b177b05b3fc7d19a09794de4c5f6210a8c11af6a4ff108",
+    "t3SyncCliffLevel": "af13085f7305a5fa441ffb8e16c84436421f7608a1e9d94cec620895222a99e4",
+    "t3SyncHeightMap": "781c6d68d317a6309ea4ccf2026306481a24dab5c059ab1704c13a1123f6976a",
+    "t3SyncTextureInfo": "430b50ac0986eab8ecedf776613ec516a39f55a091f4461ba25789a93df6b5b9",
+    "t3Terrain.version": "3c33f2fdaaf78d4004e2070bd6f9818603ad0d38760268e93aa8eca123f5826f",
+    "t3Terrain.xml": "5f1a9df9fb1d43c4109b7af31b51c15fcb8022242bac5193d04abfcf591c2eab",
+    "t3TextureMasks": "6dedf21ecdfeb2d41da7d7507231c6a20768e67f5511e812aeaf48ebaa7e14f5",
+    "t3Water": "c15e6e4da91564e9349a449302114f4248dfe1f2cebee1a29526cb5f41db5af5",
+  },
+  "warnings": [],
+}
+`;
+
+exports[`a melee map's package > with lighting and its own textures, carries the tileset's CTerrain override, byte for byte as before 1`] = `
+{
+  "files": {
+    "Base.SC2Data/GameData/TerrainData.xml": "c4c5996feb8eb9ce02453b0351f878b09011941a46811f6323f63774f7112f63",
+    "ComponentList.SC2Components": "6945d7fade763bfe668885f10842be30b988408ed2a7d3f7be03d1497e9452b9",
+    "DocumentHeader": "771a350df5eee83f7530c26ec21c815731dd8bfb13558a7e74e5d19e94d08550",
+    "DocumentInfo": "9bc0746ff579e9264d36c772de46f00b066196d26a37b2d1f1880d86aff73fd3",
+    "DocumentInfo.version": "e88d54c4440f0bc8a7644f7e8de97fb92cdc854fa87fdc4c2d525b46e206d48f",
+    "GameData.version": "7da80b69e743298cf18a4b6487c5e8ea7f4e7375956629b28db8dda7d46da282",
+    "GameText.version": "88db6887f3ceefbbb2ccfb1f97c17fdde8002c4b0eebd6903e3b4f8010a47c65",
+    "MapInfo": "4271234224589a7ec98ee0c888483a17290d1c6f9835929e3f0e56ac33b011a9",
+    "MapInfo.version": "71055c9f8066cbaa0becc7c42c64dae2492702a7b827a1a2cdb4a6dc69dc045d",
+    "MapScript.galaxy": "31146270ee8395e8e9e2f25e45d9bd21bc5e03459d1b848cd7585ddbab4d0719",
+    "Minimap.tga": "cedb8492180eada16292b9d71fd0a7148b98ee259b366587c8acbe48b63948a3",
+    "Objects": "1a3440103685f23a59efc88b4a4ca60584e0b0d811702af2742cfe76ef4ba11b",
+    "Objects.version": "a2f90d853308e733b0946eea26966452f053b33e78f49df14eb7b5a68d95bc6a",
+    "Triggers": "27b64cbdcc567a86d050e1631211b591454c80e69c56dc70cf7a8d8ea20f83a7",
+    "Triggers.version": "670722947955d56413fea77b4abbbe9c690a225bfc9ba7bd567970f3ae48525d",
+    "enUS.SC2Data/LocalizedData/GameStrings.txt": "e3ada9b262df406bac5093fed0f071c388c268c2daec9dd2cd65aa4a225dce2a",
+    "enUS.SC2Data/LocalizedData/TriggerStrings.txt": "c111c8aad33d774af80ff4f7dfaf7dda8f56efa55a729523b836ff0e66cd6811",
+    "t3CellFlags": "36c41d0deefeec3ca5ff042cef4121f467512e65f2a1ae57efee06ec95691353",
+    "t3HeightMap": "8be0c644a3c955239b83809b33b2138328761be859417b80d8d841d03c3ee888",
+    "t3SyncCliffLevel": "af13085f7305a5fa441ffb8e16c84436421f7608a1e9d94cec620895222a99e4",
+    "t3SyncHeightMap": "da4e83ae9b08fe4346a05541408e1abbf6fa2e9b7c203ea63c4c8baa3c6c2f6e",
+    "t3SyncTextureInfo": "8f62f6ca14a6a564edb0625c8badcaf60cc19edcc76b3de58fadc2bb012b4d65",
+    "t3Terrain.version": "3c33f2fdaaf78d4004e2070bd6f9818603ad0d38760268e93aa8eca123f5826f",
+    "t3Terrain.xml": "de4641f6ac795e620d7f9924202f311d84a365d6ab37631ff3a912181abb75d5",
+    "t3TextureMasks": "6dedf21ecdfeb2d41da7d7507231c6a20768e67f5511e812aeaf48ebaa7e14f5",
+    "t3Water": "c15e6e4da91564e9349a449302114f4248dfe1f2cebee1a29526cb5f41db5af5",
+  },
+  "warnings": [
+    "Light AiurDay (lighting) is neither in lights, a Plugin's Lights, data/light-catalog.json nor the Campaign Mod; check a dependency defines it.",
+  ],
+}
+`;

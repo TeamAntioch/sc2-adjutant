@@ -1,12 +1,13 @@
-// The objects section (ADR-0032): the Mission's Anchors, placed units and dressing in Objects,
-// merged by object beside the Kept ones, a doodad Anchor with the Editor's Id written over the Kept
-// doodad it adopted. Each doodad type is checked against the Catalog.
+// The objects section (ADR-0032): the Mission's Anchors, a melee map's start locations, placed
+// units and dressing in Objects, merged by object beside the Kept ones, a doodad Anchor with the
+// Editor's Id written over the Kept doodad it adopted. Each doodad type is checked against the Catalog.
 
 import { enemyAiSettings, unitAi } from "../../ai/enemy-ai.js";
 import type { Catalog } from "../../catalog/catalog-layer.js";
 import { catalogModelAnims } from "../../catalog/model-anims.js";
 import { checkDoodad, unknownPlacedDoodads } from "../../catalog/stock-catalog.js";
 import { type CompileRecord, recordedIds } from "../../domain/compile-record.js";
+import type { GroundBlueprint } from "../../domain/ground-blueprint.js";
 import { isPlaced, type MissionBlueprint } from "../../domain/mission-blueprint.js";
 import type { PlacedDoodad } from "../../dressing/expand-dressing.js";
 import { anchorDoodadDefaults } from "../anchor-doodad-defaults.js";
@@ -18,8 +19,10 @@ import { compositeActors, compositeActorWarnings } from "../write-composite-acto
 import { writeObjectsXml } from "../write-objects-xml.js";
 
 export type ObjectsInput = {
-  /** The Blueprint: its Anchors, doodads, Composites and enemy AI. */
-  readonly blueprint: MissionBlueprint;
+  /** The Blueprint: its Anchors, Composites and enemy AI. */
+  readonly blueprint: GroundBlueprint & Partial<Pick<MissionBlueprint, "enemyAi">>;
+  /** A melee map's start locations, at each spawn's town-hall centre: Player 1's first. */
+  readonly startLocations?: readonly { readonly x: number; readonly y: number }[];
   /** The dressing's doodads, standing on the terrain, and what its expansion warned. */
   readonly dressing: { readonly doodads: readonly PlacedDoodad[]; readonly warnings: readonly string[] };
   /** The units the placements expand to, and what they warned. */
@@ -34,14 +37,15 @@ export type ObjectsInput = {
 
 export async function objectsSection(input: ObjectsInput, plan: OwnershipPlan, pkg: PackageView): Promise<SectionResult> {
   const { blueprint, dressing, placed, groundAt, catalog, previousRecord } = input;
-  const operations: PackageOperation[] = [{ kind: "adopt-objects", ids: blueprint.anchors.flatMap((anchor) => (anchor.editorId !== undefined ? [anchor.editorId] : [])) }];
+  const anchors = blueprint.anchors ?? [];
+  const operations: PackageOperation[] = [{ kind: "adopt-objects", ids: anchors.flatMap((anchor) => (anchor.editorId !== undefined ? [anchor.editorId] : [])) }];
   // Doodads a recipe makes from a model are the map's own, not the catalog's.
   const actors = compositeActors(blueprint);
   const warnings = [...dressing.warnings, ...compositeActorWarnings(actors, await catalogModelAnims(catalog)), ...placed.warnings];
   if (!input.includeObjects) return { operations, warnings };
 
   const ownActors = new Set(actors.map((actor) => actor.id));
-  for (const anchor of blueprint.anchors) {
+  for (const anchor of anchors) {
     if (anchor.kind === "doodad") checkDoodad(catalog, anchor.id, anchor.doodadType, anchor.variation);
   }
   for (const doodad of dressing.doodads) if (!ownActors.has(doodad.type)) checkDoodad(catalog, doodad.id, doodad.type, doodad.variation);
@@ -59,7 +63,7 @@ export async function objectsSection(input: ObjectsInput, plan: OwnershipPlan, p
     content: writeObjectsXml({
       // Nothing for a Wave's unit's Anchor, which has no position: its send creates the unit.
       anchors: [
-        ...blueprint.anchors.filter(isPlaced).map((anchor) => ({
+        ...anchors.filter(isPlaced).map((anchor) => ({
           id: anchorObjectId(anchor),
           name: anchor.name,
           zoneId: anchor.zoneId,
@@ -87,6 +91,17 @@ export async function objectsSection(input: ObjectsInput, plan: OwnershipPlan, p
           flags: anchor.flags,
           // Enemy heroes and camp Sentries stay home and aren't rebuilt.
           ai: anchor.kind === "unit" && anchor.unitType && anchor.player !== undefined && anchor.player >= 2 ? unitAi(aiSettings, anchor.unitType) : undefined,
+        })),
+        // A melee map's start locations, named as the Editor names them.
+        ...(input.startLocations ?? []).map((start, index) => ({
+          ...none,
+          id: stableObjectId(`${blueprint.id}/start/${index}`),
+          name: `Start Location ${String(index + 1).padStart(3, "0")}`,
+          zoneId: "",
+          kind: "point" as const,
+          position: { x: start.x, y: start.y, z: 0 },
+          rotation: 0,
+          pointType: "StartLoc",
         })),
         // Resource bases and encounter groups with `at`, as placed units.
         ...placed.units.map((unit) => ({

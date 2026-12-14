@@ -7,6 +7,7 @@
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { getTilesetTextures, missionTextures } from "../catalog/tileset-textures.js";
 import { GAME_DATA_DIR } from "../domain/declared-content.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { buildMechanicGameData, type MechanicGameDataMade } from "../triggers/build-mission-triggers.js";
 import { catalogEntries } from "./catalog-entries.js";
@@ -127,7 +128,7 @@ export type MapCatalogFile = { readonly path: string; readonly content: string; 
  * map-init triggers, so the Editor shows what the game shows. `cinematicLights` are the Light ids the
  * Mission's Cinematics switch to, so a Plugin's Light among them is written too.
  */
-export function addCoreCosmetic(catalogs: MapCatalogs, blueprint: MissionBlueprint, cinematicLights: readonly string[] = []): void {
+export function addCoreCosmetic(catalogs: MapCatalogs, blueprint: GroundBlueprint, cinematicLights: readonly string[] = []): void {
   const lights = lightDataXml(mapLights(blueprint, cinematicLights), lightRegionOverride(blueprint));
   if (lights) catalogs.addCatalog(`${GAME_DATA_DIR}LightData.xml`, lights, "the Mission's Lights");
   const water = waterDataXml(blueprint);

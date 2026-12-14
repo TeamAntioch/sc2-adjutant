@@ -28,7 +28,7 @@ afterEach(async () => {
 /** The section's result in a fresh temp package, applied to it; returns the result and the record. */
 async function compile(input: Partial<TriggersInput>): Promise<{ readonly result: SectionResult; readonly entries: readonly string[] }> {
   dir = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-triggers-section-"));
-  const plan = planOwnership({ blueprint, outputDir: dir, melee: false, packageMode: missionPackageMode(blueprint) });
+  const plan = planOwnership({ blueprint, outputDir: dir, packageMode: missionPackageMode(blueprint) });
   const result = await triggersSection({ blueprint, resolved: blueprint, writes: true, builds: true, blueprintTriggers: new Set(), ...input }, plan, packageView(dir));
   const out = new PackageOutput(dir);
   await applyOperations(out, result.operations, [result]);

@@ -28,7 +28,7 @@ afterEach(async () => {
 describe("the terrain section", () => {
   it("writes every t3 file of a compiled package, on the record, with the terrain component", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-terrain-section-"));
-    const plan = planOwnership({ blueprint, outputDir: dir, melee: false, packageMode: missionPackageMode(blueprint) });
+    const plan = planOwnership({ blueprint, outputDir: dir, packageMode: missionPackageMode(blueprint) });
     const terrain = rasterizeTerrain(blueprint, { limitCliffSets: true });
 
     const result = await terrainSection({ blueprint, terrain, catalog: blueprintCatalog(blueprint) }, plan, packageView(dir));
@@ -44,7 +44,7 @@ describe("the terrain section", () => {
   it("beside Kept ground keeps the package's t3 files, producing no write of them", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-terrain-section-"));
     const beside = { ...blueprint, zones: [] };
-    const plan = planOwnership({ blueprint: beside, outputDir: dir, melee: false, packageMode: { terrain: "beside-kept", conversation: "kept" } });
+    const plan = planOwnership({ blueprint: beside, outputDir: dir, packageMode: { terrain: "beside-kept", conversation: "kept" } });
     for (const file of T3_FILES) await writeFile(path.join(dir, file), `the Editor's ${file}`);
     const terrain = rasterizeTerrain(blueprint, { limitCliffSets: true });
     // No generating Zone: nothing is written into the Kept ground.
