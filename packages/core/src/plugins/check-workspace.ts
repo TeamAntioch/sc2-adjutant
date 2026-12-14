@@ -48,7 +48,7 @@ import { librariesInReach } from "../mods/library-reach.js";
 import { DEFAULT_DEPENDENCIES } from "../map/write-document-info-xml.js";
 import { modLineLengths, playedCutscenes, readModCinematics, readModSetCutscenes } from "../mods/mod-cinematics.js";
 import { dependedAssetMods } from "../mods/sound-sets.js";
-import { campaignModPackages, MOD_PACKAGE_EXTENSION, ModBlueprintError, modDir, readModBlueprint, readWorkspaceModWithBlueprint, sameModName, type WorkspaceMod } from "../mods/workspace-mods.js";
+import { campaignModPackages, MOD_PACKAGE_EXTENSION, ModBlueprintError, modDir, readModBlueprint, readWorkspaceModWithBlueprint, sameModName, UnreadableModError, type WorkspaceMod } from "../mods/workspace-mods.js";
 import { readMissionScript } from "../script/name-script.js";
 import { sceneLineProblems, scenePartProblems } from "../script/scene-parts.js";
 import { isInside } from "../util/inside.js";
@@ -462,7 +462,14 @@ async function modProblems(workspace: Workspace, relative: (file: string) => str
       // Its doodad index (ADR-0017): a file that doesn't read fails; what it lacks only warns, so an unpictured doodad never blocks a compile.
       const indexFile = relative(path.join(path.dirname(named.blueprintPath), MOD_DOODAD_INDEX_FILE));
       if (catalog.doodadIndexError) problems.push({ mod: named.id, file: indexFile, message: catalog.doodadIndexError });
-      else for (const message of modDoodadIndexWarnings(modDoodadIndexGaps(catalog, await campaignModPackages(workspace)))) problems.push({ mod: named.id, file: indexFile, message, severity: "warning" });
+      else {
+        // A mod it loads that can't be read is reported above, as each unreadable mod is: its gaps wait for it.
+        const packages = await campaignModPackages(workspace).catch((error: unknown) => {
+          if (error instanceof UnreadableModError) return undefined;
+          throw error;
+        });
+        if (packages) for (const message of modDoodadIndexWarnings(modDoodadIndexGaps(catalog, packages))) problems.push({ mod: named.id, file: indexFile, message, severity: "warning" });
+      }
     }
   }
   return problems;

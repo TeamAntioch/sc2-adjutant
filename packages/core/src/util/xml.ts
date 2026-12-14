@@ -209,3 +209,69 @@ export function canonicalXml(xml: string): string {
   for (const node of xmlTree(xml, { tokens: true })) print(node, 0);
   return lines.join("\n");
 }
+
+const XML_NAME = "[A-Za-z_:][\\w.:-]*";
+const WELL_FORMED_ATTRIBUTE = new RegExp(`^\\s+(${XML_NAME})\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
+const BAD_TEXT = /<|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/;
+
+/**
+ * Why `xml` isn't well-formed XML, or undefined when it is: balanced tags, one root, quoted
+ * attributes named once each, and no bare `<` or `&` in a value or text. Enough to catch a value
+ * written without escaping, which makes the game drop the whole file without a word.
+ */
+export function xmlWellFormedError(xml: string): string | undefined {
+  const lineAt = (index: number): number => xml.slice(0, index).split("\n").length;
+  const open: { tag: string; at: number }[] = [];
+  let roots = 0;
+  let index = 0;
+  while (index < xml.length) {
+    const lt = xml.indexOf("<", index);
+    const text = xml.slice(index, lt < 0 ? xml.length : lt);
+    if (BAD_TEXT.test(text)) return `line ${lineAt(index)}: a bare & in text`;
+    if (open.length === 0 && text.trim() !== "") return `line ${lineAt(index)}: text outside the root element`;
+    if (lt < 0) break;
+    const rest = xml.slice(lt);
+    const skip = (start: string, end: string): number | undefined => {
+      if (!rest.startsWith(start)) return undefined;
+      const close = xml.indexOf(end, lt + start.length);
+      return close < 0 ? -1 : close + end.length;
+    };
+    const special = skip("<?", "?>") ?? skip("<!--", "-->") ?? skip("<![CDATA[", "]]>") ?? (rest.startsWith("<!") ? skip("<!", ">") : undefined);
+    if (special !== undefined) {
+      if (special < 0) return `line ${lineAt(lt)}: an unclosed ${rest.slice(0, 4)}`;
+      index = special;
+      continue;
+    }
+    const end = new RegExp(`^</(${XML_NAME})\\s*>`).exec(rest);
+    if (end) {
+      const top = open.pop();
+      if (!top) return `line ${lineAt(lt)}: </${end[1]}> closes nothing`;
+      if (top.tag !== end[1]) return `line ${lineAt(lt)}: </${end[1]}> closes <${top.tag}> (line ${lineAt(top.at)})`;
+      index = lt + end[0].length;
+      continue;
+    }
+    const start = new RegExp(`^<(${XML_NAME})`).exec(rest);
+    if (!start) return `line ${lineAt(lt)}: a bare < in text`;
+    const tag = start[1]!;
+    let at = start[0].length;
+    const names = new Set<string>();
+    for (;;) {
+      const attribute = WELL_FORMED_ATTRIBUTE.exec(rest.slice(at));
+      if (!attribute) break;
+      const [whole, name, doubled, single] = attribute;
+      if (names.has(name!)) return `line ${lineAt(lt)}: <${tag}> names ${name} twice`;
+      names.add(name!);
+      if (BAD_TEXT.test(doubled ?? single ?? "")) return `line ${lineAt(lt)}: <${tag}>'s ${name} holds a bare < or &`;
+      at += whole.length;
+    }
+    const close = /^\s*(\/?)>/.exec(rest.slice(at));
+    if (!close) return `line ${lineAt(lt)}: <${tag}>'s attributes don't parse at ${JSON.stringify(rest.slice(at, at + 30))}`;
+    if (open.length === 0) roots++;
+    if (roots > 1) return `line ${lineAt(lt)}: a second root element <${tag}>`;
+    if (close[1] !== "/") open.push({ tag, at: lt });
+    index = lt + at + close[0].length;
+  }
+  if (open.length > 0) return `<${open.at(-1)!.tag}> (line ${lineAt(open.at(-1)!.at)}) is never closed`;
+  if (roots === 0) return "no root element";
+  return undefined;
+}
