@@ -98,8 +98,30 @@ figcaption .since { color: var(--muted); font-size: 0.75rem; }
 @media (prefers-reduced-motion: no-preference) { .frame { transition: filter 0.15s; } }
 `;
 
+/**
+ * The page's function restoredShot(body, data): a Shot's feedback { verdict, tags, note, marks } from
+ * its db row, as the page shows it and the author's next edit saves it. Plain JavaScript, exported so
+ * a test can run it.
+ */
+export const RESTORED_SHOT = `
+  function restoredShot(body, data) {
+    var marks = Array.isArray(body.marks) ? body.marks.filter(function (mark) {
+      return mark && Array.isArray(mark.box) && mark.box.length === 4 && mark.box.every(function (v) { return typeof v === "number" && v >= 0 && v <= 1; });
+    }).map(function (mark) { return { box: mark.box.slice(), note: typeof mark.note === "string" ? mark.note : "", version: typeof mark.version === "string" ? mark.version : "" }; }) : [];
+    var tags = Array.isArray(body.tags) ? body.tags.filter(function (t) { return typeof t === "string"; }) : [];
+    // A round rebuilt over a page from before verdicts has its pick as best, and may have the Good
+    // tag, which is a verdict now: with one version it becomes the Good verdict, where a Best of the
+    // one version said nothing. What this page doesn't offer is dropped, since the author couldn't
+    // clear it and record_still_feedback would refuse the row.
+    var verdict = typeof body.verdict === "string" ? body.verdict : typeof body.best === "string" ? body.best : "";
+    if (data.verdicts.indexOf(verdict) < 0) verdict = tags.indexOf("good") >= 0 && data.verdicts.indexOf("good") >= 0 ? "good" : "";
+    tags = tags.filter(function (t) { return data.tags.indexOf(t) >= 0; });
+    return { verdict: verdict, tags: tags, note: typeof body.note === "string" ? body.note : "", marks: marks };
+  }
+`;
+
 // Plain JavaScript, with no template literals of its own, so it sits in this one unescaped.
-const SCRIPT = `
+const SCRIPT = `${RESTORED_SHOT}
   var data = JSON.parse(document.getElementById("review-data").textContent);
   var NO_CHANGE = data.noChange;
   var sinceRound = data.previous ? "round " + data.previous.round : "the last round";
@@ -418,12 +440,7 @@ const SCRIPT = `
       snap.docs.forEach(function (doc) {
         var n = Number(doc.id);
         if (!feedback.shots[n] || !doc.exists || saver.pending("shots/" + doc.id)) return;
-        var body = doc.data() || {};
-        var marks = Array.isArray(body.marks) ? body.marks.filter(function (mark) {
-          return mark && Array.isArray(mark.box) && mark.box.length === 4 && mark.box.every(function (v) { return typeof v === "number" && v >= 0 && v <= 1; });
-        }).map(function (mark) { return { box: mark.box.slice(), note: typeof mark.note === "string" ? mark.note : "", version: typeof mark.version === "string" ? mark.version : "" }; }) : [];
-        // A round rebuilt over a page from before verdicts has its picks as best.
-        var next = { verdict: typeof body.verdict === "string" ? body.verdict : typeof body.best === "string" ? body.best : "", tags: Array.isArray(body.tags) ? body.tags.filter(function (t) { return typeof t === "string"; }) : [], note: typeof body.note === "string" ? body.note : "", marks: marks };
+        var next = restoredShot(doc.data() || {}, data);
         feedback.shots[n] = next;
         saver.landed("shots/" + doc.id, shotBody(next));
         showShot(n);

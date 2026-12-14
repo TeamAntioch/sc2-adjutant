@@ -11,6 +11,7 @@ import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildStillReview, recordStillFeedback } from "../../src/capture/still-review.js";
+import { RESTORED_SHOT } from "../../src/capture/still-review-page.js";
 import { frame, ground, PLACES } from "../support/generated-frames.js";
 
 const folders: string[] = [];
@@ -268,6 +269,32 @@ describe("recordStillFeedback", () => {
     expect(feedback.shots[0]).toMatchObject({ verdict: "before", tags: ["good"] });
     // A page with verdicts doesn't offer it.
     await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { verdict: "good", tags: ["good"] } }])).rejects.toThrow(/tags good aren't the page's/);
+  });
+
+  it("keeps a page from before verdicts' picks when a rebuilt page reopens its db, so the author's next edit can be recorded", async () => {
+    const restoredShot = new Function(`${RESTORED_SHOT}; return restoredShot;`)() as (body: object, data: object) => { verdict: string; tags: string[]; note: string; marks: unknown[] };
+    // The page saves the restored row, with the author's edit, in the new shape (shotBody).
+    const edited = (body: object, data: object) => {
+      const { verdict, tags, note } = restoredShot(body, data);
+      return { verdict, tags, note: `${note} edited`, marks: [] };
+    };
+    const { blueprintPath, shotsDir } = await workspace();
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const after = await capture(path.join(shotsDir, "after"), "Yard", [[1, { place: 1 }]]);
+
+    // One version: the old Good tag is the Good verdict now, and a Best of the one version means nothing.
+    const one = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    const oneData = pageData(await readFile(path.join(one.roundDir, "index.html"), "utf8"));
+    const good = await recordStillFeedback(one.roundDir, [{ path: "shots/1", data: edited({ best: "before", tags: ["good", "too-flat"], note: "n" }, oneData) }]);
+    expect(good.shots[0]).toMatchObject({ verdict: "good", tags: ["too-flat"], note: "n edited" });
+    const unjudged = await recordStillFeedback(one.roundDir, [{ path: "shots/1", data: edited({ best: "before", tags: [], note: "" }, oneData) }]);
+    expect(unjudged.shots[0]).toMatchObject({ verdict: "", tags: [] });
+
+    // Several versions: the best pick stays.
+    const two = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions: [{ label: "before", captures: [before] }, { label: "after", captures: [after] }] });
+    const twoData = pageData(await readFile(path.join(two.roundDir, "index.html"), "utf8"));
+    const best = await recordStillFeedback(two.roundDir, [{ path: "shots/1", data: edited({ best: "after", tags: ["good", "seams"], note: "" }, twoData) }]);
+    expect(best.shots[0]).toMatchObject({ verdict: "after", tags: ["seams"] });
   });
 
   it("shows an old round's feedback, recorded as best, beside each Shot of the next round", async () => {
