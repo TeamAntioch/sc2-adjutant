@@ -23,7 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame, type TourWorld, watchTour } from "@team-antioch/sc2-adjutant/plugin-sdk";
+import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame, type TourWorld, VIDEO_STOPS_FILE, watchTour } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { macSystem } from "./games.ts";
 
@@ -503,9 +503,9 @@ dispatchMain()
 /**
  * A recording of the game window under way: `into` is the time into the video now, in seconds, by
  * the recorder's own first-frame clock, 0 while it waits for its first frame, undefined once it exited without one; `failed` is set when the
- * helper exited before its first frame (no window, no permission, a stream error).
+ * helper exited before its first frame (no window, no permission, a stream error); `framed` once its first frame came.
  */
-type Recording = { readonly into: () => number | undefined; readonly stop: () => Promise<void>; readonly failed: () => boolean };
+type Recording = { readonly into: () => number | undefined; readonly stop: () => Promise<void>; readonly failed: () => boolean; readonly framed: () => boolean };
 
 /**
  * The recorder's HEVC quality (AVVideoQualityKey) when a request doesn't give one. At 0.5 the
@@ -560,7 +560,19 @@ async function startRecording(context: HostContext, window: string, outputDir: s
       if (!done) child.kill("SIGKILL");
     },
     failed: () => gone && startedAt === undefined,
+    framed: () => startedAt !== undefined,
   };
+}
+
+/**
+ * Stops the tour's recording, if one is under way, and drops the timeline (VIDEO_STOPS_FILE) when no
+ * recording reached its first frame: the watch noted Cues at 0 while the helper waited for one, and
+ * a timeline beside an empty video.mp4 reads as a recording to cut, not as none.
+ */
+export async function finishRecording(live: { readonly recording?: Recording | undefined }, outputDir: string, log: (line: string) => void): Promise<void> {
+  await live.recording?.stop().catch((error: unknown) => log(`couldn't finish the recording: ${(error as Error).message}`));
+  if (live.recording?.framed()) return;
+  await rm(path.join(outputDir, VIDEO_STOPS_FILE), { force: true }).catch((error: unknown) => log(`couldn't clear ${VIDEO_STOPS_FILE}: ${(error as Error).message}`));
 }
 
 /** A Swift helper, compiled once into the cache folder. */
@@ -913,7 +925,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
     return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, log }));
   } finally {
     // Whatever went wrong recording, the rest still runs: the shrinks, quitting the game, closing the map.
-    await live.recording?.stop().catch((error: unknown) => log(`couldn't finish the recording: ${(error as Error).message}`));
+    await finishRecording(live, request.outputDir, log);
     await Promise.all(shrinking.values());
     if (touchedEditor) {
       // A game that appeared since the last look is this capture's too.
