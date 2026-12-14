@@ -59,7 +59,7 @@ Done when every version has a capture folder, and you have each one's `missing` 
 
 Open each clip's poster with your file-reading tool, and watch any clip whose poster doesn't settle it with the `video-frames` skill: the camera on the right place, the thing happening within the clip, the last clip's units gone. A clip that shows the wrong thing is a spec to fix (step 2), then a capture again.
 
-A clip in `missing` (its mark was never seen, as when the map script stopped) or `failed` (its cut failed) has no video. Offer to film that version again. A later capture fills only the clips the earlier ones lack, matched by label, so pass it after the first in that version's `captures`.
+A clip in `missing` (its Cue was never seen, as when the map script stopped) or `failed` (its cut failed) has no video. Offer to film that version again. A later capture fills only the clips the earlier ones lack, matched by label, so pass it after the first in that version's `captures`.
 
 Build the round with `build_clip_review`: `mission` (or `folder` for a test map that isn't a Mission's), `set`, `round` (`r1`, `r2`, …), `versions` in order (`{ label, note, captures: [first capture folder, ...later ones] }`), and `previous`, the last round's folder, once its feedback is recorded. It writes `review.json`, `clips/` and `index.html` in its `roundDir`, and returns the `files` to publish and the `gaps`. State every gap plainly to the author, one line each, by version and clip, with its status. Rebuilding replaces the round until its feedback is recorded.
 

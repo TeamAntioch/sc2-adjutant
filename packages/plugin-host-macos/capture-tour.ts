@@ -23,7 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame } from "@team-antioch/sc2-adjutant/plugin-sdk";
+import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame, type TourWorld, watchTour } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { macSystem } from "./games.ts";
 
@@ -45,12 +45,6 @@ const BROKER_COPY_NAME = / [^/]*-[0-9a-z]{9,}\.SC2Map$/i;
 export const titledMapNames = (titles: string): string[] =>
   [...titles.matchAll(/\/([^/\t\n]+?\.SC2Map)/gi)].map((match) => match[1]!);
 const BANKS = path.join(os.homedir(), "Library/Application Support/Blizzard/StarCraft II/Banks");
-
-/** A bank file's int or fixed value for a key, as the game writes it (`<Key name="..."><Value int="..."/>`). */
-export function bankValue(bank: string, key: string, kind: "int" | "fixed"): string | undefined {
-  const match = new RegExp(`name="${key}"[^\\n]*\\n[^\\n]*${kind}="([-0-9.]*)"`).exec(bank);
-  return match?.[1];
-}
 
 /** Every window of the processes whose owner name contains argv[0]: owner, layer, id, size, title, tab-separated. */
 const WINDOW_LIST = `
@@ -506,12 +500,12 @@ DispatchQueue.global().async {
 dispatchMain()
 `;
 
-/** A recording of the game window under way: `mark` notes a stop at the current time. */
 /**
- * A recording of the game window under way: `mark` notes a stop at the current time; `failed` is
- * set when the helper exited before its first frame (no window, no permission, a stream error).
+ * A recording of the game window under way: `into` is the time into the video now, in seconds, by
+ * the recorder's own first-frame clock, undefined before its first frame; `failed` is set when the
+ * helper exited before its first frame (no window, no permission, a stream error).
  */
-type Recording = { readonly mark: (stop: string) => Promise<void>; readonly stop: () => Promise<void>; readonly failed: () => boolean };
+type Recording = { readonly into: () => number | undefined; readonly stop: () => Promise<void>; readonly failed: () => boolean };
 
 /**
  * The recorder's HEVC quality (AVVideoQualityKey) when a request doesn't give one. At 0.5 the
@@ -519,29 +513,17 @@ type Recording = { readonly mark: (stop: string) => Promise<void>; readonly stop
  */
 export const DEFAULT_VIDEO_QUALITY = 0.9;
 
-/** The recording's file names in a tour's output folder. */
+/** The recording's file name in a tour's output folder; core's watch writes its timeline beside it (VIDEO_STOPS_FILE). */
 export const VIDEO_FILE = "video.mp4";
-export const VIDEO_STOPS_FILE = "video-stops.txt";
 
-/**
- * Starts recording `window` into `<outputDir>/video.mp4`. Each `mark` appends `<label> <seconds>` to
- * video-stops.txt (a stop's number, or m<n> for the bank's "mark" key), the seconds into the video
- * by the recorder's own first-frame clock; marks made before the first frame are timed from when it
- * came. A failure to write the timeline is logged, not thrown, so it never stops a tour.
- */
+/** Starts recording `window` into `<outputDir>/video.mp4`, giving the time into it for core's watch to note each Cue at. */
 async function startRecording(context: HostContext, window: string, outputDir: string, video: NonNullable<CaptureTourRequest["video"]>, log: (line: string) => void): Promise<Recording> {
   const bin = await swiftTool(context, "record", RECORD_SWIFT);
   log(`recording window ${window}`);
-  const stopsFile = path.join(outputDir, VIDEO_STOPS_FILE);
-  await rm(stopsFile, { force: true });
   const args = [window, path.join(outputDir, VIDEO_FILE), String(video.width), String(video.fps), String(video.quality ?? DEFAULT_VIDEO_QUALITY), ...(video.audio ? ["audio"] : [])];
   const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"] });
   let startedAt: number | undefined;
   let gone = false;
-  const early: { stop: string; at: number }[] = [];
-  const write = (stop: string, at: number) =>
-    appendFile(stopsFile, `${stop} ${Math.max(0, at - startedAt!).toFixed(3)}\n`).catch((error: unknown) => log(`couldn't write ${VIDEO_STOPS_FILE}: ${(error as Error).message}`));
-  let pending = Promise.resolve();
   // Read as whole lines: a chunk can end inside "started <seconds>".
   let partial = "";
   child.stdout.setEncoding("utf8").on("data", (text: string) => {
@@ -551,9 +533,6 @@ async function startRecording(context: HostContext, window: string, outputDir: s
       const match = /^started ([0-9.]+)$/.exec(line.trim());
       if (!match || startedAt !== undefined) continue;
       startedAt = Number(match[1]);
-      pending = pending.then(async () => {
-        for (const { stop, at } of early.splice(0)) await write(stop, at);
-      });
     }
   });
   child.stderr.setEncoding("utf8").on("data", (text: string) => log(text.trim()));
@@ -572,18 +551,12 @@ async function startRecording(context: HostContext, window: string, outputDir: s
     });
   });
   return {
-    mark: async (stop) => {
-      const at = Date.now() / 1000;
-      if (startedAt === undefined) early.push({ stop, at });
-      else pending = pending.then(() => write(stop, at));
-      await pending;
-    },
+    into: () => (startedAt === undefined ? undefined : Date.now() / 1000 - startedAt),
     stop: async () => {
       child.stdin.end();
       // Finishing the file is quick; one that hangs is killed, losing only its unwritten tail.
       const done = await Promise.race([exited.then(() => true), sleep(15).then(() => false)]);
       if (!done) child.kill("SIGKILL");
-      await pending;
     },
     failed: () => gone && startedAt === undefined,
   };
@@ -698,6 +671,122 @@ export async function closeCaptureCopies(request: { readonly log?: (line: string
   }
 }
 
+/** What the watch's world shares with captureTour: the bank, the crop helper, the game check, and what its finally cleans up. */
+type MacWorldParts = {
+  readonly bankFile: string;
+  readonly crop: string;
+  readonly gameUp: () => Promise<boolean>;
+  /** Each frame's crop, by the frame, for captureTour to wait for. */
+  readonly shrinking: Map<string, Promise<unknown>>;
+  /** The recording once poll() starts it, for captureTour to stop. */
+  readonly recorder: { recording?: Recording | undefined };
+  readonly log: (line: string) => void;
+};
+
+/**
+ * The watch's world on the Mac: the game's processes, the bank on disk, `screencapture` of the game
+ * window, and, each pass, the window's size and the recorder. Recording waits until the game
+ * window is smaller than the display (RECORD_WINDOW), which the game allows only once it has
+ * loaded; tried once a second until then, and a recorder that exits before its first frame is
+ * started again, up to RECORD_TRIES times. Still frames want a window bigger than the one a
+ * recording leaves (STILL_WINDOW), tried once a second up to STILL_RESIZE_TRIES times.
+ */
+function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
+  const { bankFile, crop, gameUp, shrinking, recorder, log } = parts;
+  let lastResize = 0;
+  let resizeTries = 0;
+  let recordTries = 0;
+  let stillSized = false;
+  let stillTries = 0;
+  let loggedPixels = false;
+  let warnedNoWindow = false;
+  const poll = async (): Promise<void> => {
+    if (recorder.recording?.failed()) {
+      recorder.recording = undefined;
+      if (recordTries >= RECORD_TRIES) log(`no video: the recorder failed ${recordTries} times`);
+    }
+    if (request.video && !recorder.recording && recordTries < RECORD_TRIES && Date.now() - lastResize >= 1000) {
+      lastResize = Date.now();
+      const window = await gameWindow();
+      const size = window ? (await quietly(RESIZE_GAME, [String(RECORD_WINDOW.width), String(RECORD_WINDOW.height)])).trim() : "";
+      if (window && size === `${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`) {
+        recordTries++;
+        recorder.recording = await startRecording(context, window, request.outputDir, request.video, log);
+        log(`game window resized to ${size}; recording it to ${path.join(request.outputDir, VIDEO_FILE)}`);
+      } else if (window && ++resizeTries % 10 === 0) {
+        log(`no recording yet: the game window is ${size || "not answering"}, and recording waits for ${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`);
+      }
+    }
+    if (!request.video && !stillSized && stillTries < STILL_RESIZE_TRIES && Date.now() - lastResize >= 1000) {
+      lastResize = Date.now();
+      stillTries++;
+      const size = (await gameWindow()) ? (await quietly(RESIZE_GAME, [String(STILL_WINDOW.width), String(STILL_WINDOW.height)])).trim() : "";
+      if (size === `${STILL_WINDOW.width}, ${STILL_WINDOW.height}`) {
+        stillSized = true;
+        log(`game window resized to ${size} for still frames`);
+      } else if (stillTries === STILL_RESIZE_TRIES) {
+        log(`couldn't resize the game window to ${STILL_WINDOW.width}, ${STILL_WINDOW.height} (it is ${size || "not answering"}): frames are shot at its own size`);
+      }
+    }
+  };
+  return {
+    gameRunning: gameUp,
+    // When the game saved the bank, read before its content: a save in between only makes the Stop's hold look earlier.
+    readBank: async () => {
+      if (!existsSync(bankFile)) return { text: "" };
+      const savedAt = (await stat(bankFile).catch(() => undefined))?.mtimeMs;
+      const text = await readFile(bankFile, "utf8");
+      return savedAt === undefined ? { text } : { text, savedAt };
+    },
+    // Captured losslessly, then cropped, scaled and encoded as JPEG once, while the watch goes on.
+    capture: async (frame) => {
+      const window = await gameWindow();
+      if (!window) {
+        if (!warnedNoWindow) log(`${path.basename(frame)}: no game window to capture`);
+        warnedNoWindow = true;
+        return false;
+      }
+      const raw = `${frame}.capture.png`;
+      try {
+        await run("screencapture", ["-x", "-o", "-t", "png", "-l", window, raw]);
+      } catch {
+        return false;
+      }
+      if (!stillSized && !request.video) log(`${path.basename(frame)}: taken before the window was resized`);
+      if (!loggedPixels) {
+        loggedPixels = true;
+        const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", raw]).catch(() => ({ stdout: "" }));
+        const [width, height] = ["pixelWidth", "pixelHeight"].map((key) => new RegExp(`${key}: (\\d+)`).exec(stdout)?.[1] ?? "?");
+        log(`the game window's screenshot is ${width}x${height} pixels, shrunk to ${request.width} wide`);
+      }
+      // The window's title bar cut off the top, down to the asked width, in one encode.
+      shrinking.set(
+        frame,
+        run(crop, [raw, frame, String(request.quality / 100), String(request.width)])
+          .catch(() => undefined)
+          .finally(() => rm(raw, { force: true })),
+      );
+      return true;
+    },
+    // A late frame's crop may still be writing it.
+    discard: async (frame) => {
+      await shrinking.get(frame);
+      await rm(frame, { force: true });
+    },
+    pressSpace: async () => {
+      await quietly(PRESS_SPACE);
+    },
+    record: (line) => appendFile(path.join(request.outputDir, "stops.txt"), line),
+    wait: async (seconds) => {
+      await sleep(seconds);
+    },
+    now: Date.now,
+    log,
+    poll,
+    ...(request.video ? { recorder: { cue: () => recorder.recording?.into() } } : {}),
+  };
+}
+
 export async function captureTour(request: CaptureTourRequest, context: HostContext): Promise<CaptureTourResult> {
   const log = request.log ?? (() => undefined);
   // Checked at every wait and stop: a cancelled tour stops there and cleans up in the finally below.
@@ -736,15 +825,12 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
   // The game this capture starts, once it appears: the only one it asks about or quits. Attaching, the author's game is watched and left alone.
   const own = ownedGame(macSystem, request.onGameStarted);
   const gameUp = request.attach ? gameRunning : () => own.running();
-  const shrinking: Promise<unknown>[] = [];
+  // Each frame's crop, by the frame: a late frame's is waited for before the frame is deleted.
+  const shrinking = new Map<string, Promise<unknown>>();
   // Attached to a game already running, the bank may still hold an earlier run's last stop (-1);
   // that content is ignored until the game saves the bank again.
   let leftover: string | undefined;
-  let recording: Recording | undefined;
-  // The last stop noted in the video: a stop whose screenshot failed is retried, but noted once.
-  let marked = 0;
-  let lastMark: string | undefined;
-  let lastResize = 0;
+  const recorder: { recording?: Recording | undefined } = {};
   try {
     stopIfCancelled();
     if (request.attach) {
@@ -812,136 +898,11 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
 
-    let last = 0;
-    let frames = 0;
-    const late: number[] = [];
-    let watch: StopWatch = { since: Date.now(), lastPress: 0 };
-    let warnedNoWindow = false;
-    let end: CaptureTourResult["end"] = "never started";
-    // Recording, the bank is read more often, so each stop's time in the video is closer.
-    const poll = request.video ? 0.1 : 0.5;
-    let polled = Date.now();
-    let resizeTries = 0;
-    let recordTries = 0;
-    let stillSized = false;
-    let stillTries = 0;
-    let loggedPixels = false;
-    for (;;) {
-      await sleep(poll);
-      // A watch loop this slow misses stops: say so, as a lead.
-      const took = (Date.now() - polled) / 1000;
-      if (took > 1.5) log(`slow watch loop: ${took.toFixed(1)} s since the last poll`);
-      polled = Date.now();
-      stopIfCancelled();
-      // Recording waits until the game window is smaller than the display (RECORD_WINDOW), which
-      // the game allows only once it has loaded; tried once a second until then.
-      // A recorder that exited before its first frame is started again, up to RECORD_TRIES times.
-      if (recording?.failed()) {
-        recording = undefined;
-        if (recordTries >= RECORD_TRIES) log(`no video: the recorder failed ${recordTries} times`);
-      }
-      if (request.video && !recording && recordTries < RECORD_TRIES && Date.now() - lastResize >= 1000) {
-        lastResize = Date.now();
-        const window = await gameWindow();
-        const size = window ? (await quietly(RESIZE_GAME, [String(RECORD_WINDOW.width), String(RECORD_WINDOW.height)])).trim() : "";
-        if (window && size === `${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`) {
-          recordTries++;
-          recording = await startRecording(context, window, request.outputDir, request.video, log);
-          log(`game window resized to ${size}; recording it to ${path.join(request.outputDir, VIDEO_FILE)}`);
-        } else if (window && ++resizeTries % 10 === 0) {
-          log(`no recording yet: the game window is ${size || "not answering"}, and recording waits for ${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`);
-        }
-      }
-      // Still frames want a window bigger than the one a recording leaves; the game takes a new size only once it has loaded.
-      if (!request.video && !stillSized && stillTries < STILL_RESIZE_TRIES && Date.now() - lastResize >= 1000) {
-        lastResize = Date.now();
-        stillTries++;
-        const size = (await gameWindow()) ? (await quietly(RESIZE_GAME, [String(STILL_WINDOW.width), String(STILL_WINDOW.height)])).trim() : "";
-        if (size === `${STILL_WINDOW.width}, ${STILL_WINDOW.height}`) {
-          stillSized = true;
-          log(`game window resized to ${size} for still frames`);
-        } else if (stillTries === STILL_RESIZE_TRIES) {
-          log(`couldn't resize the game window to ${STILL_WINDOW.width}, ${STILL_WINDOW.height} (it is ${size || "not answering"}): frames are shot at its own size`);
-        }
-      }
-      if (!(await gameUp())) {
-        log(`game exited at stop ${last}`);
-        end = "game exited";
-        break;
-      }
-      // When the game saved the bank, read before its content: a save in between only makes the stop's hold look earlier.
-      const savedAt = existsSync(bankFile) ? (await stat(bankFile).catch(() => undefined))?.mtimeMs : undefined;
-      const bank = existsSync(bankFile) ? await readFile(bankFile, "utf8") : "";
-      if (leftover !== undefined && bank !== leftover) leftover = undefined;
-      const stop = leftover === undefined ? bankValue(bank, "stop", "int") : undefined;
-      // A tour that records may save an int key "mark" as well, just before something worth timing
-      // (the effect tour: each attach), noted in the video's timeline as m<mark>.
-      const mark = recording && leftover === undefined ? bankValue(bank, "mark", "int") : undefined;
-      if (recording && mark !== undefined && mark !== lastMark) {
-        lastMark = mark;
-        await recording.mark(`m${mark}`);
-      }
-      const watched = watchStop(watch, stop, Date.now(), request);
-      watch = watched.watch;
-      if (watched.pressSpace) {
-        log("no stop yet; pressing Space in the game (takes focus)");
-        await quietly(PRESS_SPACE);
-      }
-      if (watched.neverStarted) {
-        log("the tour never started");
-        break;
-      }
-      if (stop === undefined) continue;
-      if (stop === "-1") {
-        end = "done";
-        log(`tour done (${frames} stops)`);
-        break;
-      }
-      if (Number(stop) === last) continue;
-      if (recording && Number(stop) !== marked) {
-        marked = Number(stop);
-        await recording.mark(stop);
-      }
-      const window = await gameWindow();
-      if (!window) {
-        if (!warnedNoWindow) log(`stop ${stop}: no game window to capture`);
-        warnedNoWindow = true;
-        continue;
-      }
-      const frame = path.join(request.outputDir, `${stop.padStart(request.frameDigits, "0")}.jpg`);
-      // Captured losslessly, then cropped, scaled and encoded as JPEG once.
-      const raw = `${frame}.capture.png`;
-      const shot = await shootStop(raw, savedAt, request.holdSeconds, { screenshot: (file) => run("screencapture", ["-x", "-o", "-t", "png", "-l", window, file]), now: Date.now, remove: (file) => rm(file, { force: true }) });
-      if (shot.taken === "failed") continue;
-      last = Number(stop);
-      if (shot.taken === "late") {
-        late.push(last);
-        log(`stop ${stop}: captured ${shot.by.toFixed(1)} s after its hold ended, so the camera may have moved on: dropped as late`);
-        continue;
-      }
-      frames++;
-      log(`stop ${stop}${stillSized || request.video ? "" : " (before the window was resized)"}`);
-      if (!loggedPixels) {
-        loggedPixels = true;
-        const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", raw]).catch(() => ({ stdout: "" }));
-        const [width, height] = ["pixelWidth", "pixelHeight"].map((key) => new RegExp(`${key}: (\\d+)`).exec(stdout)?.[1] ?? "?");
-        log(`the game window's screenshot is ${width}x${height} pixels, shrunk to ${request.width} wide`);
-      }
-      if (request.recordKeys) {
-        await appendFile(path.join(request.outputDir, "stops.txt"), `${[stop, ...request.recordKeys.map((key) => bankValue(bank, key, "fixed") ?? "")].join(" ")}\n`);
-      }
-      // The window's title bar cut off the top, down to the asked width, in one encode.
-      shrinking.push(
-        run(crop, [raw, frame, String(request.quality / 100), String(request.width)])
-          .catch(() => undefined)
-          .finally(() => rm(raw, { force: true })),
-      );
-    }
-    return { frames, end, late };
+    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, recorder, log }));
   } finally {
     // Whatever went wrong recording, the rest still runs: the shrinks, quitting the game, closing the map.
-    await recording?.stop().catch((error: unknown) => log(`couldn't finish the recording: ${(error as Error).message}`));
-    await Promise.all(shrinking);
+    await recorder.recording?.stop().catch((error: unknown) => log(`couldn't finish the recording: ${(error as Error).message}`));
+    await Promise.all(shrinking.values());
     if (touchedEditor) {
       // A game that appeared since the last look is this capture's too.
       await own.running().catch(() => false);
@@ -952,62 +913,6 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
     }
     awake.kill();
   }
-}
-
-/** What a stop's screenshot needs: taking it, the clock (ms) and removing a file; the watch loop's are screencapture, Date.now and rm. */
-export interface StopShooter {
-  readonly screenshot: (file: string) => Promise<unknown>;
-  readonly now: () => number;
-  readonly remove: (file: string) => Promise<unknown>;
-}
-
-/**
- * Screenshots a stop to `file`. "failed" when the screenshot fails, for the next poll to try again;
- * "late", the screenshot removed, when it finished more than `holdSeconds` after the bank's save at
- * `savedAt` (ms): the map holds each stop that long after announcing it, in real time that can only
- * run long, so a later frame may show the next stop's place (spec #122). Without a hold or a save
- * time, every screenshot is kept. The Windows adapter's watchTour (lateBy) uses the same rule.
- */
-export async function shootStop(file: string, savedAt: number | undefined, holdSeconds: number | undefined, shooter: StopShooter): Promise<{ readonly taken: "kept" | "failed" } | { readonly taken: "late"; readonly by: number }> {
-  try {
-    await shooter.screenshot(file);
-  } catch {
-    return { taken: "failed" };
-  }
-  if (savedAt === undefined || holdSeconds === undefined) return { taken: "kept" };
-  const by = (shooter.now() - savedAt) / 1000 - holdSeconds;
-  if (by <= 0) return { taken: "kept" };
-  await shooter.remove(file);
-  return { taken: "late", by };
-}
-
-/** The watch loop's clock for time without a stop: when it last saw one, and when it last pressed Space. */
-export interface StopWatch {
-  since: number;
-  lastPress: number;
-}
-
-/**
- * One poll of the bank, as the watch loop's clock sees it: whether to press Space, and whether the
- * tour never started. Time without a stop counts from the last stop the bank held, not from the
- * start of the tour, so a long tour whose bank is read mid-save keeps going. It is timed by the
- * clock (`now`, in ms), not by counting polls: a recording's loop polls faster, and each pass costs
- * more than its sleep.
- */
-export function watchStop(
-  watch: StopWatch,
-  stop: string | undefined,
-  now: number,
-  limits: Pick<CaptureTourRequest, "pressSpaceAfterSeconds" | "startSeconds">,
-): { watch: StopWatch; pressSpace: boolean; neverStarted: boolean } {
-  if (stop !== undefined) return { watch: { ...watch, since: now }, pressSpace: false, neverStarted: false };
-  const waited = (now - watch.since) / 1000;
-  const pressSpace = waited >= limits.pressSpaceAfterSeconds && now - watch.lastPress >= 10_000;
-  return {
-    watch: pressSpace ? { ...watch, lastPress: now } : watch,
-    pressSpace,
-    neverStarted: waited > limits.startSeconds,
-  };
 }
 
 /** Polls `check` every `every` seconds for up to `seconds`; whether it came true. Gives up, false, once `signal` is aborted. */

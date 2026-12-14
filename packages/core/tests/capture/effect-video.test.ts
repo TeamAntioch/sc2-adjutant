@@ -8,41 +8,45 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { EffectShot } from "../../src/capture/effect-tour.js";
-import { BASE_AFTER_MARK, brightScores, changeScores, cutEffect, effectCut, effectSegments, joinedPlace, parseVideoStops, pickPeaks, recordingTime, spansUntil, trimToTrail } from "../../src/capture/effect-video.js";
+import { BASE_AFTER_CUE, brightScores, changeScores, cutEffect, effectCut, effectSegments, joinedPlace, parseVideoStops, pickPeaks, recordingTime, spansUntil, trimToTrail } from "../../src/capture/effect-video.js";
 
 const shot = (stop: number, effect: number, label: EffectShot["label"]): EffectShot => ({ stop, effect, file: `Assets/Effects/E${effect}.m3`, label });
 
 describe("parseVideoStops", () => {
-  it("reads stops and marks, keeping each one's first time and skipping lines it can't read", () => {
-    const timeline = parseVideoStops("m1 2.000\n1 2.700\n2 4.100\n2 4.300\nm2 9.5\nnonsense\n\n");
+  it("reads Stops and Cues, keeping each one's first time and skipping lines it can't read", () => {
+    const timeline = parseVideoStops("c1 2.000\n1 2.700\n2 4.100\n2 4.300\nc2 9.5\nnonsense\n\n");
     expect([...timeline.stops]).toEqual([
       [1, 2.7],
       [2, 4.1],
     ]);
-    expect([...timeline.marks]).toEqual([
+    expect([...timeline.cues]).toEqual([
       [1, 2],
       [2, 9.5],
     ]);
+  });
+
+  it("reads an older recording's m<n> lines, from before the bank key was renamed, as Cues", () => {
+    expect([...parseVideoStops("m1 2.000\n1 2.700\n").cues]).toEqual([[1, 2]]);
   });
 });
 
 describe("effectSegments", () => {
   const shots = [shot(1, 0, "birth"), shot(2, 0, "stand"), shot(3, 0, "moving"), shot(4, 0, "after-destroy"), shot(5, 1, "stand"), shot(6, 1, "after-destroy")];
 
-  it("bases each effect just after its mark, searches up to its stand frame, and clips to the next effect", () => {
-    const timeline = parseVideoStops("m1 2\n1 3\n2 5\n3 8\n4 10\nm2 13\n5 14\n6 16\n");
+  it("bases each effect just after its Cue, searches up to its stand frame, and clips to the next effect", () => {
+    const timeline = parseVideoStops("c1 2\n1 3\n2 5\n3 8\n4 10\nc2 13\n5 14\n6 16\n");
     const [first, second] = effectSegments(shots, timeline, 1.5);
-    expect(first).toEqual({ effect: 0, base: 2 + BASE_AFTER_MARK, searchEnd: 5, end: 13 + BASE_AFTER_MARK });
+    expect(first).toEqual({ effect: 0, base: 2 + BASE_AFTER_CUE, searchEnd: 5, end: 13 + BASE_AFTER_CUE });
     // The last effect's clip runs past its last stop by the frame's hold.
-    expect(second).toEqual({ effect: 1, base: 13 + BASE_AFTER_MARK, searchEnd: 14, end: 16 + 1.5 });
+    expect(second).toEqual({ effect: 1, base: 13 + BASE_AFTER_CUE, searchEnd: 14, end: 16 + 1.5 });
   });
 
   it("leaves out an effect none of whose stops were timed", () => {
-    expect(effectSegments(shots, parseVideoStops("m1 2\nm2 13\n5 14\n"), 1.5).map((each) => each.effect)).toEqual([1]);
+    expect(effectSegments(shots, parseVideoStops("c1 2\nc2 13\n5 14\n"), 1.5).map((each) => each.effect)).toEqual([1]);
   });
 
-  it("without marks, bases an effect in the reset after the previous one's last frame, and the first by its lead-in", () => {
-    // Stops only: a recording made without marks.
+  it("without Cues, bases an effect in the reset after the previous one's last frame, and the first by its lead-in", () => {
+    // Stops only: a recording made without Cues.
     const timeline = parseVideoStops("1 10\n2 12\n3 15\n4 17\n5 22\n6 25\n");
     const [first, second] = effectSegments(shots, timeline, 1.5, () => 0.6);
     expect(first!.base).toBeCloseTo(10 - 0.6 - 0.25);
@@ -58,7 +62,7 @@ describe("effectCut", () => {
   // Stand, a 2 s fast move and a 0.667 s Death; the stops as the host noted them.
   const missile = { birth: 0.03, standShot: 0.5, standLoops: true, move: 2, death: 0.33, fast: true };
   const shots = [shot(70, 19, "birth"), shot(71, 19, "stand"), shot(72, 19, "moving"), shot(73, 19, "after-destroy"), shot(74, 19, "death")];
-  const timeline = parseVideoStops("m20 238.132\n70 239.585\n71 241.766\n72 245.224\n73 247.482\n74 251.344\nm21 252.861\n");
+  const timeline = parseVideoStops("c20 238.132\n70 239.585\n71 241.766\n72 245.224\n73 247.482\n74 251.344\nc21 252.861\n");
   const [segment] = effectSegments(shots, timeline, 1.5);
 
   it("keeps the attach, the move, the Destroy and the Death, and drops the holds between", () => {
@@ -88,7 +92,7 @@ describe("effectCut", () => {
   });
 
   it("reckons a stop the recording missed on from the frame before", () => {
-    const missing = parseVideoStops("m20 238.132\n70 239.585\n71 241.766\n73 247.482\n74 251.344\nm21 252.861\n");
+    const missing = parseVideoStops("c20 238.132\n70 239.585\n71 241.766\n73 247.482\n74 251.344\nc21 252.861\n");
     const cut = effectCut(effectSegments(shots, missing, 1.5)[0]!, shots, missile, missing, 1.5);
     // The moving stop, reckoned: the stand frame, its hold, the move and a frame's wait.
     expect(cut.spans[1]!.to).toBeCloseTo(241.766 + 1.5 + 2 + 0.25 - 0.25 + 0.3);
@@ -97,7 +101,7 @@ describe("effectCut", () => {
   it("keeps all of a Stand that plays once, joins windows that touch, and ends a long Death before the next reset", () => {
     const once = { birth: 0, standShot: 1.5, standLoops: false, move: 0, death: 4, fast: false };
     const own = [shot(1, 0, "stand"), shot(2, 0, "after-destroy"), shot(3, 0, "death")];
-    const stops = parseVideoStops("m1 10\n1 12.6\n2 14.9\n3 25\nm2 27\n");
+    const stops = parseVideoStops("c1 10\n1 12.6\n2 14.9\n3 25\nc2 27\n");
     const cut = effectCut(effectSegments(own, stops, 1.5)[0]!, own, once, stops, 1.5);
     // The 3 s Stand runs into the Destroy's window: one span.
     expect(cut.spans.map((span) => span.parts)).toEqual([["attach", "destroy"], ["death"]]);

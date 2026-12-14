@@ -22,8 +22,8 @@ import { closeTestBrokers, startTestBroker } from "../support/editor-broker.js";
 const clip = (mark: number, seconds: number) => ({ mark, label: `Clip ${mark}`, description: "", seconds });
 
 describe("clipSpans", () => {
-  it("opens each clip half a second before its mark and runs it to the next mark", () => {
-    const timeline = parseVideoStops("m1 14.0\n1 14.1\nm2 20.0\n2 20.2\nm3 31.5\n");
+  it("opens each clip half a second before its Cue and runs it to the next Cue", () => {
+    const timeline = parseVideoStops("c1 14.0\n1 14.1\nc2 20.0\n2 20.2\nc3 31.5\n");
     expect(clipSpans([clip(1, 8), clip(2, 10), clip(3, 4)], timeline, 40)).toEqual([
       { mark: 1, from: 13.5, to: 20 },
       { mark: 2, from: 19.5, to: 31 },
@@ -31,16 +31,16 @@ describe("clipSpans", () => {
     ]);
   });
 
-  it("caps a clip at its seconds plus one after its mark, and ends the last at the tour's end", () => {
-    const timeline = parseVideoStops("m1 14.0\nm2 40.0\n");
+  it("caps a clip at its seconds plus one after its Cue, and ends the last at the tour's end", () => {
+    const timeline = parseVideoStops("c1 14.0\nc2 40.0\n");
     expect(clipSpans([clip(1, 5), clip(2, 30)], timeline, 52)).toEqual([
       { mark: 1, from: 13.5, to: 20 },
       { mark: 2, from: 39.5, to: 52 },
     ]);
   });
 
-  it("marks a clip whose mark wasn't seen missing, and runs the one before it to the next mark seen", () => {
-    const timeline = parseVideoStops("m1 14.0\nm3 30.0\n");
+  it("marks a clip whose Cue wasn't seen missing, and runs the one before it to the next Cue seen", () => {
+    const timeline = parseVideoStops("c1 14.0\nc3 30.0\n");
     expect(clipSpans([clip(1, 20), clip(2, 5), clip(3, 5)], timeline, 40)).toEqual([
       { mark: 1, from: 13.5, to: 30 },
       { mark: 2, missing: true },
@@ -49,7 +49,7 @@ describe("clipSpans", () => {
   });
 
   it("starts a clip marked in the first half second at the recording's start", () => {
-    expect(clipSpans([clip(1, 2)], parseVideoStops("m1 0.2\n"), 10)).toEqual([{ mark: 1, from: 0, to: 3.2 }]);
+    expect(clipSpans([clip(1, 2)], parseVideoStops("c1 0.2\n"), 10)).toEqual([{ mark: 1, from: 0, to: 3.2 }]);
   });
 });
 
@@ -160,7 +160,7 @@ describe("captureClips", () => {
     await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
   });
 
-  /** A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in which clip 2's mark is never seen. */
+  /** A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in which clip 2's Cue is never seen. */
   async function setup() {
     const folder = await mkdtemp(path.join(os.tmpdir(), "sc2-adjutant-clips-"));
     folders.push(folder);
@@ -186,7 +186,7 @@ describe("captureClips", () => {
         });
         await mkdir(tour.outputDir, { recursive: true });
         execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(tour.outputDir, "video.mp4")]);
-        await writeFile(path.join(tour.outputDir, "video-stops.txt"), "m1 2.000\n1 2.100\nm3 6.000\n3 6.100\n");
+        await writeFile(path.join(tour.outputDir, "video-stops.txt"), "c1 2.000\n1 2.100\nc3 6.000\n3 6.100\n");
         return { frames: 2, end: "done" as const };
       }) as typeof loaded.run,
     };
@@ -203,7 +203,7 @@ describe("captureClips", () => {
     return { host, cacheDir, testMap, map, output, seen };
   }
 
-  it.skipIf(!canCut)("films the clip copy in the capture maps folder, cuts each clip whose mark was seen, and writes clips.json", async () => {
+  it.skipIf(!canCut)("films the clip copy in the capture maps folder, cuts each clip whose Cue was seen, and writes clips.json", async () => {
     const { host, cacheDir, testMap, map, output, seen } = await setup();
     const result = await captureClips({ mapPath: testMap }, { host, name: "first", lighting: "UlnarInterior" });
 
@@ -221,7 +221,7 @@ describe("captureClips", () => {
     expect(result.missing).toEqual(["2 (Clip 2)"]);
     expect(result.failed).toEqual([]);
     expect(result.summary).toContain("Cut 2 clips of 3");
-    expect(result.summary).toContain("no mark seen for 2 (Clip 2)");
+    expect(result.summary).toContain("no Cue seen for 2 (Clip 2)");
     const written = JSON.parse(await readFile(path.join(outputDir, "clips.json"), "utf8"));
     expect(written).toMatchObject({ title: "Bots", map, name: "first", lighting: "UlnarInterior", end: "done", recording: "recording/video.mp4" });
     expect(written.clips).toEqual([

@@ -571,8 +571,10 @@ export type CaptureTourRequest = {
   /**
    * Records the game window as well, from when it appears until the tour ends: `video.mp4` in
    * `outputDir`, `width` pixels wide at up to `fps` frames a second, at `quality` (0-1, the
-   * encoder's constant-quality setting; the Host Adapter picks one when it isn't given), with `video-stops.txt` giving
-   * each stop's time into it (`<stop> <seconds>` per line), and the time of each change of the bank's int key `mark`, if the map saves one (`m<mark> <seconds>`). For what a screenshot misses: a burst
+   * encoder's constant-quality setting; the Host Adapter picks one when it isn't given). Core's
+   * watch (`watchTour`) writes `video-stops.txt` beside it from the recorder's Cue times: each Stop's
+   * time into the video (`<stop> <seconds>` per line), and the time of each change of the bank's int
+   * key `cue`, if the map saves one (`c<cue> <seconds>`). For what a screenshot misses: a burst
    * of particles that is over before the frame is taken. A Host Adapter that can't record ignores it.
    * `audio` records the game's sound as well, as an audio track in step with the picture (off by
    * default, so an effect tour stays silent); a Host Adapter that can't record sound leaves it out.

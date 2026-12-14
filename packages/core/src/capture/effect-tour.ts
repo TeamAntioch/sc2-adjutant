@@ -272,7 +272,7 @@ export type EffectTourOptions = {
   readonly freeze?: boolean;
   /**
    * The capture records video as well: once the pad is reset for an effect, the tour saves int key
-   * `mark` (the effect's number from 1), which the Host Adapter notes in the video's timeline, and
+   * `cue` (the effect's number from 1), which the watch notes as a Cue in the video's timeline, and
    * attaches the effect a second later, so the frames of a burst over before any screenshot can
    * be found in it (effect-video.ts). It waits 12 s before the first effect, not 3, for the
    * recording to start.
@@ -369,9 +369,9 @@ void FxTour_Reset(int i) {
     CameraSetValue(1, c_cameraValueHeightOffset, fxHeight[i], 0.0, -1, 10.0);
     CameraPan(1, fxPad, 0.0, -1, 10.0, false);
     if (fxVideo) {
-        // Marks the bare pad in the video, then waits long enough that the host noticing the bank
-        // late still finds the pad bare: the effect is attached a second after the mark.
-        BankValueSetFromInt(fxBank, "tour", "mark", i + 1);
+        // Cues the bare pad in the video, then waits long enough that the watch noting the Cue
+        // late still finds the pad bare: the effect is attached a second after the Cue.
+        BankValueSetFromInt(fxBank, "tour", "cue", i + 1);
         BankSave(fxBank);
         Wait(1.0, c_timeReal);
     } else {

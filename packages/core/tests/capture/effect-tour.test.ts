@@ -211,13 +211,13 @@ describe("effectTourScript", () => {
     expect(script).toContain("CameraPan(1, PointWithOffset(fxPad, moved - fxLead[i], 0.0), 0.0625, -1, 10.0, false);");
   });
 
-  it("saves a mark once the pad is reset, a second before the attach, when the capture records video", () => {
+  it("saves a Cue once the pad is reset, a second before the attach, when the capture records video", () => {
     expect(effectTourScript(batch)).toContain("const bool fxVideo = false;");
     const script = effectTourScript(batch, { video: true });
     expect(script).toContain("const bool fxVideo = true;");
     const reset = script.slice(script.indexOf("void FxTour_Reset(int i) {"), script.indexOf("void FxTour_Film(int i) {"));
-    expect(reset).toContain('BankValueSetFromInt(fxBank, "tour", "mark", i + 1);\n        BankSave(fxBank);\n        Wait(1.0, c_timeReal);');
-    expect(reset.indexOf('"mark"')).toBeGreaterThan(reset.indexOf("CameraPan("));
+    expect(reset).toContain('BankValueSetFromInt(fxBank, "tour", "cue", i + 1);\n        BankSave(fxBank);\n        Wait(1.0, c_timeReal);');
+    expect(reset.indexOf('"cue"')).toBeGreaterThan(reset.indexOf("CameraPan("));
   });
 });
 

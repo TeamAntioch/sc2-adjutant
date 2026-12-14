@@ -2,7 +2,7 @@
 // video-stops.txt) into one short clip per effect, and picks the frames where most is on screen.
 // A screenshot misses what's over before it's taken: Heroes impacts, and SC2's own, burst 30-100 ms
 // into Birth, and their particles live a few tenths of a second (sc2-research
-// docs/research/hots-effects/particles.md). The host notes stop times only to a tenth of a second
+// docs/research/hots-effects/particles.md). The watch notes Stop times only to a tenth of a second
 // or so, too coarse to aim at a burst, so the frames are picked by what they show: the most changed
 // from a frame of the host on the pad just before the effect was attached.
 
@@ -15,21 +15,25 @@ import { cutLimits, type CutOptions, encodeClip, joinFilter, runFfmpeg } from ".
 
 export { CLIP_QUALITY, type CutOptions } from "./video-cut.js";
 
-/** A recording's timeline, from video-stops.txt: each stop's time into the video, and each mark's (`m<n>`, saved once the pad is reset for effect n - 1, a second before it is attached). */
-export type VideoTimeline = { readonly stops: ReadonlyMap<number, number>; readonly marks: ReadonlyMap<number, number> };
+/** A recording's timeline, from video-stops.txt: each Stop's time into the video, and each Cue's (`c<n>`; the effect tour Cues n once the pad is reset for effect n - 1, a second before it is attached). */
+export type VideoTimeline = { readonly stops: ReadonlyMap<number, number>; readonly cues: ReadonlyMap<number, number> };
 
-/** Reads video-stops.txt: `<stop> <seconds>` and `m<mark> <seconds>` lines; the first time of each wins. */
+/**
+ * Reads video-stops.txt (capture-tour.ts writes it): `<stop> <seconds>` and `c<cue> <seconds>` lines;
+ * the first time of each wins. A recording made before the bank key `mark` became `cue` has
+ * `m<cue>` lines, read as Cues too.
+ */
 export function parseVideoStops(text: string): VideoTimeline {
   const stops = new Map<number, number>();
-  const marks = new Map<number, number>();
+  const cues = new Map<number, number>();
   for (const line of text.split("\n")) {
-    const match = /^(m?)(\d+)\s+([0-9.]+)$/.exec(line.trim());
+    const match = /^([cm]?)(\d+)\s+([0-9.]+)$/.exec(line.trim());
     if (!match) continue;
-    const into = match[1] ? marks : stops;
+    const into = match[1] ? cues : stops;
     const key = Number(match[2]);
     if (!into.has(key)) into.set(key, Number(match[3]));
   }
-  return { stops, marks };
+  return { stops, cues };
 }
 
 /**
@@ -40,19 +44,19 @@ export function parseVideoStops(text: string): VideoTimeline {
 export type EffectSegment = { readonly effect: number; readonly base: number; readonly searchEnd: number; readonly end: number };
 
 /**
- * How long after its mark an effect's base frame is. The tour saves the mark once the pad is reset
- * and attaches the effect a second later; the host notices the mark a little late (a poll, more
- * when its loop stalls), so the base is a little after the noted time and still a bare pad as long
- * as the host is under 0.8 s late.
+ * How long after its Cue an effect's base frame is. The tour Cues once the pad is reset and attaches
+ * the effect a second later; the watch notes the Cue a little late (a 0.1 s poll, more when a pass
+ * runs long), so the base is a little after the noted time and still a bare pad as long as the
+ * Cue is noted under 0.8 s late.
  */
-export const BASE_AFTER_MARK = 0.2;
+export const BASE_AFTER_CUE = 0.2;
 
 /** The tour's wait on the bare pad before each attach (FxTour_Reset), in real seconds. */
 const RESET_WAIT = 0.5;
 
 /**
- * Where each effect is in the video. Its mark (saved once its pad is reset) places it: the base
- * frame is BASE_AFTER_MARK later. A recording without marks places it by the previous effect's
+ * Where each effect is in the video. Its Cue (saved once its pad is reset) places it: the base
+ * frame is BASE_AFTER_CUE later. A recording without Cues places it by the previous effect's
  * last stop instead: after that frame's hold, the tour resets the pad and waits
  * RESET_WAIT, and the base is the middle of that wait. The first effect of such a recording has
  * no previous one: its base is `leadIn(effect)` seconds before its first stop, the time the tour
@@ -74,10 +78,10 @@ export function effectSegments(shots: readonly EffectShot[], timeline: VideoTime
     const times = timed.map((shot) => timeline.stops.get(shot.stop)!);
     const first = Math.min(...times);
     const last = Math.max(...times);
-    const mark = timeline.marks.get(effect + 1);
+    const cue = timeline.cues.get(effect + 1);
     const base =
-      mark !== undefined
-        ? mark + BASE_AFTER_MARK
+      cue !== undefined
+        ? cue + BASE_AFTER_CUE
         : previousLast !== undefined
           ? previousLast + hold + RESET_WAIT / 2
           : first - leadIn(effect) - RESET_WAIT / 2;
@@ -110,15 +114,20 @@ export const wholeCut = (segment: EffectSegment): EffectCut => ({ spans: [{ part
 
 /** The tour's wait before it saves a frame's stop (FxTour_Shot), in real seconds. */
 const SHOT_WAIT = 0.25;
-/** The effect is attached a second after its mark (FxTour_Reset), so this long after its base. */
-const ATTACH_AFTER_BASE = 1 - BASE_AFTER_MARK;
+/** The effect is attached a second after its Cue (FxTour_Reset), so this long after its base. */
+const ATTACH_AFTER_BASE = 1 - BASE_AFTER_CUE;
 /** How long after a plain Destroy the after-destroy frame is taken (FxTour_Film's wait), in game seconds. */
 const DESTROY_WAIT = 0.5;
 /** The death copy's wait after it is attached, past its Birth (FxTour_Film), in game seconds. */
 const DEATH_SETTLE = 0.75;
 /** The reset's wait on the bare pad when the tour is recorded (FxTour_Reset), in real seconds. */
 const RESET_WAIT_VIDEO = 1;
-/** How late the host notes a stop at most: a stop is the frame's moment plus up to this. */
+/**
+ * How late a Stop is noted at most: a Stop is the frame's moment plus up to this. The watch polls
+ * every 0.1 s while recording (capture-tour.ts), but a pass that captures a frame, or runs the
+ * Host Adapter's own work, takes longer; the value is kept from the effect tours it was measured
+ * on, so their clips cut as before, until #240 times each event by its own Cue.
+ */
 const NOTED_LATE = 0.45;
 /** How much of a looping Stand a clip keeps after Birth. */
 const STAND_KEEP = 0.8;
@@ -134,7 +143,7 @@ const DESTROY_KEEP = 1.25;
  * the whole move; the Destroy and what lingers after it; the Death. The holds between, where the
  * stills are taken and little moves, are dropped. Each event's time is reckoned back from the stop
  * of the frame that follows it (the frame's wait, from `plan`), and a window opens NOTED_LATE early
- * since the host notes a stop late; a stop missing from the recording is reckoned on from the one
+ * since a Stop is noted late; a stop missing from the recording is reckoned on from the one
  * before. The attach window opens at the base, the frame known to show the bare pad. Windows that
  * touch are joined, and none leaves the segment or runs into the next reset. Game seconds are taken as real ones, as Test
  * Document runs them. A missile's or ribbon model's frames are searched through its move, where its
