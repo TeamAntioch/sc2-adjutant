@@ -7,11 +7,15 @@
 // Its editors: the compile's triggers section (concepts, the Blueprint's own triggers, holds on
 // Kept ones, spliced in beside the Kept elements against the compile record, a converted one in
 // place of its Kept original under the Equivalence Check), the capture copy recipe and
-// build_test_map (a custom script added, or the map's triggers cleared). tune-kept-triggers and
-// convert-mission-triggers move onto it next (ADR-0032).
+// build_test_map (a custom script added, or the map's triggers cleared), tune_kept_trigger (a Kept
+// element's parameter set, call removed or copied, and its Galaxy section rewritten) and
+// convert_triggers (the Kept elements read, as items, element trees and Galaxy blocks).
 //
-// A mod library's Galaxy is spliced as text too: the helpers for it are at the end.
+// It is the one module that reads a map's Triggers and MapScript.galaxy as text. The engines it
+// saves through are in it too, after the class: the Triggers splice and the MapScript splice
+// (ADR-0010). A mod library's Galaxy is spliced as text too: the helpers for it are at the end.
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,11 +23,13 @@ import path from "node:path";
 import { type CompileRecord, type CompileRecordEntry, fingerprint, type KeptEntry } from "../domain/compile-record.js";
 import type { LibraryCustomScript } from "../domain/library-interface.js";
 import { declarationSpan, definitionSpan, type GameLibrary } from "../mods/library-galaxy.js";
+import { mapElements, stringTable } from "../mods/library-xml.js";
+import type { XmlNode } from "../util/xml.js";
 import { type AuthoredTriggers, blueprintTriggerLibraries, compileBlueprintTriggers, type CompiledBlueprintTriggers, type KeptTriggers } from "./blueprint-triggers.js";
 import { PLAY_SCRIPT_ID, withCustomScript, withCustomScriptInMapScript, withoutCustomScriptInMapScript } from "./custom-script.js";
 import { applyKeptHolds, type KeptHold, type KeptHoldEntry } from "./kept-holds.js";
 import { galaxyIdentifier, type TriggerDocument } from "./trigger-model.js";
-import { elementKey, triggerStringNames } from "./triggers-file.js";
+import { child, elementKey, elementOf, readTriggersFile, referenced, triggerStringNames, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
 import { triggerTreeScriptNames } from "./trigger-script-names.js";
 import { writeTriggersXml } from "./triggers-xml.js";
 import { writeMapScript } from "./write-map-script.js";
@@ -55,6 +61,20 @@ export type CustomScript = { readonly id: string; readonly script: string; reado
 
 /** The package's trigger files as text, each undefined where the package has none. */
 export type MapTriggerFiles = { readonly triggers?: string | undefined; readonly script?: string | undefined; readonly strings?: string | undefined };
+
+/** The form a Kept parameter's value has, which a tune sets it in: a preset, a placed object of its type, a trigger, a literal of its type, or another (`holds` says which). */
+export type KeptParamForm =
+  | { readonly form: "preset" }
+  | { readonly form: "placed"; readonly type: string | undefined }
+  | { readonly form: "trigger" }
+  | { readonly form: "literal"; readonly type: string | undefined }
+  | { readonly form: "other"; readonly holds: "a call" | "a variable" | "another form" };
+
+/** A Kept parameter's new value, checked for its form: a preset, a placed object's Editor Id, a trigger's element Id, or a literal as Galaxy reads it (unencoded). */
+export type KeptParamValue = { readonly preset: { readonly library: string; readonly id: string } } | { readonly placed: string } | { readonly trigger: string } | { readonly literal: string };
+
+/** A line of a holder (a trigger's Event, Condition or Action, a call's FunctionCall) naming a call or comment, with the element it names and where the line is in Triggers. */
+export type CallLine = { readonly holder: TriggerXmlElement; readonly tag: string; readonly element: TriggerXmlElement; readonly start: number; readonly end: number };
 
 /** A merged file and the entries it adds to the compile record. */
 export type MergedFile = { readonly content: string | undefined; readonly entries: readonly CompileRecordEntry[] };
@@ -140,6 +160,11 @@ export class MapTriggers {
     return this.files.script;
   }
 
+  /** The package's enUS TriggerStrings as it has it, or undefined. */
+  get strings(): string | undefined {
+    return this.files.strings;
+  }
+
   /** The Editor's names of the package's elements, from its TriggerStrings, by `<Type>/<Id>`. */
   names(): ReadonlyMap<string, string> {
     return triggerStringNames(this.files.strings ?? "");
@@ -167,6 +192,166 @@ export class MapTriggers {
     const compiled = recordedItemKeys(record?.entries ?? []);
     const kept = [...triggerItemTexts(this.files.triggers, this.scope)].flatMap(([key, item]) => (compiled.has(key) ? [] : [item.text])).join("\n");
     return (sound) => kept.includes(`"${sound}"`) || kept.includes(`>${sound}<`);
+  }
+
+
+  // Reading the Kept elements: each view parsed once, on first use.
+  private parsed: { file?: TriggersFile; nodes?: Map<string, XmlNode>; items?: ReturnType<typeof libraryItems> } = {};
+
+  /** The Triggers read into its elements by type and Id (triggers-file.ts). */
+  file(): TriggersFile {
+    return (this.parsed.file ??= readTriggersFile(this.files.triggers ?? ""));
+  }
+
+  /** The Triggers' elements as the library reader reads them (library-xml.ts), by `<type>/<id>`. */
+  nodes(): Map<string, XmlNode> {
+    return (this.parsed.nodes ??= mapElements(this.files.triggers ?? ""));
+  }
+
+  /** The items filed in Root or a folder of the model's scope, by element key, each with its folder and the elements it owns. */
+  items(): ReturnType<typeof libraryItems> {
+    return (this.parsed.items ??= libraryItems(this.files.triggers ?? "", this.scope));
+  }
+
+  /** The package's TriggerStrings by key (`Trigger/Name/<id>` …). */
+  stringTable(): Map<string, string> {
+    return stringTable(this.files.strings ?? "");
+  }
+
+  /** The map script's block `id`, as the MapScript splice names its blocks (`function:gf_<name>`, `variable:gv_<name>` …); undefined where the script has none. */
+  scriptBlock(id: string): string | undefined {
+    return blockText(this.files.script ?? "", id);
+  }
+
+  /** The section the Editor writes for a Kept trigger or function (by its Galaxy name, gt_ or gf_) in the map script; undefined where it has none. */
+  keptSection(name: string): string | undefined {
+    const script = this.files.script ?? "";
+    const span = keptElementSpan(script, name);
+    return span && script.slice(span.start, span.end);
+  }
+
+  /** The Param, FunctionCall and Comment elements `element` holds, nested, in the order it reaches them. */
+  heldBy(element: TriggerXmlElement): TriggerXmlElement[] {
+    const file = this.file();
+    const found = new Map<string, TriggerXmlElement>();
+    const visit = (holder: TriggerXmlElement): void => {
+      for (const node of holder.children) {
+        // Calls, comments and parameters; references to functions, variables and triggers aren't held.
+        if (!["Param", "FunctionCall", "Comment"].includes(node.attrs.Type ?? "")) continue;
+        const nested = referenced(file, node);
+        if (!nested || found.has(elementKey(nested.type, nested.id))) continue;
+        found.set(elementKey(nested.type, nested.id), nested);
+        visit(nested);
+      }
+    };
+    visit(element);
+    return [...found.values()];
+  }
+
+  /** A Kept trigger or function (`type`, `id`) and the elements its body holds. */
+  keptBody(type: string, id: string): { readonly root: TriggerXmlElement; readonly inside: TriggerXmlElement[] } {
+    const root = elementOf(this.file(), type, id);
+    if (!root) throw new Error(`Triggers has no ${type} ${id}`);
+    return { root, inside: this.heldBy(root) };
+  }
+
+  /** The form a Param's value has. */
+  paramForm(param: TriggerXmlElement): KeptParamForm {
+    const type = child(param, "ValueType")?.attrs.Type;
+    if (child(param, "Preset") ?? (child(param, "ValueElement")?.attrs.Type === "Preset" ? child(param, "ValueElement") : undefined)) return { form: "preset" };
+    if (child(param, "ValueId") && type !== "abilcmd") return { form: "placed", type };
+    if (type === "trigger" && child(param, "ValueElement")) return { form: "trigger" };
+    if (!child(param, "Value")) return { form: "other", holds: child(param, "FunctionCall") ? "a call" : child(param, "Variable") ? "a variable" : "another form" };
+    return { form: "literal", type };
+  }
+
+  /**
+   * The first line in `holders` (a trigger's Action, a body's or block's FunctionCall) that names a
+   * call or comment `id` of one of `types` and that `accept` takes. In an older map a comment and a
+   * call can share an Id, so each line is tried.
+   */
+  callLine(holders: readonly TriggerXmlElement[], id: string, types: readonly string[] = ["FunctionCall", "Comment"], accept: (line: CallLine) => boolean = () => true): CallLine | undefined {
+    const file = this.file();
+    const pattern = new RegExp(`^ +<(Action|Condition|Event|FunctionCall) Type="(${types.join("|")})" Id="${id}"/>\\r?\\n`, "gm");
+    for (const holder of holders) {
+      for (const match of file.text.slice(holder.start, holder.end).matchAll(pattern)) {
+        const element = elementOf(file, match[2]!, id);
+        const line = element && { holder, tag: match[1]!, element, start: holder.start + match.index, end: holder.start + match.index + match[0].length };
+        if (line && accept(line)) return line;
+      }
+    }
+    return undefined;
+  }
+
+  /** A fresh element Id, derived from `seed`, that no element of the Triggers has yet, of any type, nor `taken`, as the Editor numbers them; added to `taken`. */
+  freshId(taken: Set<string>, seed: string): string {
+    const { ids } = this.file();
+    for (let turn = 0; ; turn++) {
+      const id = createHash("sha256").update(`${seed}#${turn}`).digest("hex").slice(0, 8).toUpperCase();
+      if (!ids.has(id) && !taken.has(id)) {
+        taken.add(id);
+        return id;
+      }
+    }
+  }
+
+  /** The model with the Param `param`'s value set to `value`, in the form it has (paramForm); every other line as it was. */
+  withParam(param: TriggerXmlElement, value: KeptParamValue): MapTriggers {
+    const text = this.file().text;
+    return this.withFiles({ triggers: text.slice(0, param.start) + paramText(this.file(), param, value) + text.slice(param.end) });
+  }
+
+  /** The model without the call or comment `line` names: its line, and its element with every element it holds, which are returned. */
+  withoutCall(line: CallLine): { readonly model: MapTriggers; readonly elements: readonly TriggerXmlElement[] } {
+    const elements = [line.element, ...this.heldBy(line.element)];
+    const spans = [{ start: line.start, end: line.end }, ...elements].sort((a, b) => b.start - a.start);
+    let text = this.file().text;
+    for (const span of spans) text = text.slice(0, span.start) + text.slice(span.end);
+    return { model: this.withFiles({ triggers: text }), elements };
+  }
+
+  /**
+   * The model with a copy of the call `line` names, its line after `after` (a line of the same
+   * list) and its elements after the originals: each copied element under its new Id in `ids` (by
+   * element key), every reference to one renamed, and the copied Params of `values` (by their old
+   * Ids) set to their value.
+   */
+  withCallCopied(line: CallLine, after: CallLine, ids: ReadonlyMap<string, string>, values: ReadonlyMap<string, KeptParamValue> = new Map()): MapTriggers {
+    const file = this.file();
+    const source = line.element;
+    const copied = [source, ...this.heldBy(source)];
+    let blocks = "";
+    for (const element of copied) {
+      let body = file.text.slice(element.start, element.end).replace(/ Type="(\w+)" Id="([0-9A-F]{8})"/g, (match, type: string, old: string) => {
+        const fresh = ids.get(elementKey(type, old));
+        return fresh ? ` Type="${type}" Id="${fresh}"` : match;
+      });
+      const value = element.type === "Param" ? values.get(element.id) : undefined;
+      if (value !== undefined) {
+        const renamed = readTriggersFile(body);
+        body = paramText(renamed, elementOf(renamed, "Param", ids.get(elementKey("Param", element.id))!)!, value);
+      }
+      blocks += body;
+    }
+    const end = Math.max(...copied.map((element) => element.end));
+    const fresh = ids.get(elementKey(source.type, source.id))!;
+    const reference = file.text.slice(line.start, line.end).replace(source.id, () => fresh);
+    // The reference after `after`, the elements after the copied ones; the later one first, so each index holds.
+    const inserts = [{ at: after.end, text: reference }, { at: end, text: blocks }].sort((a, b) => b.at - a.at);
+    return this.withFiles({ triggers: inserts.reduce((text, insert) => text.slice(0, insert.at) + insert.text + text.slice(insert.at), file.text) });
+  }
+
+  /** The model with the map script's section for the Kept trigger or function `name` (keptSection) replaced by `text`, in the script's line endings. */
+  withKeptSection(name: string, text: string): MapTriggers {
+    const script = this.files.script ?? "";
+    const span = keptElementSpan(script, name);
+    if (!span) throw new Error(`MapScript.galaxy has no ${name}`);
+    const eol = script.includes("\r\n") ? "\r\n" : "\n";
+    return this.withFiles({ script: script.slice(0, span.start) + text.replace(/\r?\n/g, eol) + script.slice(span.end) });
+  }
+
+  private withFiles(files: MapTriggerFiles): MapTriggers {
+    return new MapTriggers({ ...this.files, ...files }, this.scope);
   }
 
 
@@ -432,6 +617,23 @@ export class MapTriggers {
   savedMapScript(): string | undefined {
     return this.savedScript;
   }
+}
+
+/** The Param `param` of `file` as text with its value set to `value`, in the form it has. */
+function paramText(file: TriggersFile, param: TriggerXmlElement, value: KeptParamValue): string {
+  const text = file.text.slice(param.start, param.end);
+  // Replacers, so a `$` in the value is written as it is.
+  const swap = (pattern: RegExp, replacement: string): string => text.replace(pattern, () => replacement);
+  if ("preset" in value) {
+    const { library, id } = value.preset;
+    return child(param, "Preset")
+      ? swap(/<Preset Type="PresetValue" Library="\w+" Id="[0-9A-F]{8}"\/>/, `<Preset Type="PresetValue" Library="${library}" Id="${id}"/>`)
+      : swap(/<ValueElement Type="Preset" Library="\w+" Id="[0-9A-F]{8}"\/>/, `<ValueElement Type="Preset" Library="${library}" Id="${id}"/>`);
+  }
+  if ("placed" in value) return swap(/<ValueId Id="[^"]*"\/>/, `<ValueId Id="${value.placed}"/>`);
+  if ("trigger" in value) return swap(/<ValueElement Type="Trigger" Id="[0-9A-F]{8}"\/>/, `<ValueElement Type="Trigger" Id="${value.trigger}"/>`);
+  const encoded = value.literal.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return swap(/<Value>[^<]*<\/Value>/, `<Value>${encoded}</Value>`);
 }
 
 // ---- The Triggers splice ----
