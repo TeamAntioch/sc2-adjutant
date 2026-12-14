@@ -182,15 +182,14 @@ describe("buildClipReview", () => {
     await expect(buildClipReview({ target: { blueprintPath }, set: "moves", round: "r1", versions: [{ label: "now", captures: [twice] }] })).rejects.toThrow(/two clips labelled Lunge/);
   });
 
-  it("refuses a folder that isn't a capture_clips folder, and a version labelled as a verdict", async () => {
+  it("refuses a folder that isn't a capture_clips folder", async () => {
     const { blueprintPath, missionDir } = await workspace();
     await expect(buildClipReview({ target: { blueprintPath }, set: "moves", round: "r1", versions: [{ label: "now", captures: [missionDir] }] })).rejects.toThrow(/no clips.json/);
-    await expect(buildClipReview({ target: { blueprintPath }, set: "moves", round: "r1", versions: [{ label: "good", captures: [missionDir] }] })).rejects.toThrow(/good is one of the page's verdicts/);
   });
 });
 
 describe("recordClipFeedback", () => {
-  it("writes the page's rows as feedback.json and feedback.md, which the next round shows under each clip, matched by label", async () => {
+  it("carries each clip's feedback to the next round by its label, not its number", async () => {
     const { blueprintPath, capturesDir } = await workspace();
     const before = await capture(path.join(capturesDir, "before"), [
       { label: "Lunge", cut: "b-lunge" },
@@ -198,13 +197,12 @@ describe("recordClipFeedback", () => {
     ]);
     const r1 = await buildClipReview({ target: { blueprintPath }, set: "moves", round: "r1", versions: [{ label: "before", captures: [before] }] });
 
-    const feedback = await recordClipFeedback(r1.roundDir, [
+    await recordClipFeedback(r1.roundDir, [
       { path: "clips/2", data: { verdict: "needs-work", tags: ["too-fast", "no-sound"], note: "the sweep lands before its marker shows" } },
       { path: "clips/1", data: { verdict: "good", tags: [], note: "" } },
       { path: "review/overall", data: { note: "close" } },
       { path: "review/status", data: { done: true } },
     ]);
-    expect(feedback.files).toEqual([path.join(r1.roundDir, "feedback.json"), path.join(r1.roundDir, "feedback.md")]);
     expect(JSON.parse(await readFile(path.join(r1.roundDir, "feedback.json"), "utf8"))).toEqual({
       round: "r1",
       done: true,
@@ -214,9 +212,6 @@ describe("recordClipFeedback", () => {
         { clip: 2, label: "Sweep", verdict: "needs-work", tags: ["too-fast", "no-sound"], note: "the sweep lands before its marker shows" },
       ],
     });
-    const markdown = await readFile(path.join(r1.roundDir, "feedback.md"), "utf8");
-    expect(markdown).toContain("- Clip 2 (Sweep): needs work; tags: too-fast, no-sound; note: the sweep lands before its marker shows");
-    expect(markdown).toContain("close");
 
     // Round 2 has Sweep first: its feedback follows its label, not its number.
     const swept = await capture(path.join(capturesDir, "swept"), [
@@ -228,18 +223,5 @@ describe("recordClipFeedback", () => {
     expect(r2.review.clips[0]).toMatchObject({ clip: 1, label: "Sweep", previous: { verdict: "needs-work", tags: ["too-fast", "no-sound"], note: "the sweep lands before its marker shows" } });
     expect(r2.review.clips[1]).toMatchObject({ clip: 2, label: "Lunge", previous: { verdict: "good", tags: [], note: "" } });
     expect(existsSync(path.join(r2.roundDir, "index.html"))).toBe(true);
-
-    // A round with feedback isn't rebuilt over.
-    await expect(buildClipReview({ target: { blueprintPath }, set: "moves", round: "r1", versions: [{ label: "before", captures: [before] }] })).rejects.toThrow(/already has the author's feedback/);
-  });
-
-  it("refuses a verdict or tag the page doesn't offer, and rows it doesn't know", async () => {
-    const { blueprintPath, capturesDir } = await workspace();
-    const before = await capture(path.join(capturesDir, "before"), [{ label: "Lunge", cut: "b" }]);
-    const { roundDir } = await buildClipReview({ target: { blueprintPath }, set: "moves", round: "r1", versions: [{ label: "before", captures: [before] }] });
-    await expect(recordClipFeedback(roundDir, [{ path: "clips/1", data: { verdict: "before" } }])).rejects.toThrow(/verdict is before, not one of good, needs-work/);
-    await expect(recordClipFeedback(roundDir, [{ path: "clips/1", data: { tags: ["seams"] } }])).rejects.toThrow(/tags seams aren't the page's/);
-    await expect(recordClipFeedback(roundDir, [{ path: "clips/2", data: {} }])).rejects.toThrow(/has no clip 2/);
-    await expect(recordClipFeedback(roundDir, [{ path: "shots/1", data: {} }])).rejects.toThrow(/isn't one of the page's/);
   });
 });

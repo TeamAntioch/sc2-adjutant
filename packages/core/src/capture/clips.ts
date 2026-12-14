@@ -17,6 +17,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { requireCapability, type Host } from "../host/host.js";
 import { type ClipList, clipFiles, readTestMapSpec } from "../map/build-test-map.js";
 import type { RunLogReport } from "../host/game-run-report.js";
@@ -142,6 +144,35 @@ export type ClipCapture = {
   readonly recording?: string;
   readonly clips: readonly ClipRecord[];
 };
+
+/** A clip as clips.json holds it, read back: what a Clip Review reads. */
+export const ClipRecordSchema = z
+  .object({
+    mark: z.number().int(),
+    label: z.string(),
+    description: z.string().default(""),
+    seconds: z.number(),
+    span: z.object({ from: z.number(), to: z.number() }).optional(),
+    files: z.object({ master: z.string(), web: z.string(), poster: z.string() }).optional(),
+    missing: z.literal(true).optional(),
+    failedCut: z.string().optional(),
+    audio: z.literal(true).optional(),
+  })
+  .passthrough();
+export type ReadClip = z.infer<typeof ClipRecordSchema>;
+
+/** clips.json, read back. */
+export const ClipCaptureSchema = z.object({ title: z.string().default(""), map: z.string().default(""), lighting: z.string().optional(), clips: z.array(ClipRecordSchema) }).passthrough();
+export type ReadClipCapture = z.infer<typeof ClipCaptureSchema>;
+
+/** A capture_clips folder's clips.json, checked. */
+export async function readClipCapture(folder: string): Promise<ReadClipCapture> {
+  const file = path.join(folder, "clips.json");
+  if (!existsSync(file)) throw new Error(`${folder} has no clips.json: give a capture_clips folder`);
+  const parsed = ClipCaptureSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
+  if (!parsed.success) throw new Error(`${file} isn't a capture_clips record: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
+  return parsed.data;
+}
 
 export type CaptureClipsOptions = {
   readonly host: Host;
