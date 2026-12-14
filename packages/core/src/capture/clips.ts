@@ -215,7 +215,8 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     },
     { log, ...(options.onQueued ? { onQueued: options.onQueued } : {}), ...(options.signal ? { signal: options.signal } : {}) },
   );
-  // The broker removed a copy that finished; one that stopped early stays, to open and debug.
+  // The broker removed a copy that finished; one that stopped early stays, to open and debug. A
+  // clip capture never attaches, so the broker always made one.
   const copy = result.copy!;
 
   const video = path.join(recordingDir, "video.mp4");

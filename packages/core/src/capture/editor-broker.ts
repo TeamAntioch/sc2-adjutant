@@ -139,6 +139,12 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
       }
       if (message.type === "status") send({ type: "status", status: status() });
       else if (message.type === "job" && !entry) {
+        const refusal = refuseJob(message.job);
+        if (refusal) {
+          log(`refused a capture of ${message.job.source}: ${refusal}`);
+          send({ type: "failed", message: refusal });
+          return;
+        }
         if (message.job.kind === "editor" && message.job.ifIdle && (running || queue.length > 0)) {
           log(`refused ${message.job.action} on ${message.job.source}: busy`);
           send({ type: "failed", message: busyMessage(), busy: true });
@@ -162,7 +168,7 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
   function summary(entry: Entry): BrokerJobSummary {
     const { job } = entry;
     if (job.kind === "editor") return { id: entry.id, kind: job.kind, source: job.source, action: job.action, ...(holding && running?.includes(entry) ? { holding: true as const } : {}) };
-    const stops = job.copy.script === "generated" ? job.copy.stops?.length : undefined;
+    const stops = generatedTour(job)?.stops?.length;
     return { id: entry.id, kind: job.kind, source: job.source, outputDir: job.outputDir, ...(stops !== undefined ? { stops } : {}) };
   }
 
@@ -470,7 +476,21 @@ function takeMerging(head: Entry, queue: Entry[]): Entry[] {
   return taken;
 }
 
-const stopCount = (job: CaptureJob): number => (job.kind === "capture" && job.copy.script === "generated" ? (job.copy.stops?.length ?? 0) : 0);
+/**
+ * Why a job can't run, or undefined. With `attach` no copy is made, so a recipe that asks for a
+ * generated tour, a lighting, a custom script or errors shown would be ignored: it is refused instead.
+ */
+function refuseJob(job: CaptureJob): string | undefined {
+  if (job.kind !== "capture" || !job.attach) return undefined;
+  if (job.copy.script !== "own") return "attach watches a game already running its own script: a generated tour needs a copy";
+  const asked = [job.copy.lighting !== undefined && "lighting", job.copy.customScript && "customScript", job.copy.hideErrors === false && "hideErrors: false"].filter(Boolean);
+  return asked.length ? `attach makes no copy, so its recipe can't take ${asked.join(", ")}` : undefined;
+}
+
+/** A job's generated tour, or undefined for a map's own script or an editor job. */
+const generatedTour = (job: CaptureJob): Extract<CopyRecipe, { script: "generated" }> | undefined => (job.kind === "capture" && job.copy.script === "generated" ? job.copy : undefined);
+
+const stopCount = (job: CaptureJob): number => generatedTour(job)?.stops?.length ?? 0;
 
 /** Runs one tour for the batch's jobs, all alike but their stops; each job's result. Its progress lines go to each job's client and to `record`, the broker's log. */
 async function runBatch(host: Host, batch: readonly Entry[], record: (line: string) => void, signal: AbortSignal, onGameStarted: (game: GameProcess) => void): Promise<CaptureJobResult[]> {
@@ -490,17 +510,16 @@ async function runBatch(host: Host, batch: readonly Entry[], record: (line: stri
   };
 
   const recipe = job.copy;
-  if (job.attach && recipe.script !== "own") throw new Error("attach watches a game already running its own script: a generated tour needs a copy");
   // The copy is built only inside writeMap, once the host has closed any copy of it the Editor has open.
   let copy: string | undefined;
   let writeMap: (() => Promise<unknown>) | undefined;
   if (!job.attach) {
     const target = (copy = path.join(maps, copyName));
-    const jobs = batch.map((entry) => capture(entry));
-    // A merged tour visits every job's stops, in turn.
+    // A merged tour visits every job's stops, in turn; only generated tours merge.
+    const tours = batch.map((entry) => generatedTour(entry.job));
     const built: CopyRecipe =
       recipe.script === "generated" && merged
-        ? { ...recipe, stops: jobs.flatMap((each) => (each.copy.script === "generated" ? (each.copy.stops ?? []) : [])), ...(recipe.cameras ? { cameras: jobs.flatMap((each) => (each.copy.script === "generated" ? (each.copy.cameras ?? []) : [])) } : {}) }
+        ? { ...recipe, stops: tours.flatMap((tour) => tour?.stops ?? []), ...(recipe.cameras ? { cameras: tours.flatMap((tour) => tour?.cameras ?? []) } : {}) }
         : recipe;
     writeMap = () => writeCaptureCopy(job.source, target, built);
   }
@@ -540,7 +559,6 @@ async function runBatch(host: Host, batch: readonly Entry[], record: (line: stri
   return results.map((each) => (copy ? { ...each, copy } : each));
 }
 
-/** A merged tour's job: tours only merge with tours. */
 /** The banks aren't in a state to start a test game on. */
 class BankFixtureError extends Error {}
 

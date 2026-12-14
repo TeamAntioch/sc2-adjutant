@@ -149,6 +149,8 @@ async function main(): Promise<void> {
   await cp(base, map, { recursive: true });
   await rm(path.join(map, "MapScript.galaxy"), { force: true });
   // Data errors would print over every frame; and the story campaigns hold Blizzard's set models.
+  // Set here, not only by a capture copy's recipe: capture-sets --attach films the author's own Test
+  // Document of this map, with no copy.
   await writeFile(path.join(map, "MapInfo"), hideErrorsDuringTest(await readFile(path.join(map, "MapInfo"))));
   const header = await readFile(path.join(map, "DocumentHeader"));
   const dependencies = sheetDependencies(readDocumentHeader(header).dependencies);

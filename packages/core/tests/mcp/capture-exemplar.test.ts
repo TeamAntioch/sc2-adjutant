@@ -1,5 +1,5 @@
 // capture_exemplar (#26): the active Style Pack's place and grid tours through the MCP server, as
-// Editor Broker tour jobs on capture_shots's pattern, against the `studio` fixture host with a
+// Editor Broker capture jobs (generated tours) on capture_shots's pattern, against the `studio` fixture host with a
 // broker in the test's own process. The `studio` Workspace's one Exemplar Map, plaza, gets its
 // source map (only a MapInfo), a hand-written study and one place.
 import { existsSync } from "node:fs";

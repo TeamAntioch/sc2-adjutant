@@ -19,6 +19,7 @@ import type { Host } from "../../src/host/host.js";
 import { emptyMachineConfig } from "../../src/host/machine-config.js";
 import { FOREIGN_GAME_REFUSAL, type CaptureTourRequest, type CaptureTourResult, type GameProcess } from "../../src/plugins/plugin-api.js";
 import { writeMapInfo } from "../../src/terrain/write-map-info.js";
+import { withCustomScript } from "../../src/triggers/custom-script.js";
 
 const folders: string[] = [];
 const brokers: EditorBroker[] = [];
@@ -376,6 +377,25 @@ describe("the Editor Broker", () => {
       expect(result.copy).toBeUndefined();
       expect(t.built).toEqual([expect.objectContaining({ mapPath: source, bank: "OwnBank", existed: true, attach: true })]);
       await expect(runCaptureJob(t.job(source, "g", [40], { attach: true }), { socketPath: t.socketPath })).rejects.toThrow("attach watches a game already running its own script");
+      // What only a copy could take is refused, not dropped, before anything runs.
+      await expect(runCaptureJob(t.ownJob(source, "lit", { lighting: "Night", hideErrors: false }, { attach: true }), { socketPath: t.socketPath })).rejects.toThrow("attach makes no copy, so its recipe can't take lighting, hideErrors: false");
+      expect(t.built).toHaveLength(1);
+    });
+
+    it("puts an own script's custom script in place of its own of the same id, in a map with no MapScript.galaxy, as an effect-tour batch is", async () => {
+      const t = await setup();
+      await t.start();
+      const source = await t.ownMap("Batch", [12]);
+      await rm(path.join(source, "MapScript.galaxy"));
+      await writeFile(path.join(source, "Triggers"), withCustomScript(await readFile(path.join(source, "Triggers"), "utf8"), "FxTour", "void Fx_Init () {\n    // as made\n}", "Fx_Init"));
+      await runCaptureJob(t.ownJob(source, "batch", { customScript: { id: "FxTour", script: "void Fx_Init () {\n    // this run's\n}", init: "Fx_Init" } }), { socketPath: t.socketPath });
+
+      const [copy] = t.built;
+      expect(copy!.triggers).toContain("// this run's");
+      expect(copy!.triggers).not.toContain("// as made");
+      expect(copy!.mapScript).toBeUndefined();
+      // The batch's own map is left as it was made.
+      expect(await readFile(path.join(source, "Triggers"), "utf8")).toContain("// as made");
     });
 
     it("never merges waiting jobs that run their own script", async () => {

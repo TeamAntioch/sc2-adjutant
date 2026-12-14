@@ -64,6 +64,9 @@ export type CopyRecipe = (({ readonly script: "generated" } & TourOptions) | { r
   readonly customScript?: CustomScript;
 };
 
+/** A generated tour's recipe, without its `script`: what a caller of runStopTour gives. */
+export type GeneratedRecipe = Omit<Extract<CopyRecipe, { script: "generated" }>, "script">;
+
 /** The bank a copy built from `recipe` announces its stops in. */
 export const recipeBank = (recipe: CopyRecipe): string => (recipe.script === "generated" ? TOUR_BANK : recipe.bank);
 
@@ -116,12 +119,12 @@ async function addCustomScript(copy: string, custom: CustomScript): Promise<void
 }
 
 /** The custom script that sets a lighting in an own script's copy. */
-const LIGHTING_SCRIPT_ID = "ClipCaptureLighting";
-const LIGHTING_INIT = "ClipCapture_LightingInit";
+const LIGHTING_SCRIPT_ID = "CaptureCopyLighting";
+const LIGHTING_INIT = "CaptureCopy_LightingInit";
 
 /** Galaxy that sets `lighting` as the map starts and again a second later, after the map's own initialization triggers. */
 export function lightingScript(lighting: string): string {
-  return `bool ClipCapture_Lighting (bool testConds, bool runActions) {
+  return `bool CaptureCopy_Lighting (bool testConds, bool runActions) {
     GameSetLighting(${galaxyString(lighting)}, 0.0);
     Wait(1.0, c_timeReal);
     GameSetLighting(${galaxyString(lighting)}, 0.0);
@@ -129,7 +132,7 @@ export function lightingScript(lighting: string): string {
 }
 
 void ${LIGHTING_INIT} () {
-    TriggerAddEventMapInit(TriggerCreate("ClipCapture_Lighting"));
+    TriggerAddEventMapInit(TriggerCreate("CaptureCopy_Lighting"));
 }`;
 }
 
