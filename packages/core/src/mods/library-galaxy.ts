@@ -1133,6 +1133,8 @@ class TemplateEngine {
     if ("call" in value && value.call !== undefined) return this.callee(value.call.function).returns;
     if ("expression" in value && value.expression !== undefined) return { type: value.expression.type };
     if ("type" in value && typeof value.type === "string") return { type: value.type };
+    // A trigger, given by its id, is a value of type trigger.
+    if ("trigger" in value && value.trigger !== undefined) return { type: "trigger" };
     return undefined;
   }
 }
