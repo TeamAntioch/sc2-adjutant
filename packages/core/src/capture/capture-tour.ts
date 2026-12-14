@@ -36,7 +36,7 @@ const stopsLine = (stop: string, bank: string, keys: readonly string[]): string 
 
 /** A recording of the game window under way. */
 export type TourRecorder = {
-  /** The time into the video now, in seconds, for a Cue labelled `label`; undefined before the recording has its first frame. */
+  /** The time into the video now, in seconds, for a Cue labelled `label`; undefined before recording starts, or once it has failed. */
   readonly cue: (label: string) => number | undefined | Promise<number | undefined>;
 };
 
@@ -65,6 +65,7 @@ export type TourWorld = {
   readonly recorder?: TourRecorder;
 };
 
+/** What the watch needs of a CaptureTourRequest, and the bank an earlier run left when it attaches to a game already running. */
 export type TourWatch = Pick<CaptureTourRequest, "outputDir" | "frameDigits" | "recordKeys" | "startSeconds" | "pressSpaceAfterSeconds" | "holdSeconds" | "signal"> & {
   /** The bank as an earlier run left it, attached to a game already running: ignored until the game saves it again. */
   readonly leftover?: string;
@@ -92,7 +93,8 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
   let passed = world.now();
   const cues = cueing(watch.outputDir, world);
   if (world.recorder) await rm(cues.file, { force: true });
-  // The last Stop and cue key noted: a Stop whose capture failed is tried again, but Cued once.
+  // The last Stop and cue key noted: a Stop whose capture failed is tried again, but Cued once. A
+  // Cue the recorder couldn't time yet is tried again each pass, as long as the bank still holds it.
   let cuedStop = 0;
   let cueKey: string | undefined;
   for (;;) {
@@ -109,12 +111,10 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
     const { text: bank, savedAt } = await world.readBank();
     if (leftover !== undefined && bank !== leftover) leftover = undefined;
     const stop = leftover === undefined ? bankValue(bank, "stop", "int") : undefined;
-    // The bank's int key `cue`, saved just before something worth timing (a Clip, an effect's attach).
-    const cue = leftover === undefined ? bankValue(bank, "cue", "int") : undefined;
-    if (cue !== undefined && cue !== cueKey) {
-      cueKey = cue;
-      await cues.note(`c${cue}`);
-    }
+    // The bank's int key `cue`, saved just before something worth timing (a Clip, an effect's attach);
+    // `mark` in a map built before it was renamed.
+    const cue = leftover === undefined ? (bankValue(bank, "cue", "int") ?? bankValue(bank, "mark", "int")) : undefined;
+    if (cue !== undefined && cue !== cueKey && (await cues.note(`c${cue}`))) cueKey = cue;
     if (stop === undefined) {
       // Once the tour has started, a bank caught mid-write is just read again.
       if (waiting === undefined) continue;
@@ -136,10 +136,7 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
       return { frames, end: "done", late };
     }
     if (Number(stop) === last) continue;
-    if (Number(stop) !== cuedStop) {
-      cuedStop = Number(stop);
-      await cues.note(stop);
-    }
+    if (Number(stop) !== cuedStop && (await cues.note(stop))) cuedStop = Number(stop);
     const frame = path.join(watch.outputDir, frameName(stop, watch.frameDigits));
     if (!(await world.capture(frame))) continue;
     last = Number(stop);
@@ -158,22 +155,26 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
 
 /**
  * Notes Cues on the recording's timeline, `<label> <seconds>` a line in video-stops.txt, at the
- * recorder's time into the video. Without a recorder there's nothing to note; a Cue before the
- * recording's first frame isn't on its timeline, and is logged. A failure to write is logged, not
- * thrown, so it never stops a tour.
+ * recorder's time into the video. `note` says whether the Cue is done with: false only when the
+ * recorder can't time it yet (no recording under way), which is logged once a Cue, for the watch to
+ * try again. Without a recorder there's nothing to note. A failure to write is logged, not thrown,
+ * so it never stops a tour.
  */
-function cueing(outputDir: string, world: TourWorld): { readonly file: string; readonly note: (label: string) => Promise<void> } {
+function cueing(outputDir: string, world: TourWorld): { readonly file: string; readonly note: (label: string) => Promise<boolean> } {
   const file = path.join(outputDir, VIDEO_STOPS_FILE);
+  const untimed = new Set<string>();
   return {
     file,
     note: async (label) => {
-      if (!world.recorder) return;
+      if (!world.recorder) return true;
       const into = await world.recorder.cue(label);
       if (into === undefined) {
-        world.log(`cue ${label} came before the recording's first frame: not on its timeline`);
-        return;
+        if (!untimed.has(label)) world.log(`cue ${label}: no recording under way to time it yet`);
+        untimed.add(label);
+        return false;
       }
       await appendFile(file, `${label} ${Math.max(0, into).toFixed(3)}\n`).catch((error: unknown) => world.log(`couldn't write ${VIDEO_STOPS_FILE}: ${(error as Error).message}`));
+      return true;
     },
   };
 }

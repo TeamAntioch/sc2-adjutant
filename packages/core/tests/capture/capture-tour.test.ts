@@ -248,13 +248,21 @@ describe("Cues on a recording's timeline", () => {
     expect(existsSync(path.join(dir, VIDEO_STOPS_FILE))).toBe(false);
   });
 
-  it("leaves a Cue before the recording's first frame off the timeline, and doesn't note it later", async () => {
+  it("notes a cue key seen with no recording under way once the recording starts, saying so once", async () => {
+    // Recording from 3 s: the cue key saved at 1 s is noted at the recording's start.
     const game = fakeGame({ banks: [[1, bank(1, { cue: 1 })], [5, bank(2, { cue: 2 })], [8, bank(-1, { cue: 2 })]], recordingFrom: 3 });
     const dir = await outputDir();
     await watchTour({ ...SETTINGS, outputDir: dir }, game.world);
-    expect(game.cues).toEqual(["c1", "1", "c2", "2"]);
-    expect(await timeline(dir)).toBe("c2 2.000\n2 2.000\n");
-    expect(game.log).toContain("cue c1 came before the recording's first frame: not on its timeline");
+    expect(await timeline(dir)).toBe("c1 0.000\nc2 2.000\n2 2.000\n");
+    expect(game.log.filter((line) => line.startsWith("cue c1: no recording under way"))).toEqual(["cue c1: no recording under way to time it yet"]);
+  });
+
+  it("reads an older map's cue key, `mark`, as its cue", async () => {
+    const old = (stop: number, cue: number) => bank(stop, { cue }).replace('name="cue"', 'name="mark"');
+    const game = fakeGame({ banks: [[1, old(1, 1)], [3, old(-1, 1)]], recordingFrom: 0 });
+    const dir = await outputDir();
+    await watchTour({ ...SETTINGS, outputDir: dir }, game.world);
+    expect(await timeline(dir)).toBe("c1 1.000\n1 1.000\n");
   });
 
   it("Cues a Stop once though its capture is tried again", async () => {

@@ -502,7 +502,7 @@ dispatchMain()
 
 /**
  * A recording of the game window under way: `into` is the time into the video now, in seconds, by
- * the recorder's own first-frame clock, undefined before its first frame; `failed` is set when the
+ * the recorder's own first-frame clock, 0 while it waits for its first frame, undefined once it exited without one; `failed` is set when the
  * helper exited before its first frame (no window, no permission, a stream error).
  */
 type Recording = { readonly into: () => number | undefined; readonly stop: () => Promise<void>; readonly failed: () => boolean };
@@ -551,7 +551,8 @@ async function startRecording(context: HostContext, window: string, outputDir: s
     });
   });
   return {
-    into: () => (startedAt === undefined ? undefined : Date.now() / 1000 - startedAt),
+    // A Cue between the helper's start and its first frame is at time 0, as the video begins there; none once it has exited without one.
+    into: () => (startedAt !== undefined ? Date.now() / 1000 - startedAt : gone ? undefined : 0),
     stop: async () => {
       child.stdin.end();
       // Finishing the file is quick; one that hangs is killed, losing only its unwritten tail.
@@ -679,7 +680,7 @@ type MacWorldParts = {
   /** Each frame's crop, by the frame, for captureTour to wait for. */
   readonly shrinking: Map<string, Promise<unknown>>;
   /** The recording once poll() starts it, for captureTour to stop. */
-  readonly recorder: { recording?: Recording | undefined };
+  readonly live: { recording?: Recording | undefined };
   readonly log: (line: string) => void;
 };
 
@@ -692,7 +693,7 @@ type MacWorldParts = {
  * recording leaves (STILL_WINDOW), tried once a second up to STILL_RESIZE_TRIES times.
  */
 function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
-  const { bankFile, crop, gameUp, shrinking, recorder, log } = parts;
+  const { bankFile, crop, gameUp, shrinking, live, log } = parts;
   let lastResize = 0;
   let resizeTries = 0;
   let recordTries = 0;
@@ -701,17 +702,17 @@ function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacW
   let loggedPixels = false;
   let warnedNoWindow = false;
   const poll = async (): Promise<void> => {
-    if (recorder.recording?.failed()) {
-      recorder.recording = undefined;
+    if (live.recording?.failed()) {
+      live.recording = undefined;
       if (recordTries >= RECORD_TRIES) log(`no video: the recorder failed ${recordTries} times`);
     }
-    if (request.video && !recorder.recording && recordTries < RECORD_TRIES && Date.now() - lastResize >= 1000) {
+    if (request.video && !live.recording && recordTries < RECORD_TRIES && Date.now() - lastResize >= 1000) {
       lastResize = Date.now();
       const window = await gameWindow();
       const size = window ? (await quietly(RESIZE_GAME, [String(RECORD_WINDOW.width), String(RECORD_WINDOW.height)])).trim() : "";
       if (window && size === `${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`) {
         recordTries++;
-        recorder.recording = await startRecording(context, window, request.outputDir, request.video, log);
+        live.recording = await startRecording(context, window, request.outputDir, request.video, log);
         log(`game window resized to ${size}; recording it to ${path.join(request.outputDir, VIDEO_FILE)}`);
       } else if (window && ++resizeTries % 10 === 0) {
         log(`no recording yet: the game window is ${size || "not answering"}, and recording waits for ${RECORD_WINDOW.width}, ${RECORD_WINDOW.height}`);
@@ -753,16 +754,22 @@ function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacW
         return false;
       }
       if (!stillSized && !request.video) log(`${path.basename(frame)}: taken before the window was resized`);
-      if (!loggedPixels) {
-        loggedPixels = true;
-        const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", raw]).catch(() => ({ stdout: "" }));
-        const [width, height] = ["pixelWidth", "pixelHeight"].map((key) => new RegExp(`${key}: (\\d+)`).exec(stdout)?.[1] ?? "?");
-        log(`the game window's screenshot is ${width}x${height} pixels, shrunk to ${request.width} wide`);
-      }
+      // The first screenshot's size, read with the crop rather than before returning, so the watch
+      // times the frame against its hold as soon as the screenshot is taken.
+      const pixels = loggedPixels
+        ? Promise.resolve()
+        : run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", raw])
+            .catch(() => ({ stdout: "" }))
+            .then(({ stdout }) => {
+              const [width, height] = ["pixelWidth", "pixelHeight"].map((key) => new RegExp(`${key}: (\\d+)`).exec(stdout)?.[1] ?? "?");
+              log(`the game window's screenshot is ${width}x${height} pixels, shrunk to ${request.width} wide`);
+            });
+      loggedPixels = true;
       // The window's title bar cut off the top, down to the asked width, in one encode.
       shrinking.set(
         frame,
-        run(crop, [raw, frame, String(request.quality / 100), String(request.width)])
+        pixels
+          .then(() => run(crop, [raw, frame, String(request.quality / 100), String(request.width)]))
           .catch(() => undefined)
           .finally(() => rm(raw, { force: true })),
       );
@@ -783,7 +790,7 @@ function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacW
     now: Date.now,
     log,
     poll,
-    ...(request.video ? { recorder: { cue: () => recorder.recording?.into() } } : {}),
+    ...(request.video ? { recorder: { cue: () => live.recording?.into() } } : {}),
   };
 }
 
@@ -830,7 +837,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
   // Attached to a game already running, the bank may still hold an earlier run's last stop (-1);
   // that content is ignored until the game saves the bank again.
   let leftover: string | undefined;
-  const recorder: { recording?: Recording | undefined } = {};
+  const live: { recording?: Recording | undefined } = {};
   try {
     stopIfCancelled();
     if (request.attach) {
@@ -898,10 +905,10 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
 
-    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, recorder, log }));
+    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, log }));
   } finally {
     // Whatever went wrong recording, the rest still runs: the shrinks, quitting the game, closing the map.
-    await recorder.recording?.stop().catch((error: unknown) => log(`couldn't finish the recording: ${(error as Error).message}`));
+    await live.recording?.stop().catch((error: unknown) => log(`couldn't finish the recording: ${(error as Error).message}`));
     await Promise.all(shrinking.values());
     if (touchedEditor) {
       // A game that appeared since the last look is this capture's too.
