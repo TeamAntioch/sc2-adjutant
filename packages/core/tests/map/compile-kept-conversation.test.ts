@@ -120,7 +120,7 @@ describe("compiling a converted Kept conversation", () => {
     const record = path.join(harbour.missionDir, "compile-record.json");
     const [before, recordBefore] = [await tree(harbour.mapDir), await readFile(record, "utf8")];
     await expect(compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt })).rejects.toThrow(
-      /3 converted part\(s\) differ[\s\S]*CConversation:ashen_crossing[\s\S]*Conversation\/ashen_crossing\/Line2-1[\s\S]*Fix the Mission Blueprint/,
+      /3 converted part\(s\) differ(?=[\s\S]*CConversation:ashen_crossing)(?=[\s\S]*Conversation\/ashen_crossing\/Line2-1)[\s\S]*Fix the Mission Blueprint/,
     );
     // The package and its record are as they were; only the git-ignored placeholders were written, beside the Blueprint.
     expect(await tree(harbour.mapDir)).toEqual(before);

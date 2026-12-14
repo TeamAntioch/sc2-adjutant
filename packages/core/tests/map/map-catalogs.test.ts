@@ -73,4 +73,22 @@ describe("map catalogs", () => {
     expect(catalogs.strings(strings)).toEqual({ "DocInfo/Name": "Ember Reach", "Behavior/Name/Glow": "Glow" });
     expect(catalogs.strings("enUS.SC2Data/LocalizedData/GameHotkeys.txt")).toEqual({});
   });
+
+  it("takes over another builder's entries and strings, an empty file too, its contributors still named", () => {
+    const section = new MapCatalogs();
+    section.addEntries(TERRAIN_DATA, [], "the Blueprint's texture sets");
+    section.addEntries("Base.SC2Data/GameData/ActorData.xml", ['<CActorDoodad id="Arch"/>'], "the Blueprint's doodad Arch");
+    section.addStrings("enUS.SC2Data/LocalizedData/GameStrings.txt", { "DocInfo/Name": "Ember Reach" }, "the Mission's name and triggers");
+    const catalogs = new MapCatalogs();
+    catalogs.addEntries("Base.SC2Data/GameData/actordata.xml", ['<CActorModel id="Glow"/>'], "the Blueprint's Composites");
+
+    catalogs.add(section);
+
+    expect(catalogs.files("by-entry").map(({ path, content }) => [path, content.split("\n").length])).toEqual([
+      ["Base.SC2Data/GameData/actordata.xml", 6],
+      [TERRAIN_DATA, 4],
+    ]);
+    expect(catalogs.strings("enUS.SC2Data/LocalizedData/GameStrings.txt")).toEqual({ "DocInfo/Name": "Ember Reach" });
+    expect(() => catalogs.add(section)).toThrow("CActorDoodad:Arch in Base.SC2Data/GameData/actordata.xml is written by the Blueprint's doodad Arch and by the Blueprint's doodad Arch");
+  });
 });

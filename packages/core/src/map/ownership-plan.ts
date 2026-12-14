@@ -6,8 +6,8 @@
 // or the compile patches it in place, and holds the preconditions a Kept package must meet and
 // the words they are refused in. It reads no file: the caller passes what it found.
 //
-// writeMapPackage's sections ask the plan; PackageOutput (out.keep, out.remove, out.patchKept)
-// carries it out.
+// writeMapPackage's sections (package-sections.ts) ask the plan, and return the operations
+// (keep, remove, patch Kept) that PackageOutput carries out.
 
 import { type MissionBlueprint } from "../domain/mission-blueprint.js";
 import { type MissionPackageMode } from "../domain/mission-package-mode.js";
@@ -74,6 +74,8 @@ export type OwnershipPlan = {
   owner(part: PackagePart): Owner;
   /** The files the package keeps whole, for PackageOutput.keep; none unless beside Kept terrain. */
   readonly keptFiles: readonly string[];
+  /** Those of keptFiles that are the part's: what its section keeps, and never writes. */
+  keptFilesOf(part: PackagePart): readonly string[];
   /** The kind the ComponentList is written as. */
   readonly componentListKind: "components" | "kept-components";
   /** The refusal if the package can't be compiled beside: it needs a compile record and a MapInfo. */
@@ -104,6 +106,7 @@ export function planOwnership(input: OwnershipInput, table: Readonly<Record<Pack
     besideKept,
     owner,
     keptFiles: besideKept ? Object.values(table).flatMap((part) => (part.owner === "compile" ? [] : (part.files ?? []))) : [],
+    keptFilesOf: (part) => (besideKept && table[part].owner !== "compile" ? (table[part].files ?? []) : []),
     componentListKind: owner("componentList") === "compile" ? "components" : "kept-components",
     packageRefusal: (hasRecord, hasMapInfo) =>
       besideKept && (!hasRecord || !hasMapInfo)

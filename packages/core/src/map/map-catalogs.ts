@@ -74,6 +74,24 @@ export class MapCatalogs {
     }
   }
 
+  /**
+   * Adds every entry and string `other` holds, each by its own contributor, as addEntries and
+   * addStrings add them: a section's contributions handed over to the map's catalogs (ADR-0032).
+   * A file `other` has with no entries is added empty too.
+   */
+  add(other: MapCatalogs): void {
+    for (const [file, entries] of other.catalogs) {
+      const at = this.spelled(file, this.catalogs.keys());
+      if (!this.catalogs.has(at)) this.catalogs.set(at, []);
+      for (const { text, by } of entries) this.addEntries(at, text, by);
+    }
+    for (const [file, keys] of other.stringFiles) {
+      const at = this.spelled(file, this.stringFiles.keys());
+      if (!this.stringFiles.has(at)) this.stringFiles.set(at, new Map());
+      for (const [key, { value, by }] of keys) this.addStrings(at, { [key]: value }, by);
+    }
+  }
+
   /** The strings file `file`'s keys and values, in the order they were added: none when no contributor sets any. */
   strings(file: string): Record<string, string> {
     const keys = this.stringFiles.get(this.spelled(file, this.stringFiles.keys()));
