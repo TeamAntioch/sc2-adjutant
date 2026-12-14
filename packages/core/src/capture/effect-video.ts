@@ -31,7 +31,7 @@ export type EffectSegment = { readonly effect: number; readonly base: number; re
  */
 export const BASE_AFTER_CUE = 0.2;
 
-/** The tour's wait on the bare pad before each attach (FxTour_Reset), in real seconds. */
+/** The tour's wait on the bare pad before each attach (FxTour_Reset), in real seconds, in a recording made before the tour saved any Cue. */
 const RESET_WAIT = 0.5;
 
 /**
@@ -96,16 +96,18 @@ export const wholeCut = (segment: EffectSegment): EffectCut => ({ spans: [{ part
 const STAND_KEEP = 0.8;
 /**
  * How long a clip keeps before an event's Cue, and after the event ends. A Cue is noted up to a
- * poll late (0.1 s while recording, capture-tour.ts), more when a pass runs long, so a span opens
- * LEAD before it; and a long Death ends LEAD before the next effect's reset Cue, as its copy is
- * removed then.
+ * poll late (0.1 s while recording, capture-tour.ts), more when a pass runs long: the move's start
+ * and the Destroy are Cued as a frame's hold ends, when the watch can still be finishing that
+ * frame's capture. So a span opens LEAD before its Cue, and a long Death ends LEAD before the next
+ * effect's reset Cue, as its copy is removed then.
  */
-const LEAD = 0.25;
+const LEAD = 0.4;
 const TAIL = 0.3;
 /**
  * How much bare pad a clip opens on before the attach's Cue: the frame the picks are scored
  * against, so it has to be bare even when the Cue is noted late. The tour waits a second on the
- * bare pad before the attach when it records (FxTour_Reset).
+ * bare pad before the attach when it records (FxTour_Reset, effect-tour.ts's WAIT.padRecorded),
+ * which this must stay under.
  */
 const BARE_LEAD = 0.5;
 /** How long a clip keeps after a plain Destroy, for particles that linger. */

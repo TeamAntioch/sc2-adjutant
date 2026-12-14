@@ -56,14 +56,14 @@ describe("effectCut", () => {
     // From half a second of bare pad before the attach to 0.8 s into Stand, past the 0.06 s Birth.
     expect(attach!.from).toBeCloseTo(238.65);
     expect(attach!.to).toBeCloseTo(240.01);
-    // The move, from a quarter second before its start's Cue to 0.3 s after its end's.
-    expect(move!.from).toBeCloseTo(243.05);
+    // The move, from 0.4 s before its start's Cue to 0.3 s after its end's.
+    expect(move!.from).toBeCloseTo(242.9);
     expect(move!.to).toBeCloseTo(245.6);
     // The Destroy and what lingers 1.25 s after it.
-    expect(destroy!.from).toBeCloseTo(246.85);
+    expect(destroy!.from).toBeCloseTo(246.7);
     expect(destroy!.to).toBeCloseTo(248.35);
     // The 0.66 s Death and 0.3 s after it.
-    expect(death!.from).toBeCloseTo(249.85);
+    expect(death!.from).toBeCloseTo(249.7);
     expect(death!.to).toBeCloseTo(251.06);
     // A missile's frames are searched through its move, where its trail is.
     expect(cut.searchEnd).toBeCloseTo(move!.to);
@@ -99,9 +99,9 @@ describe("effectCut", () => {
     expect(cut.spans.map((span) => span.parts)).toEqual([["attach", "destroy"], ["death"]]);
     expect(cut.spans[0]!.from).toBeCloseTo(10.5);
     expect(cut.spans[0]!.to).toBeCloseTo(15.45);
-    // An 8 s Death is cut a quarter second before the next effect's reset Cue, as the copy is removed.
-    expect(cut.spans[1]!.from).toBeCloseTo(21.75);
-    expect(cut.spans[1]!.to).toBeCloseTo(27.45);
+    // An 8 s Death is cut 0.4 s before the next effect's reset Cue, as the copy is removed.
+    expect(cut.spans[1]!.from).toBeCloseTo(21.6);
+    expect(cut.spans[1]!.to).toBeCloseTo(27.3);
   });
 });
 

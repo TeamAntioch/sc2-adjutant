@@ -91,11 +91,11 @@ describe.skipIf(process.platform === "win32")("cutting an effect tour's batches"
     await filmBatch("batch-02", true);
     await recutBatches(tour, out, { from: 2, to: 2, jobs: 1, redo: false, ...quiet }, new Map());
     const [first] = (await manifest(path.join(out, "batch-02"))).cuts;
-    // Half a second of bare pad before the attach to 0.8 s into Stand; the move from a quarter second before it starts to 0.3 s after; the Destroy and 1.25 s after.
+    // Half a second of bare pad before the attach to 0.8 s into Stand; the move from 0.4 s before it starts to 0.3 s after; the Destroy and 1.25 s after.
     expect(first!.spans).toEqual([
       { parts: ["attach"], from: 1.5, to: 2.8 },
-      { parts: ["move"], from: 5.75, to: 7.3 },
-      { parts: ["destroy"], from: 8.75, to: 10.25 },
+      { parts: ["move"], from: 5.6, to: 7.3 },
+      { parts: ["destroy"], from: 8.6, to: 10.25 },
     ]);
   });
 

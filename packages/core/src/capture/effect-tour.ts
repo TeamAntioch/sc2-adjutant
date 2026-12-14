@@ -571,13 +571,19 @@ const effectSites = async (): Promise<EffectSites> => JSON.parse(await readFile(
 /** The tour's host, a Marine: its attachment points, which each effect's site is checked against. */
 const marineSites = async (): Promise<HostSites> => (await effectSites()).hosts["Marine"]!.sites;
 
+/** The first dozen of `names`, for a message, with an ellipsis when there are more. */
+const someOf = (names: readonly string[]): string => `${names.slice(0, 12).join(", ")}${names.length > 12 ? ", …" : ""}`;
+
+/** A frame's file in a batch's frames/: its stop, in four digits. */
+const frameFile = (shot: EffectShot): string => `${String(shot.stop).padStart(4, "0")}.jpg`;
+
 /** A --placements file's placements by lower-cased path; throws on one whose model isn't among `models`. */
 export function folderPlacements(text: string, models: readonly string[]): Map<string, EffectPlacement> {
   const { effects } = JSON.parse(text) as Partial<Pick<EffectSites, "effects">>;
   if (!effects) throw new Error('A placements file holds {"effects": {<path>: {site, missile?, ribbons?}}}');
   const known = new Set(models.map((file) => file.toLowerCase()));
   const strangers = Object.keys(effects).filter((file) => !known.has(file.toLowerCase()));
-  if (strangers.length) throw new Error(`Placed models not in the folder (${strangers.length}): ${strangers.slice(0, 12).join(", ")}${strangers.length > 12 ? ", …" : ""}`);
+  if (strangers.length) throw new Error(`Placed models not in the folder (${strangers.length}): ${someOf(strangers)}`);
   return new Map(Object.entries(effects).map(([file, placement]) => [file.toLowerCase(), placement]));
 }
 
@@ -734,9 +740,9 @@ export async function makeBatches({ models, folder, placements: placementsFile, 
     frames += batch.shots.length;
     log(`${name}: ${batch.effects.length} effects, ${batch.shots.length} frames, about ${Math.ceil(seconds / 60)} min in game`);
   }
-  if (folder && missingTextures.size) log(`Textures not in ${folder} (${missingTextures.size}): ${[...missingTextures].slice(0, 12).join(", ")}${missingTextures.size > 12 ? ", …" : ""}`);
+  if (folder && missingTextures.size) log(`Textures not in ${folder} (${missingTextures.size}): ${someOf([...missingTextures])}`);
   log(`${taken.length} effects, ${frames} frames in ${Math.ceil(taken.length / size)} batches, about ${Math.round(total / 60)} min in game plus 1–2 min to start each batch`);
-  if (missing.length) log(`Not in ${models} (${missing.length}): ${missing.slice(0, 12).join(", ")}${missing.length > 12 ? ", …" : ""}`);
+  if (missing.length) log(`Not in ${models} (${missing.length}): ${someOf(missing)}`);
   if (unreadable.length) log(`Unreadable (${unreadable.length}): ${unreadable.join("; ")}`);
 }
 
@@ -749,7 +755,7 @@ function batchIndex(manifest: Manifest, framesDir: string, present: ReadonlySet<
   const rows = manifest.effects.map((effect, n) => {
     const shots = manifest.shots.filter((shot) => shot.effect === n);
     const cells = shots.map((shot) => {
-      const frame = `${String(shot.stop).padStart(4, "0")}.jpg`;
+      const frame = frameFile(shot);
       return present.has(frame)
         ? `<figure><img loading="lazy" src="${html(path.basename(framesDir))}/${frame}"><figcaption>${shot.label}</figcaption></figure>`
         : `<figure class="missing"><div>no frame</div><figcaption>${shot.label}</figcaption></figure>`;
@@ -820,7 +826,8 @@ export async function captureBatches(out: string, host: Host, { from, to, freeze
     const options: EffectTourOptions = { freeze, video };
     const batch = planEffectBatch(made.effects, await marineSites());
     const customScript = { id: EFFECT_TOUR_SCRIPT_ID, script: effectTourScript(batch, options), init: EFFECT_TOUR_INIT };
-    const { cues: _, ...rest } = made;
+    // Filmed again: the Cues, clips and failed cuts of an earlier filming are gone with its frames/.
+    const { cues: _, cuts: __, failedCuts: ___, ...rest } = made;
     const manifest: Manifest = { ...rest, hold: DEFAULT_HOLD, ...(video ? { cues: batch.cues } : {}) };
     await rm(framesDir, { recursive: true, force: true });
     const started = Date.now();
@@ -842,7 +849,7 @@ export async function captureBatches(out: string, host: Host, { from, to, freeze
     if (failed.length) failures.set(name, failed);
     // Only a batch filmed to its end gets its index, which marks it done: one that ended early is filmed again.
     if (end === "done") await writeFile(path.join(dir, "index.html"), batchIndex(manifest, framesDir, present, videos));
-    const missed = manifest.shots.filter((shot) => !present.has(`${String(shot.stop).padStart(4, "0")}.jpg`));
+    const missed = manifest.shots.filter((shot) => !present.has(frameFile(shot)));
     log(`${name}: ${frames} frames, ${end}, ${Math.round((Date.now() - started) / 60000)} min${missed.length ? `; ${missed.length} missing` : ""}; ${path.join(dir, "index.html")}`);
   }
 }
