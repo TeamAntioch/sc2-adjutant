@@ -1,4 +1,5 @@
-// Who owns each part of a Map Package, decided once before writeMapPackage writes anything (ADR-0010).
+// Who owns each part of a Map Package, decided once before its orchestrator, writeMapPackage or
+// writeMeleePackage, writes anything (ADR-0010).
 //
 // A package is compiled whole (a Mission's whose Zones generate all its ground, or a melee map's) or
 // beside Kept terrain (the package's terrain, map info and triggers stay as the Editor saved them).
@@ -6,7 +7,7 @@
 // or the compile patches it in place, and holds the preconditions a Kept package must meet and
 // the words they are refused in. It reads no file: the caller passes what it found.
 //
-// writeMapPackage's sections (package-sections.ts) ask the plan, and return the operations
+// The orchestrators' sections (package-sections.ts) ask the plan, and return the operations
 // (keep, remove, patch Kept) that PackageOutput carries out.
 
 import type { GroundBlueprint } from "../domain/ground-blueprint.js";

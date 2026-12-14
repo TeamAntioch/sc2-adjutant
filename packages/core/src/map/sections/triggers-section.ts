@@ -182,7 +182,6 @@ export type StockTriggersInput = {
   readonly nameStrings: Readonly<Record<string, string>>;
   /** Who the strings are by, for a clash's refusal. */
   readonly by: string;
-  readonly libraries?: Readonly<Record<string, GameLibrary>>;
 };
 
 /**
@@ -197,7 +196,7 @@ export function stockTriggersSection(input: StockTriggersInput): SectionResult {
   return {
     operations: [
       { kind: "write", file: "Triggers", content: writeTriggersXml(triggers), as: "triggers" },
-      { kind: "write", file: "MapScript.galaxy", content: writeMapScript({ mapName: input.mapName, triggers, ...(input.libraries ? { libraries: input.libraries } : {}) }), as: "mapscript" },
+      { kind: "write", file: "MapScript.galaxy", content: writeMapScript({ mapName: input.mapName, triggers }), as: "mapscript" },
       { kind: "write", file: TRIGGER_STRINGS, content: writeStringsFile(triggerNameStrings(triggers)), as: "strings" },
     ],
     catalogs,

@@ -1,10 +1,10 @@
 // Compiles a Melee Map Blueprint into a Map Package the Editor calls Melee (#213): what the
 // `compile-melee-map` CLI and the MCP server's `compile_melee_map` tool both run. The blueprint's
-// half is turned into the whole map (#214, rotate-half.ts); the melee orchestrator (melee-package.ts)
-// writes its terrain and resource bases, keeping to the rotation, with the players, start
-// locations, trigger and catalogs a melee map must have. Every resource
-// base is the standard melee base, each main's ramp the diagonal ramp with a plate at its foot
-// (#215, melee-mains.ts). The melee checks run on what's drawn and written (#216,
+// half is turned into the whole map (#214, rotate-half.ts); the melee orchestrator
+// (melee-package.ts) writes its terrain and resource bases, keeping to the rotation, with the
+// players, start locations, trigger and catalogs a melee map must have. Every resource base is the
+// standard melee base, each main's ramp the diagonal ramp with a plate at its foot (#215,
+// melee-mains.ts). The melee checks run on what's drawn and written (#216,
 // melee-checks.ts, melee-status.ts): an error stops the build with nothing written to `outputDir`,
 // and the distance report and its warnings come back with the map.
 
@@ -20,10 +20,10 @@ import { packageModes } from "../util/package-file-mode.js";
 import { townHallSpot } from "./expand-placements.js";
 import type { MeleeReport } from "./melee-checks.js";
 import { meleeMains, withRotatedMains } from "./melee-mains.js";
+import { writeMeleePackage } from "./melee-package.js";
 import { type MeleeFinding, MeleeRuleError, meleeError } from "./melee-rules.js";
 import { forbiddenFeatures, meleeStatusReasons, readMeleePackage } from "./melee-status.js";
 import { rotateHalf } from "./rotate-half.js";
-import { writeMeleePackage } from "./melee-package.js";
 
 export type CompileMeleeMapOptions = {
   /** Timestamp recorded in each component's .version file; defaults to now. */
