@@ -8,7 +8,7 @@ import type { FunctionDef } from "../../src/triggers/trigger-catalog.js";
 import type { ParamValue, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { galaxyString, writeMapScript } from "../../src/triggers/write-map-script.js";
 import { writeStringsFile } from "../../src/triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const SHOW: FunctionDef = {
   library: "Ntve",

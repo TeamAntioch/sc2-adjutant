@@ -10,7 +10,7 @@ import { rasterizeTerrain, terrainHeightAt } from "../../src/terrain/rasterize.j
 import { writeCellAttribute } from "../../src/terrain/write-cell-attribute.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 // terrain-test: a level-0 pit (`pit`, cells 20-36 × 56-72) below ground at 8.
 const raw = JSON.parse(await readFile(new URL("../fixtures/terrain-test/blueprint.json", import.meta.url), "utf8")) as Record<string, unknown>;

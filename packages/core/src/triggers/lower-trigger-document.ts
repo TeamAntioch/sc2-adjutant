@@ -1,18 +1,17 @@
 // A TriggerDocument, the typed primitives' tree, lowered to GUI Bodies (ADR-0026): each call to
 // the GuiCall a library function's body holds, each variable to a GuiVariable, each trigger to the
 // body a Blueprint trigger has, each folder to a Blueprint folder. Its Triggers XML is then the one
-// writer's (ElementWriter, by way of blueprintTriggerXml and folderXml), as the Editor writes it;
-// its Galaxy is the template engine's, from the same calls (write-map-script.ts).
+// writer's (triggers-xml.ts, by way of ElementWriter), as the Editor writes it; its Galaxy is the
+// template engine's, from the same calls (write-map-script.ts).
 
 import type { BlueprintTriggerFolder } from "../domain/blueprint-trigger.js";
-import { type GuiCall, type GuiParam, type GuiValue, type GuiVariable, LIBRARY_ITEM_TYPES, type LibraryItemKind, type TypeSpec } from "../domain/library-interface.js";
-import { ElementWriter, type MapTrigger } from "../mods/library-xml.js";
-import { blueprintTriggerXml, folderXml } from "./blueprint-triggers.js";
+import type { GuiCall, GuiParam, GuiValue, GuiVariable, LibraryItemKind, TypeSpec } from "../domain/library-interface.js";
+import type { MapTrigger } from "../mods/library-xml.js";
 import type { SubFunctionDef } from "./trigger-catalog.js";
 import { formatFixed, triggerCalls, triggerTree, type ParamValue, type TriggerCall, type TriggerDocument, type TriggerNode, type TriggerParam, type TriggerVariable } from "./trigger-model.js";
 
 /** The Editor's unit filter text, "<required>;<excluded>", "-" for an empty side ("-;Missile,Dead,Hidden"). */
-export function unitFilterValue(require: readonly string[], exclude: readonly string[]): string {
+function unitFilterValue(require: readonly string[], exclude: readonly string[]): string {
   return `${require.length > 0 ? require.join(",") : "-"};${exclude.length > 0 ? exclude.join(",") : "-"}`;
 }
 
@@ -131,14 +130,23 @@ function lowerVariable(variable: TriggerVariable, at: Lowering): GuiVariable {
   return { id: variable.id, name: variable.name, type, value: { id: variable.initial.id, ...lowerValue(variable.initial.value, at, `the initial value ${variable.initial.id} of the variable ${variable.id}`) } };
 }
 
-/** A document's item lowered: a global, a trigger's body, or a folder and its items. */
+/** A document's item lowered: a global, a trigger's body, or a Trigger Folder and its items. */
 export type LoweredNode =
   | { readonly kind: "variable"; readonly variable: GuiVariable }
   | { readonly kind: "trigger"; readonly trigger: MapTrigger }
-  | { readonly kind: "category"; readonly folder: BlueprintTriggerFolder; readonly items: readonly LoweredNode[] };
+  | { readonly kind: "folder"; readonly folder: BlueprintTriggerFolder; readonly items: readonly LoweredNode[] };
 
-/** A filed item as a Blueprint folder names it, `<kind>:<id>`. */
-const itemRef = (node: LoweredNode): string => (node.kind === "variable" ? `variable:${node.variable.id}` : node.kind === "trigger" ? `trigger:${node.trigger.id}` : `category:${node.folder.id}`);
+/** What a lowered item is filed as in Root or a folder: its kind of item and its Id. */
+export function filing(node: LoweredNode): { readonly kind: LibraryItemKind; readonly id: string } {
+  switch (node.kind) {
+    case "variable":
+      return { kind: "variable", id: node.variable.id };
+    case "trigger":
+      return { kind: "trigger", id: node.trigger.id };
+    case "folder":
+      return { kind: "category", id: node.folder.id };
+  }
+}
 
 /**
  * The document's Root lowered to GUI Bodies, in the order it files them. A call referenced from two
@@ -150,37 +158,23 @@ export function lowerTriggerDocument(doc: TriggerDocument): readonly LoweredNode
     if (node.type === "Category") {
       const { folder } = node;
       const items = node.items.map(lower);
-      return { kind: "category", folder: { id: folder.id, name: folder.name, ...(folder.label ? { label: `Ntve/${folder.label}` } : {}), items: items.map(itemRef) }, items };
+      const filed = items.map(filing).map(({ kind, id }) => `${kind}:${id}`);
+      return { kind: "folder", folder: { id: folder.id, name: folder.name, ...(folder.label ? { label: `Ntve/${folder.label}` } : {}), items: filed }, items };
     }
     if (node.type === "Variable") return { kind: "variable", variable: lowerVariable(node.variable, at) };
     const { trigger } = node;
     for (const call of triggerCalls(trigger)) claimCall(at.parents, call.id, `the trigger ${trigger.id}`);
     const calls = (list: readonly TriggerCall[] | undefined): GuiCall[] => (list ?? []).map((call) => lowerCall(call, at));
-    return {
-      kind: "trigger",
-      trigger: { id: trigger.id, name: trigger.name, ...(trigger.initiallyOff ? { initiallyOff: true } : {}), variables: [], events: calls(trigger.events), conditions: calls(trigger.conditions), actions: calls(trigger.actions) },
+    const body: MapTrigger = {
+      id: trigger.id,
+      name: trigger.name,
+      ...(trigger.initiallyOff ? { initiallyOff: true } : {}),
+      variables: [],
+      events: calls(trigger.events),
+      conditions: calls(trigger.conditions),
+      actions: calls(trigger.actions),
     };
+    return { kind: "trigger", trigger: body };
   };
   return triggerTree(doc).map(lower);
-}
-
-const INDENT = "    ";
-
-/** Writes a Triggers component the way Editor 5.0.17 does (CRLF, no trailing newline): its Root, then each element, depth first, as the Editor reaches them. */
-export function writeTriggersXml(doc: TriggerDocument): string {
-  const root = lowerTriggerDocument(doc);
-  const writer = new ElementWriter(undefined, INDENT);
-  const visit = (node: LoweredNode): void => {
-    if (node.kind === "category") {
-      writer.elements.push(folderXml(node.folder));
-      node.items.forEach(visit);
-    } else if (node.kind === "variable") writer.variable(node.variable);
-    else writer.elements.push(...blueprintTriggerXml(node.trigger));
-  };
-  root.forEach(visit);
-  const items = root.map((node) => {
-    const [kind, id] = itemRef(node).split(":") as [LibraryItemKind, string];
-    return `${INDENT}${INDENT}<Item Type="${LIBRARY_ITEM_TYPES[kind]}" Id="${id}"/>`;
-  });
-  return ['<?xml version="1.0" encoding="utf-8"?>', "<TriggerData>", `${INDENT}<Root>`, ...items, `${INDENT}</Root>`, ...writer.elements, "</TriggerData>"].join("\n").replace(/\n/g, "\r\n");
 }

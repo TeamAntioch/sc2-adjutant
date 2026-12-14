@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { COMBAT_BANK, combatTestTriggers, type PlacedCombat } from "../../src/triggers/combat-test-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const combat = (id: string, repeats = 2): PlacedCombat => ({
   id,

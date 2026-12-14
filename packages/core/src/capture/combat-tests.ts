@@ -20,7 +20,7 @@ import { type MapInfoPlayer, writeMapInfo } from "../terrain/write-map-info.js";
 import { COMBAT_BANK, COMBAT_KEYS, combatTestTriggers, type PlacedCombat } from "../triggers/combat-test-triggers.js";
 import { writeMapScript } from "../triggers/write-map-script.js";
 import { triggerNameStrings, writeStringsFile } from "../triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../triggers/triggers-xml.js";
 import { parseBank } from "./bank-snapshots.js";
 
 /** The copy's folder in a Mission's folder, and its manifest's name there. */

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { NTVE_FUNCTIONS as F, NTVE_PRESETS as P } from "../../src/triggers/trigger-catalog.js";
 import type { ParamValue, TriggerCall, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 let next = 0;
 const id = (): string => (0x20000000 + next++).toString(16).toUpperCase();

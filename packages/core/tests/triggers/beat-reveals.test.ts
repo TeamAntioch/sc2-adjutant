@@ -13,7 +13,7 @@ import { keptMaskWarnings, revealShape, revealWarnings, widestCircleInside } fro
 import { objectIdOf } from "../../src/triggers/kept-ids.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 import { formatFixed } from "../../src/triggers/trigger-model.js";
 import { copyOf, tempFolder } from "../mcp/harness.js";
 import { CrossingBlueprintSchema, crossingRaw, crossingScript } from "../support/workspaces.js";

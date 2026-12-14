@@ -6,7 +6,7 @@ import { missionRegions } from "../../src/map/write-regions-xml.js";
 import { waveWarningRegions, waveWarnings } from "../../src/triggers/wave-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 import { triggerTextStrings } from "../../src/triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
   { x: x0, y: y0 },

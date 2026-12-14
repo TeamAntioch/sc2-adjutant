@@ -10,7 +10,7 @@ import { NTVE_PRESETS as P } from "../../src/triggers/trigger-catalog.js";
 import { triggerVariable, wait } from "../../src/triggers/trigger-builders.js";
 import type { TriggerCall, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/lower-trigger-document.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 import { authorTrigger } from "../../src/triggers/author-trigger.js";
 import { blueprintTriggerXml, compileBlueprintTriggers, type KeptTriggers } from "../../src/triggers/blueprint-triggers.js";
 import { BlueprintFunctionSchema } from "../../src/domain/blueprint-trigger.js";
