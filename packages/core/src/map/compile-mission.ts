@@ -25,9 +25,7 @@ import { isInside } from "../util/inside.js";
 import { compileRecordPath, missionMapPackage, prepareMissionCopy, readCompileRecordAt, saveCompileRecordAt } from "./mission-package.js";
 import { type EditorDecisions, EditorChangesError, formatEditorChanges } from "./editor-changes.js";
 import { workspaceLibrary } from "../mods/library.js";
-import { librariesInReach, refusedLibrary } from "../mods/library-reach.js";
-import type { GameLibrary } from "../mods/library-galaxy.js";
-import type { CampaignLibrary } from "../plugins/plugin-api.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import type { UiComponent } from "../ui/ui-component.js";
 import { writeMapPackage, type WriteMapPackageOptions } from "./write-map-package.js";
 import { declaresContent, missionFileFinder, readMissionDeclared } from "./mission-declared.js";
@@ -161,7 +159,7 @@ async function compileInto(
   const topDependency = top ? `file:Mods\\${top.name}${MOD_PACKAGE_EXTENSION}` : undefined;
   const unloadedModDoodads = top && topDependency && !modPackages.includes(top.modPackage) ? { dependency: topDependency, types: new Set(workspace.catalog.doodads.keys()) } : undefined;
   const library = await workspaceLibrary(workspace, options.uiComponents);
-  const libraries = await missionLibraries(workspace, dependencies, library);
+  const libraries = await missionLibraries(workspace, blueprint, library);
   // The Blueprint's own trigger elements, each from its file in the Mission's triggers folder (ADR-0026).
   const authoredTriggers = await readAuthoredTriggers(blueprint, blueprintPath);
   // Its Declared Content (catalog entries, strings, files, Set cutscenes …), read and checked as a mod's is (mission-declared.ts).
@@ -219,21 +217,6 @@ async function compileInto(
     ...(reference?.act !== undefined ? [`screenplay.script.act is deprecated and read as ref; rename it ref in ${blueprintPath}`] : []),
   ];
   return { blueprint, outputDir: target, warnings, ...(placeholders ? { placeholders } : {}) };
-}
-
-/**
- * The libraries in reach of a map with these dependencies, the game's and its Workspace mods', which
- * its triggers' calls are written from, as the Kept renderer's are (ADR-0025). A call into the
- * Campaign Mod's library from a map that doesn't load the mod is refused, saying to add it.
- */
-export async function missionLibraries(workspace: Workspace, dependencies: readonly string[], library?: CampaignLibrary): Promise<Record<string, GameLibrary>> {
-  const top = await campaignMod(workspace);
-  const libraries = { ...(await librariesInReach(workspace, dependencies)) };
-  const id = (library ?? (await workspaceLibrary(workspace))).id;
-  if (top && id !== undefined && !(id in libraries)) {
-    libraries[id] = refusedLibrary(`the map doesn't load the Campaign Mod ${top.name}, whose library ${id} is: add file:Mods\\${top.name}${MOD_PACKAGE_EXTENSION} to the Blueprint's dependencies`);
-  }
-  return libraries;
 }
 
 /** A sentence on the placeholder voice lines a compile wrote, or undefined when it wrote none. */

@@ -3,7 +3,7 @@
 // owns). compile-mod writes the functions into Triggers, their strings and their Galaxy, as the
 // Editor would, under the Equivalence Check; Mission compiles call them from the same interface.
 // The mod and its library are synthetic (library-fixture.ts).
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { compileMission } from "../../src/map/compile-mission.js";
+import { missionMapPackage } from "../../src/map/mission-package.js";
 import { editorDecisions, EditorChangesError } from "../../src/map/editor-changes.js";
 import { compileMod, EquivalenceError } from "../../src/mods/compile-mod.js";
 import { GuiBodySchema, LibraryFunctionSchema, LibraryInterfaceSchema } from "../../src/domain/library-interface.js";
@@ -19,6 +20,7 @@ import { convertFiles } from "../../src/mods/convert-files.js";
 import { convertLibrary } from "../../src/mods/convert-library.js";
 import { campaignLibraryOf } from "../../src/mods/library.js";
 import { keptReport } from "../../src/mods/kept-report.js";
+import { checkWorkspace } from "../../src/plugins/check-workspace.js";
 import { loadWorkspace } from "../../src/plugins/workspace.js";
 import { connect, text } from "../mcp/harness.js";
 import { cleanupMods, hashTree, inPackage, setup } from "./mod-fixture.js";
@@ -372,6 +374,50 @@ describe("Mission compiles calling the library", () => {
 
   it("refuse a call to a function the interface doesn't declare, naming where it would be", async () => {
     await expect(compileBell("gong-field")).rejects.toThrow(/The Campaign Mod Bell-Story's library Bel1 has no function RingGong \(its interface, mods\/bell-story\/blueprint.json, declares RingBell\)/);
+  });
+});
+
+describe("a call into the Campaign Mod's library from a map that doesn't load it (#243)", () => {
+  const BELL = fileURLToPath(new URL("../fixtures/workspaces/bell/", import.meta.url));
+  const NOT_LOADED = "the map doesn't load the Campaign Mod Bell-Story, whose library Bel1 is: add file:Mods\\Bell-Story.SC2Mod to the Blueprint's dependencies";
+  const copies: string[] = [];
+  afterEach(async () => {
+    await Promise.all(copies.splice(0).map((copy) => rm(copy, { recursive: true, force: true })));
+  });
+
+  /** A copy of the bell Workspace whose bell-field Mission names no dependencies, so its map loads the Void mod alone. */
+  async function bellWithoutTheMod(): Promise<{ root: string; blueprintPath: string }> {
+    // A copy sits beside the fixture, so its Plugin's imports of core resolve as the fixture's do.
+    const root = await mkdtemp(path.join(BELL, "..", ".bell-copy-"));
+    copies.push(root);
+    await cp(BELL, root, { recursive: true });
+    const blueprintPath = path.join(root, "missions", "bell-field", "blueprint.json");
+    const { dependencies: _, ...blueprint } = await blueprintOf(blueprintPath);
+    await writeFile(blueprintPath, JSON.stringify(blueprint));
+    return { root, blueprintPath };
+  }
+
+  it("is reported by check, in the Mission's map script", async () => {
+    const { root, blueprintPath } = await bellWithoutTheMod();
+    const mapPackage = await missionMapPackage(blueprintPath);
+    await mkdir(mapPackage, { recursive: true });
+    await writeFile(path.join(mapPackage, "MapScript.galaxy"), "void gf_Ring () {\r\n    libBel1_gf_RingBell(3, true);\r\n}\r\n");
+
+    const { problems } = await checkWorkspace(root);
+
+    expect(problems.filter((problem) => problem.message.includes("Bel1"))).toEqual([
+      expect.objectContaining({ path: "line 2", message: `In the function gf_Ring: libBel1_gf_RingBell calls into the library Bel1, but ${NOT_LOADED}` }),
+    ]);
+  });
+
+  it("is refused by search_trigger_functions, which says why it didn't search the library", async () => {
+    const { root } = await bellWithoutTheMod();
+    const client = await connect(root);
+
+    const reply = await client.callTool({ name: "search_trigger_functions", arguments: { mission: "bell-field", text: "Ring Bell" } });
+
+    expect(reply.isError).toBeFalsy();
+    expect(reply.structuredContent).toMatchObject({ hits: [], refused: [{ library: "Bel1", why: NOT_LOADED }] });
   });
 });
 

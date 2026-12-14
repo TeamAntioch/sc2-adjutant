@@ -98,6 +98,14 @@ describe("a map script's native calls", () => {
     ]);
   });
 
+  it("reports the first call into a refused library in reach, with why, once per library", () => {
+    const refused: GameLibrary = { functions: {}, params: {}, presetValues: {}, presets: {}, subFunctions: {}, refused: "the map doesn't load the Campaign Mod Cmpn-Story" };
+    const script = mapScript("Land Fall", ["libCmpn_gf_GrantReward(1);", "libCmpn_gf_GrantReward(1);", "libCmpn_gf_Other();"]);
+    expect(nativeCallFindings(script, { ...gameTriggerLibraries(), Cmpn: refused }).map((finding) => [finding.line, finding.message])).toEqual([
+      [12, "libCmpn_gf_GrantReward calls into the library Cmpn, but the map doesn't load the Campaign Mod Cmpn-Story"],
+    ]);
+  });
+
   it("names a function as the source where the call is in no trigger", () => {
     const script = ['include "TriggerLibs/NativeLib"', "", RULE, "// Global Functions", RULE, "void gf_Helper () {", "    Wait(1.0);", "}", ""].join("\n");
     expect(nativeCallFindings(script)).toEqual([expect.objectContaining({ line: 7, source: "the function gf_Helper" })]);

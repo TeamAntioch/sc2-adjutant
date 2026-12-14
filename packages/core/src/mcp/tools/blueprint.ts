@@ -19,8 +19,7 @@ import { readWorkspaceMod } from "../../mods/workspace-mods.js";
 import { FUNCTION_KINDS } from "../../domain/library-interface.js";
 import { formatFunctionSearch, searchFunctions } from "../../mods/function-search.js";
 import { gameTriggerLibraries } from "../../mods/library-galaxy.js";
-import { librariesInReach } from "../../mods/library-reach.js";
-import { DEFAULT_DEPENDENCIES } from "../../map/write-document-info-xml.js";
+import { missionLibraries } from "../../mods/library-reach.js";
 import { missionMapPackage } from "../../map/mission-package.js";
 import { generateTerrain } from "../../map/generate-terrain.js";
 import { formatIssue, missionBlueprintPath, parseMissionBlueprint, readRawBlueprint, validateMissionBlueprint, type Workspace } from "../../plugins/workspace.js";
@@ -451,7 +450,7 @@ export function registerBlueprintTools(server: McpServer, ctx: CallContext): voi
     },
     async ({ mission, ...query }) => {
       const workspace = await ctx.workspace();
-      const libraries = mission === undefined ? gameTriggerLibraries() : await librariesInReach(workspace, (await parseMissionBlueprint(workspace, await missionBlueprintPath(workspace, mission))).dependencies ?? DEFAULT_DEPENDENCIES);
+      const libraries = mission === undefined ? gameTriggerLibraries() : await missionLibraries(workspace, await parseMissionBlueprint(workspace, await missionBlueprintPath(workspace, mission)));
       const found = searchFunctions(libraries, query);
       return ctx.reply(formatFunctionSearch(found), plain(found));
     },

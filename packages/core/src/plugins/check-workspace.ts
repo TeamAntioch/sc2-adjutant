@@ -44,8 +44,7 @@ import { loadTriggerScenes, timedTriggerScene, triggerSceneMusicChecks, triggerS
 import { triggerSceneChecks } from "../cutscene/trigger-scene-checks.js";
 import { readAuthoredTriggers } from "../triggers/blueprint-triggers.js";
 import { nativeCallFindings } from "../triggers/native-calls.js";
-import { librariesInReach } from "../mods/library-reach.js";
-import { DEFAULT_DEPENDENCIES } from "../map/write-document-info-xml.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import { modLineLengths, playedCutscenes, readModCinematics, readModSetCutscenes } from "../mods/mod-cinematics.js";
 import { dependedAssetMods } from "../mods/sound-sets.js";
 import { campaignModPackages, MOD_PACKAGE_EXTENSION, ModBlueprintError, modDir, readModBlueprint, readWorkspaceModWithBlueprint, sameModName, type WorkspaceMod } from "../mods/workspace-mods.js";
@@ -304,7 +303,7 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
       const mapScript = path.join(mapDir, "MapScript.galaxy");
       if (existsSync(mapScript)) {
         try {
-          const libraries = await librariesInReach(workspace, result.blueprint.dependencies ?? DEFAULT_DEPENDENCIES);
+          const libraries = await missionLibraries(workspace, result.blueprint, await (campaignLibrary ??= workspaceLibrary(workspace, uiComponents)));
           for (const finding of nativeCallFindings(await readFile(mapScript, "utf8"), libraries)) {
             problems.push({ mission, file: relative(mapScript), path: `line ${finding.line}`, message: finding.source ? `In ${finding.source}: ${finding.message}` : finding.message, severity: "warning" });
           }
