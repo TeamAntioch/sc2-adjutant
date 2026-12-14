@@ -23,7 +23,7 @@
 import type { ArrayBound, ExpressionSlot, GuiCall, GuiExpression, GuiStatement, GuiValue, HeldValue, StructMember, TypeSpec } from "../domain/library-interface.js";
 import { callGalaxy, type EnclosingCall, expressionGalaxy, type GameLibrary, gameTriggerLibraries, type LibraryVariable, presetConstant, reachableBitsPreset, reachableFunction, reachablePresetValue, soundLinkGalaxy, type TemplateScope, textExpressionGalaxy, type TextExpressionWords, textExpressionWords, textGalaxy, threadedGalaxy, UnrenderableGalaxyError, withTokens } from "../mods/library-galaxy.js";
 import { arrayBoundOf, dedent, expressionFormProblem, expressionSlotProblem, keysWithText, stringTable } from "../mods/library-xml.js";
-import { formatFixed } from "./write-triggers-xml.js";
+import { formatFixed } from "./trigger-model.js";
 import { conditionsBlock, GALAXY_DEFAULTS, renderColor, renderUnitFilterText } from "./write-map-script.js";
 import { type FunctionDef, galaxyScope, type PresetDef } from "./trigger-catalog.js";
 import { galaxyIdentifier } from "./trigger-model.js";

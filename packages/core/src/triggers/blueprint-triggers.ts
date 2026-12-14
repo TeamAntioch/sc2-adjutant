@@ -21,7 +21,7 @@ import { type GuiBody, type GuiCall, type GuiStatement, type GuiValue, type GuiV
 import { type BlueprintComment, type BlueprintCustomScript, type BlueprintElement, BlueprintElementSchema, type BlueprintFunction, type BlueprintPreset, type BlueprintRecord, type BlueprintTrigger, type BlueprintTriggerFolder, BlueprintTriggerSchema } from "../domain/blueprint-trigger.js";
 import type { Strings } from "../domain/entry-strings.js";
 import { type GameLibrary, gameTriggerLibraries, type LibraryVariable } from "../mods/library-galaxy.js";
-import { ElementWriter, escapeXml, functionStrings, functionXml, mapLabelLine, scriptCodeLines } from "../mods/library-xml.js";
+import { ElementWriter, escapeXml, functionStrings, functionXml, mapLabelLine, type MapTrigger, scriptCodeLines } from "../mods/library-xml.js";
 import { KeptGalaxyRenderer, type KeptCatalog, type UnknownPart } from "./kept-trigger-galaxy.js";
 import { itemKind, libraryItems } from "./splice-triggers.js";
 import { CORE_PRIMITIVES } from "./trigger-catalog.js";
@@ -161,7 +161,7 @@ const statementLine = (tag: string, statement: GuiStatement): string => `${CHILD
  * A Blueprint trigger's elements as the Editor writes them in a map's Triggers (LF): the Trigger first, then its local variables, events,
  * conditions and actions with everything each owns, in the order the Editor reaches them.
  */
-export function blueprintTriggerXml(trigger: BlueprintTrigger): readonly string[] {
+export function blueprintTriggerXml(trigger: MapTrigger): readonly string[] {
   const writer = new ElementWriter(undefined, ELEMENT);
   const lines = [
     ...(trigger.identifier ? [`${CHILD}<Identifier>${escapeXml(trigger.identifier)}</Identifier>`] : []),

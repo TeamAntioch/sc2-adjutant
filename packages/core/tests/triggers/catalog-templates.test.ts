@@ -132,6 +132,24 @@ describe("the compile's map script, where a template's call isn't written as the
     expect(() => script({ actions: [empty] })).toThrow(/^The Galaxy of the trigger gt_Test can't be written: its IfThenElse 20000001 has no enabled conditions/);
   });
 
+  it("refuses a Switch on a trigger as a constant whose #INITAUTOVAR it doesn't write, as the compile always has", () => {
+    const caseDef: FunctionDef = { library: "Ntve", id: "3A1227AB", kind: "action", params: { value: { id: "9A8F1093" } } };
+    const other = { id: "DDDD0021", name: "Other" };
+    const switchOn: TriggerCall = {
+      id: "20000001",
+      def: NTVE_FUNCTIONS.switch,
+      params: { value: param("20000002", { kind: "trigger", trigger: other }) },
+      blocks: [
+        {
+          type: { library: "Ntve", id: "AD43BC93" },
+          calls: [{ id: "20000003", def: caseDef, params: { value: param("20000004", { kind: "trigger", trigger: other }) }, blocks: [{ type: { library: "Ntve", id: "363CE97C" }, calls: [wait] }] }],
+        },
+      ],
+    };
+    // A trigger value is typed as a trigger, so the refusal names what isn't written yet, not the value's type.
+    expect(() => script({ actions: [switchOn] })).toThrow("its call 20000001 to libNtve_gf_Switch gives a constant value, whose #INITAUTOVAR this doesn't write yet");
+  });
+
   it("writes a Switch on a variable, its value's variable declared of the variable's type", () => {
     const caseDef: FunctionDef = { library: "Ntve", id: "3A1227AB", kind: "action", params: { value: { id: "9A8F1093" } } };
     const switchOn: TriggerCall = {

@@ -16,7 +16,6 @@ import type { ArrayBound, ExpressionSlot, GuiBody, GuiCall, GuiExpression, GuiPa
 import type { BlueprintPreset, BlueprintTrigger } from "../domain/blueprint-trigger.js";
 import { isComment, LIBRARY_ITEM_TYPES, LIBRARY_STRUCTURE_KINDS, type LibraryStructureKind } from "../domain/library-interface.js";
 import { elementKey } from "../triggers/triggers-file.js";
-import { labelLine } from "../triggers/write-triggers-xml.js";
 import { xmlAttribute, type XmlNode, xmlTree } from "../util/xml.js";
 
 const ELEMENT = "        ";
@@ -62,6 +61,9 @@ export function expressionSlotProblem(tags: readonly string[], code: string | un
   if (tags[0] === "ExpressionType") return "is an expression itself, which no Editor save has";
   return undefined;
 }
+
+/** An element's icon, a Label of `library` by Id, as the Editor writes it on a Category (and a mod library's function or custom script). */
+const labelLine = (library: string, id: string): string => `<Label Type="Label" Library="${library}" Id="${id}"/>`;
 
 /** A reference child line: `<Tag Type="…" Library="…" Id="…"/>`; a map's own element (no library) has no Library. */
 function refLine(indent: string, tag: string, type: string, ref: string, library: string | undefined): string {

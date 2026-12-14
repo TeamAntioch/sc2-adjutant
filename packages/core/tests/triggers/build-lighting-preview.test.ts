@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { belShirFlareLightXml, FLARE_LIGHT_CANDIDATES } from "../../src/catalog/flare-lights.js";
 import { buildLightingPreview, FLARE_SOUND } from "../../src/triggers/build-lighting-preview.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 describe("buildLightingPreview", () => {
   const doc = buildLightingPreview(FLARE_LIGHT_CANDIDATES);

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { NTVE_FUNCTIONS as F, NTVE_PRESETS as P } from "../../src/triggers/trigger-catalog.js";
 import type { ParamValue, TriggerCall, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 let next = 0;
 const id = (): string => (0x20000000 + next++).toString(16).toUpperCase();
@@ -57,7 +57,7 @@ describe("cutscene events", () => {
     expect(xml).toContain('<FunctionDef Type="FunctionDef" Library="Ntve" Id="22F7DAC6"/>');
     expect(xml).toContain('<FunctionDef Type="FunctionDef" Library="Ntve" Id="2C194B61"/>');
     expect(xml).toContain('<FunctionDef Type="FunctionDef" Library="Ntve" Id="798AC00C"/>');
-    expect(xml).toContain('<Value>Spawn "It"</Value>\r\n        <ValueType Type="string"/>');
+    expect(xml).toContain('<Value>Spawn &quot;It&quot;</Value>\r\n        <ValueType Type="string"/>');
   });
 
   it("still writes an empty string without a Value", () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NTVE_FUNCTIONS as F, NTVE_PRESETS as P, type PresetDef } from "../../src/triggers/trigger-catalog.js";
 import type { TriggerCall, TriggerDocument, TriggerVariable } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const pauseAI = (id: string, preset: PresetDef): TriggerCall => ({ id, def: F.aiTimePause, params: { pause: { id: `${id.slice(0, 7)}P`, value: { kind: "preset", preset } } } });
 

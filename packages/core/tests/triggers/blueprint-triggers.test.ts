@@ -14,7 +14,7 @@ import { type AuthoredTriggers, compileBlueprintTriggers, type KeptTriggers } fr
 import { scriptBlocks, spliceMapScript } from "../../src/triggers/splice-map-script.js";
 import { triggerStringNames } from "../../src/triggers/triggers-file.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const read = (file: string): string => readFileSync(fileURLToPath(new URL(`../fixtures/${file}`, import.meta.url)), "utf8");
 const crlf = (text: string): string => text.replace(/\r?\n/g, "\r\n");

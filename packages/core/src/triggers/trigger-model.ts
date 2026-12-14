@@ -196,6 +196,11 @@ export function treeOrder(doc: TriggerDocument): { readonly folders: readonly Tr
   return { folders, variables, triggers };
 }
 
+/** A fixed value as the Editor and Galaxy write it: a whole number with its `.0`. */
+export function formatFixed(value: number): string {
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
+
 /** Galaxy identifier the Editor derives from a display name: "Melee Initialization" -> "MeleeInitialization". */
 export function galaxyIdentifier(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, "");

@@ -17,7 +17,7 @@ import { beatBounds, boundsPlan, boundsRegions, boundsWarnings } from "../../src
 import { renumberRegions } from "../../src/triggers/renumber-regions.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 import { waveWarnings } from "../../src/triggers/wave-triggers.js";
 import { CrossingBlueprintSchema, crossingRaw, crossingScript } from "../support/workspaces.js";
 
