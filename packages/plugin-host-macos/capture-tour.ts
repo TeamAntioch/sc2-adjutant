@@ -513,6 +513,15 @@ type Recording = { readonly into: () => number | undefined; readonly stop: () =>
  */
 export const DEFAULT_VIDEO_QUALITY = 0.9;
 
+/**
+ * editor.recordTour: this adapter records a tour's game window when it asks for `video`, and the
+ * game's sound with it when `video.audio` is set (ScreenCaptureKit's `capturesAudio`, the `record`
+ * helper above).
+ */
+export async function recordTour(): Promise<{ readonly audio: boolean }> {
+  return { audio: true };
+}
+
 /** The recording's file name in a tour's output folder; core's watch writes its timeline beside it (VIDEO_STOPS_FILE). */
 export const VIDEO_FILE = "video.mp4";
 

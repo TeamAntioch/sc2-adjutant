@@ -23,7 +23,8 @@
 //     batch with its index.html is skipped unless --redo, so a stopped run carries on where it was.
 //     With --video the game window is recorded too (frames/video.mp4, 1600x900, about 18 MB a minute): each
 //     effect gets a clip (clips/<n>.mp4) and the frames where most is on screen (peaks/), for
-//     what's over before a screenshot is taken, such as an impact's burst of particles.
+//     what's over before a screenshot is taken, such as an impact's burst of particles. --video
+//     needs a Host Adapter that records (editor.recordTour, the macOS one), and is refused at once without it.
 //     A game already running that the tool didn't start stops the capture, since it may be the
 //     author's. With --quit-other-games, for an unattended run, each batch quits any such game
 //     first (the quit request, Yes, then a kill after 20 s), logging its pid and command; the
@@ -324,6 +325,8 @@ async function capture(out: string, args: string[]): Promise<void> {
   const [from, to] = batchRange(range);
   const host = await loadHost(await loadMachineConfig());
   requireCapability(host, "editor.captureTour", "Filming effects");
+  // Up front, rather than film a whole batch and find nothing recorded (ADR-0031).
+  if (video) requireCapability(host, "editor.recordTour", "Filming effects with --video");
   const failures: RunFailures = new Map();
   try {
     await captureBatches(out, host, { from, to, freeze, video, redo, quitOtherGames }, failures);

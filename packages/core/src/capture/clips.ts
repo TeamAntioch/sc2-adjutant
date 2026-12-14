@@ -172,7 +172,7 @@ export type CaptureClipsResult = {
   readonly logs: RunLogReport;
 };
 
-/** The recording's size, rate and HEVC quality, as the effect tour records (1600 wide, 30 fps, quality 0.9), with the game's sound. */
+/** The recording's size, rate and HEVC quality, as the effect tour records (1600 wide, 30 fps, quality 0.9), with the game's sound where the Host Adapter records it. */
 const VIDEO = { width: 1600, fps: 30, quality: 0.9, audio: true } as const;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -180,6 +180,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Films a test map's Clip Run and cuts one clip per Cue, as above. */
 export async function captureClips(source: ClipsSource, options: CaptureClipsOptions): Promise<CaptureClipsResult> {
   requireCapability(options.host, "editor.captureTour", "Filming clips");
+  requireCapability(options.host, "editor.recordTour", "Filming clips");
   const { map, list: listFile } = await clipSource(source);
   const list = JSON.parse(await readFile(listFile, "utf8")) as ClipList;
   const name = options.name ?? defaultName(new Date(), "");

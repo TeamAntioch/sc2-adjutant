@@ -484,6 +484,7 @@ export const HOST_CAPABILITIES = [
   "editor.testDocument",
   "editor.save",
   "editor.captureTour",
+  "editor.recordTour",
   "editor.closeCaptureCopies",
   "game.running",
   "game.banksDir",
@@ -575,9 +576,10 @@ export type CaptureTourRequest = {
    * watch (`watchTour`) writes `video-stops.txt` beside it from the recorder's Cue times: each Stop's
    * time into the video (`<stop> <seconds>` per line), and the time of each change of the bank's int
    * key `cue`, if the map saves one (`c<cue> <seconds>`). For what a screenshot misses: a burst
-   * of particles that is over before the frame is taken. A Host Adapter that can't record ignores it.
-   * `audio` records the game's sound as well, as an audio track in step with the picture (off by
-   * default, so an effect tour stays silent); a Host Adapter that can't record sound leaves it out.
+   * of particles that is over before the frame is taken. Core asks for it only from a Host Adapter
+   * with `editor.recordTour`; one without it ignores it. `audio` records the game's sound as well,
+   * as an audio track in step with the picture (off by default, so an effect tour stays silent);
+   * core asks for it only when `editor.recordTour` says the Host Adapter records sound.
    */
   readonly video?: { readonly width: number; readonly fps: number; readonly quality?: number; readonly audio?: boolean };
   /**
@@ -665,6 +667,13 @@ export type HostCapabilities = {
    * closes the map without saving. A bulk job with no manual form.
    */
   readonly "editor.captureTour": (request: CaptureTourRequest, context: HostContext) => Promise<CaptureTourResult>;
+  /**
+   * A probe: the Host Adapter's `editor.captureTour` records the game window when a request asks
+   * for `video`, and `audio` says whether it records the game's sound with it. A tool that needs
+   * a recording (capture_clips, `effect-tour --video`) is refused up front without it (ADR-0031),
+   * and a tour asks for sound only when `audio` is true.
+   */
+  readonly "editor.recordTour": (request: Record<string, never>, context: HostContext) => Promise<{ readonly audio: boolean }>;
   /**
    * Closes, without saving, every map in `<cacheDir>/capture/maps/` the Editor has open, and quits
    * the `games` the broker recorded as the tool's own (never another game: the author may be playing).

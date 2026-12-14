@@ -52,7 +52,7 @@ The clip copy plays every clip in turn, with the Debug Menu hidden, for the capt
 
 </Objective>
 
-<Objective id="capture" title="Film the clips" needs="editor.captureTour">
+<Objective id="capture" title="Film the clips" needs={["editor.captureTour", "editor.recordTour"]}>
 
 <Claude>
 Before I film, three things:
@@ -157,7 +157,7 @@ Hard to read points at the camera first. The fight happens where the Marine stan
 
 </Objective>
 
-<Objective id="round-2" title="Round 2, beside round 1" needs="editor.captureTour">
+<Objective id="round-2" title="Round 2, beside round 1" needs={["editor.captureTour", "editor.recordTour"]}>
 
 The next round reuses every capture already on disk, so only the new version is filmed. Claude moves each clip's camera in `rush.json`, on its own branch, `clip/rush-r2-closer`, and keeps each clip's label, so round 1's feedback follows it.
 

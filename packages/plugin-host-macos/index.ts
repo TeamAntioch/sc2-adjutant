@@ -24,7 +24,7 @@ import { promisify } from "node:util";
 import type { HostContext, PluginCode } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { fragmentFor, refusalFor, windowState } from "./refresh.ts";
-import { banksDir, captureScreen, captureTour, closeCaptureCopies, gameRunning, listGames, quitGame } from "./capture-tour.ts";
+import { banksDir, captureScreen, captureTour, closeCaptureCopies, gameRunning, listGames, quitGame, recordTour } from "./capture-tour.ts";
 import { exportModel, exportModelGltf, rendererKey, renderModel } from "./whiteoutflakes.ts";
 
 const run = promisify(execFile);
@@ -239,6 +239,7 @@ const plugin: PluginCode = {
     "editor.testDocument": testDocument,
     "editor.save": saveInEditor,
     "editor.captureTour": captureTour,
+    "editor.recordTour": recordTour,
     "editor.closeCaptureCopies": closeCaptureCopies,
     "game.running": gameRunning,
     "game.banksDir": banksDir,

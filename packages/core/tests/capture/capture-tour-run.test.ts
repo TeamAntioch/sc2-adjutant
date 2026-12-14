@@ -30,8 +30,9 @@ const stamp = (date: Date): string => {
 /**
  * A studio host with a broker for its cacheDir and a Map Package to tour. `tour` runs inside each
  * editor.captureTour after the studio's own; with `logs`, the host names a GameLogs folder.
+ * `records` is what its editor.recordTour says, sound and all; false, it has none.
  */
-async function setup({ logs = false, tour }: { logs?: boolean; tour?: (request: CaptureTourRequest, logsFolder: string) => Promise<void> } = {}) {
+async function setup({ logs = false, records = { audio: true }, tour }: { logs?: boolean; records?: { audio: boolean } | false; tour?: (request: CaptureTourRequest, logsFolder: string) => Promise<void> } = {}) {
   const folder = await tempFolder();
   const cacheDir = path.join(folder, "cache");
   const logsFolder = path.join(folder, "GameLogs");
@@ -41,9 +42,10 @@ async function setup({ logs = false, tour }: { logs?: boolean; tour?: (request: 
   const loaded = await loadHost(await loadMachineConfig({ file, env: {} }));
   const host: Host = {
     ...loaded,
-    has: (name) => (name === "game.logsFolder" ? logs : loaded.has(name)),
+    has: (name) => (name === "game.logsFolder" ? logs : name === "editor.recordTour" ? records !== false : loaded.has(name)),
     run: (async (name: Parameters<Host["run"]>[0], request: Parameters<Host["run"]>[1]) => {
       if (name === "game.logsFolder") return logsFolder;
+      if (name === "editor.recordTour" && records) return records;
       const result = await loaded.run(name, request as never);
       if (name === "editor.captureTour") await tour?.(request as CaptureTourRequest, logsFolder);
       return result;
@@ -125,6 +127,20 @@ describe("runCaptureTour", () => {
       [1, 2.1],
       [2, 6.1],
     ]);
+  });
+
+  it("asks for the game's sound only when the Host Adapter's editor.recordTour says it records it", async () => {
+    const { host, source, tours, outputDir } = await setup({ records: { audio: false } });
+    await runCaptureTour(host, { source, label: "clips-a", copy: { script: "own", bank: "ClipRun" }, record: { width: 1600, fps: 30, audio: true }, outputDir });
+    expect((await tours())[0]!.video).toEqual({ width: 1600, fps: 30 });
+  });
+
+  it("refuses to record on a Host Adapter without editor.recordTour, before queueing the tour", async () => {
+    const { host, source, tours, outputDir } = await setup({ records: false });
+    await expect(runCaptureTour(host, { source, label: "clips-a", copy: { script: "own", bank: "ClipRun" }, record: { width: 1600, fps: 30 }, outputDir })).rejects.toThrow(
+      "Recording a Capture Tour needs the editor.recordTour capability",
+    );
+    await expect(tours()).rejects.toThrow();
   });
 
   it("returns no recording when the Host Adapter left none", async () => {
