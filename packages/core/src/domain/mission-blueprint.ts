@@ -3179,7 +3179,7 @@ function checkPaintRegions(
  * A combat test's sides (#166, ADR-0029): each unit type one the Catalog has (a misspelt one would
  * spawn nothing, and the other side "win"), and each place a Zone or a placed Anchor of this
  * Blueprint, not both. Cells and points outside the playable area are checked where the area is
- * known (capture/combat-tests.ts).
+ * known (map/combat-tests.ts).
  */
 function checkCombatTests(blueprint: Pick<z.infer<typeof CoreBlueprintSchema>, "tests" | "zones" | "anchors">, catalog: Catalog, context: z.RefinementCtx): void {
   const zones = new Set(blueprint.zones.map((zone) => zone.id));

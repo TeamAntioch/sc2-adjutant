@@ -11,7 +11,7 @@ import { bankRuns, diffBankText, finishBankRun, KEPT_BANK_RUNS, parseBank, pendi
 import type { Host } from "../../src/host/host.js";
 import { emptyMachineConfig } from "../../src/host/machine-config.js";
 import { bankFixtureProblem, missionBankFixture } from "../../src/capture/bank-fixtures.js";
-import { bankReport } from "../../src/mcp/tools/bank-report.js";
+import { bankReport } from "../../src/capture/bank-report.js";
 
 const folders: string[] = [];
 afterEach(async () => {

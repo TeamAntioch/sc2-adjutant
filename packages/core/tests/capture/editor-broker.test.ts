@@ -14,7 +14,7 @@ import { hideErrorsDuringTest, type CopyRecipe } from "../../src/capture/capture
 import { brokerPipePath, brokerSocketPath, brokerUnixSocketPath, EditorBusyError, editorBrokerStatus, runCaptureJob, runEditorJob, type CaptureJob } from "../../src/capture/editor-broker-client.js";
 import { bankRuns } from "../../src/capture/bank-snapshots.js";
 import { startEditorBroker, type EditorBroker } from "../../src/capture/editor-broker.js";
-import { testInGame } from "../../src/mcp/tools/editor-handoff.js";
+import { testInGame } from "../../src/map/test-in-game.js";
 import type { Host } from "../../src/host/host.js";
 import { emptyMachineConfig } from "../../src/host/machine-config.js";
 import { FOREIGN_GAME_REFUSAL, type CaptureTourRequest, type CaptureTourResult, type GameProcess } from "../../src/plugins/plugin-api.js";
