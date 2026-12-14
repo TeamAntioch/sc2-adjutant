@@ -11,7 +11,8 @@ import { missionCinematicDependencyProblems } from "../cutscene/cinematic-depend
 import { missionFeedChannelProblems } from "../cutscene/feed-channels.js";
 import { compileTriggerScenes } from "../cutscene/trigger-scene.js";
 import type { CompileRecord } from "../domain/compile-record.js";
-import { hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { type Derive, machineDerive } from "../host/derive.js";
 import { bareHost, type Host } from "../host/host.js";
 import { type PlaceholderVoices, writePlaceholderVoices } from "../host/placeholder-voices.js";
@@ -151,9 +152,9 @@ async function compileInto(
   // Named with the Workspace's Campaign Pack, which also gives each speaker's placeholder voice.
   // Beside Kept terrain the package keeps its own conversation, so the Screenplay's script plays no
   // line (writeMapPackage), unless that conversation has been converted to it (convert-screenplay).
-  const keptTerrain = hasKeptTerrain(blueprint);
-  const conversion = keptTerrain ? reference?.conversion : undefined;
-  const found = keptTerrain && !conversion ? undefined : await readMissionScript(blueprint, blueprintPath, workspace);
+  const { conversation } = missionPackageMode(blueprint);
+  const conversion = conversation === "converted" ? reference?.conversion : undefined;
+  const found = conversation === "kept" ? undefined : await readMissionScript(blueprint, blueprintPath, workspace);
   // The Blueprint's voice folder is written into, so it must be inside the Workspace; a caller's own (the golden test's) is its business.
   if (found && !options.audioDir && !(await isInside(workspace.root, found.audioDir))) {
     throw new Error(`${blueprintPath}'s screenplay.script.audioDir ${blueprint.screenplay.script!.audioDir} is outside the Workspace ${workspace.root}`);
@@ -248,7 +249,7 @@ async function compileInto(
     ...written.warnings,
     ...unloaded.map(formatCinematicProblem),
     ...(placeholders?.failed ?? []).map(({ soundId, reason }) => `The Host Adapter couldn't speak ${soundId}, so it got a silent placeholder: ${reason}`),
-    ...(reference && keptTerrain && !conversion
+    ...(reference && conversation === "kept"
       ? [
           `screenplay.script isn't compiled: a Blueprint with ${blueprint.zones.length === 0 ? "no Zones" : "Kept terrain"} keeps its Map Package's own conversation${reference.conversationId ? ` ${reference.conversationId}` : ""}, so only inline screenplay.scenes play from Compiled triggers. ${reference.conversationId ? "Convert it to the Screenplay with convert-screenplay" : "Name it in screenplay.script.conversationId and convert it with convert-screenplay"} to compile the Screenplay over it`,
         ]

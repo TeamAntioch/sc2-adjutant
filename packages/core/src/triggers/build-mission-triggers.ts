@@ -6,7 +6,6 @@ import {
   mechanicMoments,
   type Cue,
   type EncounterStart,
-  hasKeptTerrain,
   type MissionBlueprint,
   type OutcomeCondition,
   playsAlone,
@@ -381,6 +380,7 @@ type ClockHold = { readonly hold: (path: string) => TriggerCall; readonly releas
 function sceneActionsFor(
   blueprint: MissionBlueprint,
   script: Script | undefined,
+  soundOf: LineSound,
   cinematics: ReadonlyMap<number, CinematicPlayback>,
   triggerScenes: ReadonlyMap<number, TriggerScenePlayback> = new Map(),
   clocks?: ClockHold,
@@ -444,7 +444,7 @@ function sceneActionsFor(
     // A line's Transmission is under its line and cue, so the same line on other cues, or its whole
     // scene's, keeps apart.
     const lines = entry.line === undefined ? prefix : `${at}/${partPath(entry)}${cuePath(cue)}/`;
-    const plays = [...starts, ...scriptSceneTransmissions(blueprint, script!, reference!.speakerAnchors, number, lines, entry, hold, moment)];
+    const plays = [...starts, ...scriptSceneTransmissions(blueprint, script!, soundOf, reference!.speakerAnchors, number, lines, entry, hold, moment)];
     if (!entry.skipIfLate) return [...queueTransmissions(queue, transmissionsPlaying), ...plays, releaseTransmissions(queue, transmissionsPlaying)];
     // Dropped before its turn, it doesn't queue at all; dropped while it queues, it lets the queue go.
     const begin = `${at}/${partPath(entry)}begin/${cuePath(cue)}`;
@@ -757,6 +757,7 @@ function cuedWhat(blueprint: MissionBlueprint, path: readonly (string | number)[
 function scriptSceneTransmissions(
   blueprint: MissionBlueprint,
   script: Script,
+  soundOf: LineSound,
   speakerAnchors: Readonly<Record<string, string>>,
   number: number,
   prefix = "",
@@ -770,12 +771,15 @@ function scriptSceneTransmissions(
   if (!lines) throw new Error(part.from !== undefined ? `Script scene ${number} has no stage direction ${part.from}` : `Script scene ${number} has no line ${part.line}`);
   if (!hold) {
     return lines.flatMap((line) => {
-      const send = scriptTransmission(blueprint, line, bySpeaker(speakerAnchors, line.speaker), prefix);
+      const send = scriptTransmission(blueprint, line, soundOf(line), bySpeaker(speakerAnchors, line.speaker), prefix);
       return moment ? momentLine(`${prefix}script/${line.lineId}`, send, moment) : [send];
     });
   }
-  return lines.flatMap((line) => hold.inPlayLine(`${prefix}script/${line.lineId}/hold`, scriptTransmission(blueprint, line, bySpeaker(speakerAnchors, line.speaker), prefix, false)));
+  return lines.flatMap((line) => hold.inPlayLine(`${prefix}script/${line.lineId}/hold`, scriptTransmission(blueprint, line, soundOf(line), bySpeaker(speakerAnchors, line.speaker), prefix, false)));
 }
+
+/** The Sound a script line plays: its own, or, in a converted Kept conversation, the imported one it keeps (map/mission-conversation.ts). */
+type LineSound = (line: ScriptLine) => string;
 
 /**
  * A script scene's turn to play its Transmissions: it waits until no other cue's scene holds
@@ -804,7 +808,7 @@ const releaseTransmissions = (path: string, playing: TriggerVariable): TriggerCa
  * A campaign library's own transmission action may start a talking-portrait transmission on
  * another thread, so back-to-back lines cut each other off; core uses only the standard one.
  */
-function scriptTransmission(blueprint: MissionBlueprint, line: ScriptLine, speaker: string | TriggerParam["value"] | undefined, prefix = "", waited = true): TriggerCall {
+function scriptTransmission(blueprint: MissionBlueprint, line: ScriptLine, sound: string, speaker: string | TriggerParam["value"] | undefined, prefix = "", waited = true): TriggerCall {
   const path = `${prefix}script/${line.lineId}`;
   // Off the map: the character's unit type or portrait model, else none.
   const offMap = (sourcePath: string): TriggerCall =>
@@ -816,8 +820,6 @@ function scriptTransmission(blueprint: MissionBlueprint, line: ScriptLine, speak
       : line.model
         ? call(sourcePath, F.modelTransmissionSource, { model: { kind: "gamelink", gameType: "Model", value: line.model } })
         : call(sourcePath, F.noTransmissionSource, {});
-  // A converted Kept conversation's imported line plays its imported Sound, the only CSound it has (map/mission-conversation.ts).
-  const sound = (hasKeptTerrain(blueprint) ? blueprint.screenplay.script?.conversion?.importedSounds[line.lineId] : undefined) ?? line.soundId;
   if (!speaker) return scriptLineTransmission(path, offMap(`${path}/source`), line, false, waited, sound);
   const onMap = scriptLineTransmission(path, unitSource(`${path}/source`, typeof speaker === "string" ? unitValueOf(blueprint, speaker) : speaker), line, true, waited, sound);
   // A Wave's unit speaks from the map once it's there; before, or once dead, as the character off it.
@@ -1680,11 +1682,18 @@ export function buildMissionTriggers(
     readonly library?: CampaignLibrary;
     /** The Mission's trigger scenes, checked and timed (cutscene/trigger-scene.ts); the Blueprint's `triggerScenes` need them. */
     readonly triggerScenes?: readonly TimedTriggerScene[];
+    /**
+     * The Sound each imported line keeps, by line id, given only when the package's Kept
+     * conversation is converted to the Screenplay (missionPackageMode's "converted"): those lines
+     * play it, the only CSound they have. Every other line plays its own.
+     */
+    readonly importedSounds?: Readonly<Record<string, string>>;
   } = {},
 ): TriggerDocument {
   if (blueprint.screenplay.script && !options.script) {
     throw new Error("The blueprint's screenplay uses a script; pass the parsed script to buildMissionTriggers");
   }
+  const soundOf: LineSound = (line) => options.importedSounds?.[line.lineId] ?? line.soundId;
   const reference = blueprint.screenplay.script;
   const listedTriggerScenes = reference?.triggerScenes ?? [];
   const timedTriggerScenes = new Map((options.triggerScenes ?? []).map((scene) => [scene.id, scene]));
@@ -1744,7 +1753,7 @@ export function buildMissionTriggers(
   );
   // A trigger scene's line, sent without waiting for its hold to keep and wait for (transmission-hold.ts).
   const transmission = (line: ScriptLine, prefix: string, speaker?: TriggerParam["value"]): TriggerCall =>
-    scriptTransmission(blueprint, line, speaker ?? bySpeaker(reference!.speakerAnchors, line.speaker), prefix, false);
+    scriptTransmission(blueprint, line, soundOf(line), speaker ?? bySpeaker(reference!.speakerAnchors, line.speaker), prefix, false);
   // An objective a trigger scene issues at its handback is created hidden, and shown there (H3).
   const issued = new Set(listedTriggerScenes.flatMap(({ id }) => timedTriggerScenes.get(id)!.triggerScene.handback?.objective ?? []));
   const objectiveVariables = new Map<string, TriggerVariable>();
@@ -1781,7 +1790,7 @@ export function buildMissionTriggers(
   // A Mission with clocks (goal timers, or a Mechanic, which may declare some) holds them for each
   // run of scenes, in "Clocks Hold" and "Clocks Release", built once the Mechanics have said which.
   const holding = goalTimers.size > 0 || pluginMechanicEntries(blueprint).length > 0 ? clockHold() : undefined;
-  const { scenes, beatScenes, triggers: sceneTriggers, sceneOf, variables: sceneVariables, staged } = sceneActionsFor(blueprint, options.script, cinematics, triggerScenes, holding, hold, momentLines);
+  const { scenes, beatScenes, triggers: sceneTriggers, sceneOf, variables: sceneVariables, staged } = sceneActionsFor(blueprint, options.script, soundOf, cinematics, triggerScenes, holding, hold, momentLines);
   // The victory outcome's outro, played last in each victory condition's run (sceneActionsFor), once.
   const victoryOutro = byOutcome ? { id: byOutcome.id, started: triggerVariable("outcomes/victory/variables/outro_started", "victory_outro_started", "bool", { kind: "bool", value: false }) } : undefined;
 
@@ -1882,7 +1891,7 @@ export function buildMissionTriggers(
       return sceneTransmissions(blueprint, scene, prefix);
     }
     if (!reference || !options.script) throw new Error(`Script has no scene ${transmission}`);
-    return scriptSceneTransmissions(blueprint, options.script, reference.speakerAnchors, transmission, prefix);
+    return scriptSceneTransmissions(blueprint, options.script, soundOf, reference.speakerAnchors, transmission, prefix);
   };
   const waves = waveStreams(blueprint, warningTransmissions, cued.onBind);
   const beatActions = new Map(plugin.beatActions);

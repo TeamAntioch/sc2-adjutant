@@ -1,12 +1,16 @@
 // Who owns each part of a package, decided without writing a file (map/ownership-plan.ts).
 import { describe, expect, it } from "vitest";
 
+import { missionPackageMode, type MissionPackageMode } from "../../src/domain/mission-package-mode.js";
 import { BESIDE_KEPT, planOwnership, type PackagePart } from "../../src/map/ownership-plan.js";
 
 const PARTS: readonly PackagePart[] = ["terrain", "pathing", "lightingMap", "mapInfo", "missionData", "doodadCatalogs", "triggers", "componentList"];
+const COMPILED: MissionPackageMode = { terrain: "compiled", conversation: "screenplay" };
+const BESIDE: MissionPackageMode = { terrain: "beside-kept", conversation: "kept" };
 const zone = (terrain?: "generate" | "kept") => ({ terrain }) as never;
-const plan = (zones: readonly unknown[], melee = false, kept: readonly unknown[] = []) =>
-  planOwnership({ blueprint: { id: "m1", zones: zones as never, kept: kept as never }, outputDir: "/pkg", melee });
+// The package mode as the compile decides it from the Zones (domain/mission-package-mode.ts), unless given.
+const plan = (zones: readonly unknown[], melee = false, kept: readonly unknown[] = [], packageMode = missionPackageMode({ zones: zones as never, screenplay: {} })) =>
+  planOwnership({ blueprint: { id: "m1", zones: zones as never, kept: kept as never }, outputDir: "/pkg", melee, packageMode });
 
 describe("planOwnership", () => {
   it("compiles a Mission whose Zones all generate its ground whole", () => {
@@ -26,6 +30,12 @@ describe("planOwnership", () => {
     expect(melee.mode).toBe("melee");
     expect(melee.besideKept).toBe(false);
     expect(melee.owner("terrain")).toBe("compile");
+  });
+
+  it("reads the package mode it is given, not the Zones", () => {
+    expect(plan([zone()], false, [], BESIDE).mode).toBe("beside-kept");
+    expect(plan([], false, [], COMPILED).mode).toBe("compiled");
+    expect(plan([], true, [], BESIDE).mode).toBe("melee");
   });
 
   it("keeps the package's terrain, pathing and data beside Kept ground, and patches what the compile adds", () => {
@@ -84,7 +94,7 @@ describe("planOwnership", () => {
   });
 
   it("reads every entry of the table: handing a part to the compile changes what the plan derives", () => {
-    const input = { blueprint: { id: "m1", zones: [] as never, kept: [] as never }, outputDir: "/pkg", melee: false };
+    const input = { blueprint: { id: "m1", zones: [] as never, kept: [] as never }, outputDir: "/pkg", melee: false, packageMode: BESIDE };
     const base = planOwnership(input);
     for (const part of PARTS) {
       const flipped = planOwnership(input, { ...BESIDE_KEPT, [part]: { owner: "compile" } });

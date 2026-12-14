@@ -10,7 +10,8 @@ import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { getStockLight } from "../catalog/light-catalog.js";
 import { missionFog } from "../catalog/tileset-sky.js";
 import { missionLight } from "../catalog/tileset-lights.js";
-import { hasKeptTerrain, type LightRegion, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type LightRegion, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { blueprintPlugins } from "../plugins/plugin-api.js";
 import { containsPoint, distanceToPolygon } from "../terrain/polygon.js";
 import { TGA_FOOTER } from "./write-minimap-tga.js";
@@ -53,7 +54,7 @@ function zoneWeights(lightRegion: number | readonly number[] | undefined, declar
 /** Whether the Blueprint paints any lighting region: it declares one, a walkable Zone names it, and its terrain is generated (not yet beside Kept terrain). */
 export function paintsLightRegions(blueprint: MissionBlueprint): boolean {
   const declared = declaredRegions(blueprint);
-  return declared.size > 0 && !hasKeptTerrain(blueprint) && blueprint.zones.some((zone) => !zone.backdrop && zoneWeights(zone.lightRegion, declared)[0] < 1);
+  return declared.size > 0 && missionPackageMode(blueprint).terrain === "compiled" && blueprint.zones.some((zone) => !zone.backdrop && zoneWeights(zone.lightRegion, declared)[0] < 1);
 }
 
 /**
@@ -242,7 +243,7 @@ export function lightRegionWarnings(blueprint: MissionBlueprint): string[] {
   const named = blueprint.zones.filter((zone) => zone.lightRegion !== undefined);
   if (declared.size === 0 && named.length === 0) return [];
   const warnings: string[] = [];
-  if (hasKeptTerrain(blueprint)) {
+  if (missionPackageMode(blueprint).terrain === "beside-kept") {
     warnings.push("lightRegions aren't painted beside Kept terrain yet: the package's own LightingMap.tga and LightData are left as they are.");
     return warnings;
   }
