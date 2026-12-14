@@ -23,8 +23,7 @@ import { replaceKeptLessRemovals } from "../mods/removals.js";
 import type { SwapSlot } from "../mods/texture-swaps.js";
 import { bindLikeOriginal, type CampaignLibrary } from "../plugins/plugin-api.js";
 import type { Script } from "../script/name-script.js";
-import { rasterizeTerrain, type TerrainRasterizationResult, terrainHeightAt } from "../terrain/rasterize.js";
-import type { Rot180 } from "../terrain/symmetry.js";
+import { rasterizeTerrain, terrainHeightAt } from "../terrain/rasterize.js";
 import { vertexHeightAt } from "../study/terrain-grid.js";
 import { PATHING_FILE } from "../terrain/write-cell-attribute.js";
 import { boundsRegions } from "../triggers/beat-bounds.js";
@@ -34,10 +33,8 @@ import { nativeCallWarnings } from "../triggers/native-calls.js";
 import type { TriggerDocument } from "../triggers/trigger-model.js";
 import { waveWarningRegions } from "../triggers/wave-triggers.js";
 import { describeUnusedKept, type EditorDecisions, UNWRITTEN } from "./editor-changes.js";
-import type { PlacedUnit } from "./expand-placements.js";
 import { expandPlacements } from "./expand-placements.js";
 import { resolveKeptReferences } from "./kept-references.js";
-import { writeMeleePackage } from "./legacy-melee-package.js";
 import type { MissionDeclared } from "./mission-declared.js";
 import { type OwnershipPlan, planOwnership } from "./ownership-plan.js";
 import { PackageOutput } from "./package-output.js";
@@ -72,7 +69,7 @@ export type WriteMapPackageOptions = {
   readonly triggers?: TriggerDocument;
   /**
    * Extra catalog files for Base.SC2Data/GameData, e.g. { "LightData.xml": "<Catalog>…" }: their entries go in
-   * beside the compile's own, an entry it writes too refused. Given for a melee map, they replace its cosmetic catalogs.
+   * beside the compile's own, an entry it writes too refused.
    */
   readonly gameData?: Readonly<Record<string, string>>;
   /** The screenplay's parsed script, its voice files and their format in the package, .ogg unless given (required when the blueprint references a script). */
@@ -94,14 +91,6 @@ export type WriteMapPackageOptions = {
   readonly triggerScenes?: readonly TimedTriggerScene[];
   /** Timestamp recorded in each component's .version file; defaults to now. */
   readonly savedAt?: Date;
-  /** Playable bounds [left, bottom, right, top], in place of the Blueprint's (map-bounds.ts playableBounds): a melee map's. */
-  readonly playableBounds?: readonly [number, number, number, number];
-  /**
-   * Writes a melee map (#213) instead of a Mission: User players with any race and a random start
-   * and no Computer players, a StartLoc point at each start, the stock Melee Initialization trigger
-   * in place of the blueprint's, and only the cosmetic catalogs (melee research §4).
-   */
-  readonly melee?: MeleeOptions;
   /**
    * The last compile's record (ADR-0010). With one, the package is merged: what the record lists
    * is replaced and everything else is left byte for byte. Without, every file is written whole.
@@ -134,17 +123,6 @@ export type WriteMapPackageOptions = {
   readonly declared?: MissionDeclared;
 };
 
-export type MeleeOptions = {
-  /** Each spawn's start location, at its town hall's centre: Player 1's first. */
-  readonly startLocations: readonly { readonly x: number; readonly y: number }[];
-  /** The rotation the blueprint's two halves keep to (#214): the terrain and resource bases are drawn to match. */
-  readonly symmetry?: Rot180;
-  /** The mains (#215): a ramp connection up onto one is always the Editor's diagonal ramp. */
-  readonly diagonalRampsOnto?: ReadonlySet<string>;
-  /** Places the map's units on the drawn terrain in place of the Mission placements (#215: standard bases, plates). */
-  readonly placeUnits?: (terrain: TerrainRasterizationResult) => { readonly units: readonly PlacedUnit[]; readonly warnings: readonly string[] };
-};
-
 /**
  * The options with CellAttribute_Pnp on the previous record when the last compile wrote none (it
  * painted nothing) but the package has one: a layer the author painted in the Editor since, which
@@ -164,13 +142,12 @@ function pathingOnRecord(options: WriteMapPackageOptions, plan: OwnershipPlan): 
  * Writes the package; returns advice for the author that didn't stop the compile. A Mission's
  * package is compiled by its Package Part sections (package-sections.ts, ADR-0032), run in the
  * order below: each returns its operations, and nothing is applied until every section has run and
- * one writer per file and per strings key is checked. A melee map is still the old writer's (#247).
+ * one writer per file and per strings key is checked. A melee map has its own orchestrator (melee-package.ts).
  */
 export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ readonly warnings: readonly string[]; readonly record: CompileRecord }> {
-  if (given.melee) return writeMeleePackage(given);
   // How the package is compiled and who owns each part of it, decided once; the sections below ask them.
   const packageMode = missionPackageMode(given.blueprint);
-  const plan = planOwnership({ blueprint: given.blueprint, outputDir: given.outputDir, melee: false, packageMode });
+  const plan = planOwnership({ blueprint: given.blueprint, outputDir: given.outputDir, packageMode });
   const options = pathingOnRecord(given, plan);
   const {
     blueprint,
@@ -264,7 +241,6 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
         terrain,
         units: placed.units,
         dependencies,
-        ...(options.playableBounds ? { playableBounds: options.playableBounds } : {}),
         reveals: includeTriggers && !override && blueprint.beats.some((beat) => beat.reveals.length > 0),
         ...(options.triggerScenes ? { triggerScenes: options.triggerScenes } : {}),
         ...record,

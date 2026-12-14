@@ -10,7 +10,8 @@ import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { getStockLight } from "../catalog/light-catalog.js";
 import { missionFog } from "../catalog/tileset-sky.js";
 import { missionLight } from "../catalog/tileset-lights.js";
-import { type LightRegion, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { type LightRegion } from "../domain/mission-blueprint.js";
 import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { blueprintPlugins } from "../plugins/plugin-api.js";
 import { containsPoint, distanceToPolygon } from "../terrain/polygon.js";
@@ -35,7 +36,7 @@ export function withTgaFooter(tga: Buffer): Buffer {
 }
 
 /** The regions the Blueprint declares, by number (2-4). */
-function declaredRegions(blueprint: MissionBlueprint): Map<number, LightRegion> {
+function declaredRegions(blueprint: GroundBlueprint): Map<number, LightRegion> {
   const regions = blueprint.lightRegions?.regions ?? {};
   return new Map(REGION_KEYS.flatMap((key) => (regions[key] ? [[Number(key), regions[key]] as const] : [])));
 }
@@ -52,7 +53,7 @@ function zoneWeights(lightRegion: number | readonly number[] | undefined, declar
 }
 
 /** Whether the Blueprint paints any lighting region: it declares one, a walkable Zone names it, and its terrain is generated (not yet beside Kept terrain). */
-export function paintsLightRegions(blueprint: MissionBlueprint): boolean {
+export function paintsLightRegions(blueprint: GroundBlueprint): boolean {
   const declared = declaredRegions(blueprint);
   return declared.size > 0 && missionPackageMode(blueprint).terrain === "compiled" && blueprint.zones.some((zone) => !zone.backdrop && zoneWeights(zone.lightRegion, declared)[0] < 1);
 }
@@ -61,7 +62,7 @@ export function paintsLightRegions(blueprint: MissionBlueprint): boolean {
  * The region weights of every cell (4 a cell, row-major from y = 0, adding to 1): its nearest
  * walkable Zone's, inside one at distance 0, a later Zone winning a tie as it wins the ground.
  */
-export function cellRegionWeights(blueprint: MissionBlueprint): Float32Array {
+export function cellRegionWeights(blueprint: GroundBlueprint): Float32Array {
   const { width, height } = blueprint.mapSize;
   const declared = declaredRegions(blueprint);
   const zones = blueprint.zones
@@ -135,7 +136,7 @@ function gaussianBlur(image: Float32Array, width: number, height: number, sigma:
  * 8 alpha bits and a top-left origin (descriptor 0x28), rows north first, 4 pixels a cell, with a
  * TGA 2.0 footer. Undefined when no walkable Zone is painted with a declared region.
  */
-export function lightingMapTga(blueprint: MissionBlueprint): Buffer | undefined {
+export function lightingMapTga(blueprint: GroundBlueprint): Buffer | undefined {
   if (!paintsLightRegions(blueprint)) return undefined;
   const { width, height } = blueprint.mapSize;
   const cells = cellRegionWeights(blueprint);
@@ -177,8 +178,8 @@ export function lightingMapTga(blueprint: MissionBlueprint): Buffer | undefined 
 }
 
 /** A Light's resolved fields: one of the Blueprint's `lights`, a Plugin's, or a stock one; undefined when it's none (a Campaign Mod's). */
-function lightFields(blueprint: MissionBlueprint, id: string): Readonly<Record<string, string>> | undefined {
-  const own = blueprint.lights.find((light) => light.id === id);
+function lightFields(blueprint: GroundBlueprint, id: string): Readonly<Record<string, string>> | undefined {
+  const own = (blueprint.lights ?? []).find((light) => light.id === id);
   if (own) return missionLightFields(own);
   const contributed = blueprintPlugins(blueprint).light(id);
   if (contributed) return missionLightFields(contributed.light);
@@ -189,7 +190,7 @@ const TOD = "ToDInfoArray/0/";
 const luminance = ([r, g, b]: readonly number[]): number => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 
 /** The mission's fog colour, 0-1 (missionFog's, a tileset's "A,R,G,B" or "R,G,B" 0-255), if it has one. */
-function missionFogColor(blueprint: MissionBlueprint): number[] | undefined {
+function missionFogColor(blueprint: GroundBlueprint): number[] | undefined {
   const parts = missionFog(blueprintCatalog(blueprint), blueprint).color?.split(",").map(Number);
   return parts && parts.length >= 3 ? parts.slice(-3).map((channel) => channel / 255) : undefined;
 }
@@ -223,7 +224,7 @@ export function regionFields(region: LightRegion, from: Readonly<Record<string, 
 }
 
 /** The Light that holds the regions (the map's: `lighting`, else the tileset's) and its regions' fields, flattened as a Light's are; undefined when none is painted. */
-export function lightRegionOverride(blueprint: MissionBlueprint): { readonly light: string; readonly fields: Record<string, string> } | undefined {
+export function lightRegionOverride(blueprint: GroundBlueprint): { readonly light: string; readonly fields: Record<string, string> } | undefined {
   if (!paintsLightRegions(blueprint)) return undefined;
   const light = missionLight(blueprintCatalog(blueprint), blueprint);
   const base = lightFields(blueprint, light) ?? {};
@@ -238,7 +239,7 @@ export function lightRegionOverride(blueprint: MissionBlueprint): { readonly lig
 }
 
 /** Advice on the Blueprint's lighting regions: what names a region it doesn't declare, a region no Zone paints, and Lights that would hide them. */
-export function lightRegionWarnings(blueprint: MissionBlueprint): string[] {
+export function lightRegionWarnings(blueprint: GroundBlueprint): string[] {
   const declared = declaredRegions(blueprint);
   const named = blueprint.zones.filter((zone) => zone.lightRegion !== undefined);
   if (declared.size === 0 && named.length === 0) return [];
@@ -272,7 +273,7 @@ export function lightRegionWarnings(blueprint: MissionBlueprint): string[] {
       warnings.push(`Lighting region ${number} copies ${region.from}, which is none of lights, a Plugin's Lights or data/light-catalog.json: it's written as ${light} until that's fixed.`);
     }
   }
-  const switched = new Set(blueprint.transitions.flatMap((transition) => (transition.light ? [transition.light.to, ...(transition.light.back?.to ? [transition.light.back.to] : [])] : [])));
+  const switched = new Set((blueprint.transitions ?? []).flatMap((transition) => (transition.light ? [transition.light.to, ...(transition.light.back?.to ? [transition.light.back.to] : [])] : [])));
   switched.delete(light);
   for (const id of switched) warnings.push(`A transition switches to Light ${id}, which holds no lighting regions: they're ${light}'s, and don't show while ${id} is on.`);
   return warnings;

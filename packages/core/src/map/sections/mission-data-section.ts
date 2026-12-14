@@ -6,7 +6,7 @@
 // else merged by entry beside the Kept ones.
 
 import { GAME_DATA_DIR } from "../../domain/declared-content.js";
-import type { MissionBlueprint } from "../../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../../domain/ground-blueprint.js";
 import { textureSetTerrainEntries } from "../../kept-terrain/texture-sets.js";
 import type { GeneratedTextureSets } from "../../terrain/generated-texture-sets.js";
 import type { MechanicGameDataMade } from "../../triggers/build-mission-triggers.js";
@@ -19,7 +19,7 @@ import { TERRAIN_DATA } from "../zones-beside-kept.js";
 
 export type MissionDataInput = {
   /** The Blueprint, whose cosmetic data (Lights, water, Composites, the tileset's override) core writes. */
-  readonly blueprint: MissionBlueprint;
+  readonly blueprint: GroundBlueprint;
   /** Whether the compile writes the Mission's data: core's cosmetic data and the Mechanics' come with the Blueprint's triggers, and beside Kept terrain the map's data is Kept. */
   readonly compilesData: boolean;
   /** Each Mechanic's buildGameData, run once for this compile. */

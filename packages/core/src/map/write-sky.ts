@@ -3,10 +3,11 @@
 
 import { blueprintCatalog, layerSource } from "../catalog/catalog-layer.js";
 import { fogColor, getTilesetSky, hidesLowestLevel, knownSkyModels } from "../catalog/tileset-sky.js";
-import { isPlaced, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { isPlaced } from "../domain/mission-blueprint.js";
 
 /** CTerrain child elements for the blueprint's sky, in the order the Editor writes them. */
-export function skyTerrainFields(blueprint: MissionBlueprint): string[] {
+export function skyTerrainFields(blueprint: GroundBlueprint): string[] {
   const sky = blueprint.sky;
   if (!sky) return [];
   const catalog = blueprintCatalog(blueprint);
@@ -36,7 +37,7 @@ export function skyTerrainFields(blueprint: MissionBlueprint): string[] {
  * Notes on the sky: a sky model no tileset uses (a dependency may still have it), a hidden
  * level with no pits to show it through, and anchors left standing over the void.
  */
-export function skyWarnings(blueprint: MissionBlueprint, syncCliff: Uint16Array): string[] {
+export function skyWarnings(blueprint: GroundBlueprint, syncCliff: Uint16Array): string[] {
   const warnings: string[] = [];
   const catalog = blueprintCatalog(blueprint);
   for (const model of [blueprint.sky?.skybox, blueprint.sky?.parallax]) {
@@ -50,7 +51,7 @@ export function skyWarnings(blueprint: MissionBlueprint, syncCliff: Uint16Array)
   if (blueprint.sky?.hideLowestLevel && !blueprint.zones.some((zone) => zone.elevation === 0)) {
     warnings.push("hideLowestLevel is on but no zone is a level-0 pit, so no sky shows through.");
   }
-  for (const anchor of blueprint.anchors.filter(isPlaced)) {
+  for (const anchor of (blueprint.anchors ?? []).filter(isPlaced)) {
     if (levelAt(anchor.position.x, anchor.position.y) === 0) {
       warnings.push(`Anchor ${anchor.id} stands on the hidden lowest level, over open sky.`);
     }

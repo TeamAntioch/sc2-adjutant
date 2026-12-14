@@ -30,7 +30,7 @@ afterEach(async () => {
 
 /** The section's result for `mission` in `dir`, applied to the package there; returns the result and the record. */
 async function compile(mission: MissionBlueprint, packageMode: ReturnType<typeof missionPackageMode>, previousRecord?: { version: 1; entries: [] }) {
-  const plan = planOwnership({ blueprint: mission, outputDir: dir!, melee: false, packageMode });
+  const plan = planOwnership({ blueprint: mission, outputDir: dir!, packageMode });
   const result = await mapInfoSection({ blueprint: mission, terrain, units: [], dependencies: ["bnet:Liberty (Campaign)/0.0/999,file:Campaigns/Liberty.SC2Campaign"], reveals: false, ...(previousRecord ? { previousRecord } : {}) }, plan, packageView(dir!));
   const out = new PackageOutput(dir!, previousRecord);
   await applyOperations(out, result.operations, [result]);

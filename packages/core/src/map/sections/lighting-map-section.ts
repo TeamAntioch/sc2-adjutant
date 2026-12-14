@@ -1,7 +1,7 @@
 // The lightingMap section (ADR-0032): the lighting regions' mask (light-regions.ts). Like the
 // Editor, no file when nothing is painted. Beside Kept terrain an unpainted one is the package's.
 
-import type { MissionBlueprint } from "../../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../../domain/ground-blueprint.js";
 import { LIGHTING_MAP, lightingMapTga, lightRegionWarnings } from "../light-regions.js";
 import type { OwnershipPlan } from "../ownership-plan.js";
 import type { SectionResult } from "../package-sections.js";
@@ -9,7 +9,7 @@ import { unknownLightWarnings } from "../write-lights.js";
 
 export type LightingMapInput = {
   /** The Blueprint: its lights and lighting regions. */
-  readonly blueprint: MissionBlueprint;
+  readonly blueprint: GroundBlueprint;
 };
 
 export function lightingMapSection({ blueprint }: LightingMapInput, plan: OwnershipPlan): SectionResult {

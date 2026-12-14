@@ -12,7 +12,7 @@
 // outline wobbles the same way on both sides with no seam between them, and each point off the
 // source side takes its partner's warp turned round, so the two sides match exactly.
 
-import type { MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import { containsPoint, type Point } from "./rasterize.js";
 import { onSourceSide, type Rot180, rotatePoint, symmetricNoise } from "./symmetry.js";
 import { hashString, valueNoise } from "./value-noise.js";
@@ -38,7 +38,7 @@ const CONTRAST = 1.6;
 export type OutlineWarp = (point: Point) => Point;
 
 /** The blueprint's wobble amplitude in cells; 0 turns ragged outlines off. */
-export function raggedAmplitude(blueprint: MissionBlueprint): number {
+export function raggedAmplitude(blueprint: GroundBlueprint): number {
   return blueprint.raggedCliffs ?? DEFAULT_RAGGED_CLIFFS;
 }
 
@@ -62,7 +62,7 @@ function segmentDistance(a: Point, b: Point, point: Point): number {
  * and at natural polygons' corners. The identity when the amplitude is 0. With a symmetry, the
  * pins and zones must be symmetric too.
  */
-export function outlineWarp(blueprint: MissionBlueprint, pins: readonly Point[], symmetry?: Rot180): OutlineWarp {
+export function outlineWarp(blueprint: GroundBlueprint, pins: readonly Point[], symmetry?: Rot180): OutlineWarp {
   const amplitude = raggedAmplitude(blueprint);
   if (amplitude <= 0) return identity;
   const { width, height } = blueprint.mapSize;
@@ -137,7 +137,7 @@ export function outlineWarp(blueprint: MissionBlueprint, pins: readonly Point[],
  * moves cliffs, not borders on one level: where the ragged owner is at the same level as the
  * polygons' owner, the polygons' owner keeps the point (textures and regions follow the polygons there).
  */
-export function zoneIndexAt(blueprint: MissionBlueprint, warp: OutlineWarp, point: Point): number {
+export function zoneIndexAt(blueprint: GroundBlueprint, warp: OutlineWarp, point: Point): number {
   const { zones } = blueprint;
   let straight = zones.length - 1;
   while (straight >= 0 && !containsPoint(zones[straight]!.polygon, point)) straight--;

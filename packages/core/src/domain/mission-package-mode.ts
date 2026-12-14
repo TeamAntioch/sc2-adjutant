@@ -22,11 +22,12 @@ export type MissionPackageMode = {
 /** The parts of a Mission Blueprint its package mode is decided from. */
 export type MissionPackageModeInput = {
   readonly zones: readonly { readonly terrain?: "generate" | "kept" | undefined }[];
-  readonly screenplay: { readonly script?: { readonly conversion?: unknown } | undefined };
+  /** None on a map with no story (a melee map's ground): its package is compiled whole, or not at all. */
+  readonly screenplay?: { readonly script?: { readonly conversion?: unknown } | undefined };
 };
 
 /** How the package of the Mission `blueprint` describes is compiled. */
 export function missionPackageMode(blueprint: MissionPackageModeInput): MissionPackageMode {
   if (!hasKeptTerrain(blueprint)) return { terrain: "compiled", conversation: "screenplay" };
-  return { terrain: "beside-kept", conversation: blueprint.screenplay.script?.conversion ? "converted" : "kept" };
+  return { terrain: "beside-kept", conversation: blueprint.screenplay?.script?.conversion ? "converted" : "kept" };
 }
