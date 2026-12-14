@@ -53,11 +53,14 @@ describe("clipSpans", () => {
   });
 });
 
-// The master is encoded with VideoToolbox, which only a Mac has; the web copy with libx264.
+// The master is encoded with VideoToolbox where ffmpeg has it (a Mac), else libx265; the web copy
+// with libx264. CI's ffmpeg has them on every platform, so there the cuts always run: a missing
+// encoder fails rather than skips them.
 const canCut = (() => {
+  if (process.env["CI"]) return true;
   try {
     const encoders = execFileSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" });
-    return process.platform === "darwin" && encoders.includes("hevc_videotoolbox") && encoders.includes("libx264");
+    return (encoders.includes("hevc_videotoolbox") || encoders.includes("libx265")) && encoders.includes("libx264");
   } catch {
     return false;
   }
@@ -66,7 +69,8 @@ const canCut = (() => {
 // Each clip is three encodes, one of them libx264's slow preset: far past the default on a busy machine.
 const FFMPEG_TIMEOUT = 120_000;
 
-const probe = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,pix_fmt:format=duration", "-of", "default=nw=1", file], { encoding: "utf8" });
+// ffprobe ends its lines in CRLF on Windows: the probes read them as LF.
+const probe = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,pix_fmt:format=duration", "-of", "default=nw=1", file], { encoding: "utf8" }).replace(/\r\n/g, "\n");
 const seconds = (probed: string) => Number(/duration=([0-9.]+)/.exec(probed)![1]);
 
 describe("cutClips", () => {
@@ -142,7 +146,7 @@ describe("cutClips", () => {
   }, FFMPEG_TIMEOUT);
 });
 
-const probeAudio = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "default=nw=1", file], { encoding: "utf8" }).trim();
+const probeAudio = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "default=nw=1", file], { encoding: "utf8" }).replace(/\r\n/g, "\n").trim();
 
 /** When the first sound after silence starts in `file`, in seconds, by ffmpeg's silencedetect. */
 function beepAt(file: string): number {
@@ -160,8 +164,11 @@ describe("captureClips", () => {
     await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
   });
 
-  /** A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in which clip 2's Cue is never seen. */
-  async function setup() {
+  /**
+   * A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in
+   * which clip 2's Cue is never seen, and records its sound (editor.recordTour) unless `records` is false.
+   */
+  async function setup({ records = true }: { records?: boolean } = {}) {
     const folder = await mkdtemp(path.join(os.tmpdir(), "sc2-adjutant-clips-"));
     folders.push(folder);
     const cacheDir = path.join(folder, "cache");
@@ -172,7 +179,9 @@ describe("captureClips", () => {
     const seen: { mapPath?: string; triggers?: string; mapScript?: string; mapInfo?: Buffer; bank?: string; video?: unknown; startSeconds?: number } = {};
     const host: typeof loaded = {
       ...loaded,
+      has: (name) => (name === "editor.recordTour" ? records : loaded.has(name)),
       run: (async (name: Parameters<typeof loaded.run>[0], request: Parameters<typeof loaded.run>[1]) => {
+        if (name === "editor.recordTour") return { audio: true };
         if (name !== "editor.captureTour") return loaded.run(name, request as never);
         const tour = request as CaptureTourRequest;
         // As a Host Adapter does, once any copy of it the Editor has open is closed.
@@ -235,6 +244,13 @@ describe("captureClips", () => {
 
     await expect(captureClips({ mapPath: map }, { host, name: "first" })).rejects.toThrow(/already holds a clip capture/);
   }, FFMPEG_TIMEOUT);
+
+  it("refuses a host that can't record, before it copies or films anything", async () => {
+    const { host, cacheDir, testMap, output } = await setup({ records: false });
+    await expect(captureClips({ mapPath: testMap }, { host, name: "first" })).rejects.toThrow("Filming clips needs the editor.recordTour capability");
+    expect(existsSync(path.join(cacheDir, "capture", "maps"))).toBe(false);
+    expect(existsSync(path.join(output, "clip-captures"))).toBe(false);
+  });
 
   it("refuses a test map built without clips", async () => {
     const { host, output } = await setup();

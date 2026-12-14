@@ -63,6 +63,39 @@ export async function hasAudio(video: string): Promise<boolean> {
  */
 export const CLIP_QUALITY = 90;
 
+/**
+ * libx265's constant rate factor and preset where ffmpeg has no VideoToolbox: 18 is about where
+ * x265 stops losing anything the eye sees (its default is 28), the look of CLIP_QUALITY. `fast`
+ * keeps a long clip inside cutLimits' time on a machine with no hardware encoder.
+ */
+const CLIP_CRF = 18;
+const CLIP_PRESET = "fast";
+
+/**
+ * The master's HEVC encoder from `encoders`, what `ffmpeg -encoders` lists: hevc_videotoolbox
+ * where ffmpeg has it (a Mac's hardware encoder), else libx265, both tagged hvc1 so QuickTime plays
+ * them. Throws when ffmpeg has neither. Exported for its test: callers only ever encode a clip.
+ */
+export function hevcCodec(encoders: string): string[] {
+  const listed = new Set(encoders.split("\n").map((line) => line.trim().split(/\s+/)[1]));
+  if (listed.has("hevc_videotoolbox")) return ["-c:v", "hevc_videotoolbox", "-q:v", String(CLIP_QUALITY), "-tag:v", "hvc1"];
+  if (listed.has("libx265")) return ["-c:v", "libx265", "-crf", String(CLIP_CRF), "-preset", CLIP_PRESET, "-x265-params", "log-level=error", "-tag:v", "hvc1"];
+  throw new Error("Can't cut an HEVC clip: this machine's ffmpeg has neither hevc_videotoolbox nor libx265 (ffmpeg -encoders lists them)");
+}
+
+/** The master's encoder, asked of ffmpeg once a process (a failure is asked again next time). */
+let masterCodec: Promise<string[]> | undefined;
+function masterCodecOnce(): Promise<string[]> {
+  masterCodec ??= execFileAsync("ffmpeg", ["-hide_banner", "-encoders"], { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }).then(
+    ({ stdout }) => hevcCodec(stdout),
+    (error: unknown) => {
+      masterCodec = undefined;
+      throw error;
+    },
+  );
+  return masterCodec;
+}
+
 /** The largest clip written, in bytes: a clip is seconds long, a few MB at CLIP_QUALITY. */
 const CLIP_MAX_BYTES = 200 * 1024 * 1024;
 
@@ -72,15 +105,15 @@ const WEB_CRF = 28;
 const WEB_PRESET = "slow";
 
 /**
- * How a clip is encoded. `master`: HEVC at the recording's size and CLIP_QUALITY (hevc_videotoolbox,
- * so macOS only). `web`: H.264 WEB_WIDTH wide, yuv420p, with its index at the front
- * (`+faststart`), which every browser plays as it loads.
+ * How a clip is encoded. `master`: HEVC at the recording's size and CLIP_QUALITY, with whichever
+ * encoder ffmpeg has (hevcCodec). `web`: H.264 WEB_WIDTH wide, yuv420p, with its index at the
+ * front (`+faststart`), which every browser plays as it loads.
  */
 export type ClipEncoding = "master" | "web";
 
-const encoderArgs = (encoding: ClipEncoding): { filter: string; out: string; codec: string[] } =>
+const encoderArgs = async (encoding: ClipEncoding): Promise<{ filter: string; out: string; codec: string[] }> =>
   encoding === "master"
-    ? { filter: "", out: "[joined]", codec: ["-c:v", "hevc_videotoolbox", "-q:v", String(CLIP_QUALITY), "-tag:v", "hvc1"] }
+    ? { filter: "", out: "[joined]", codec: await masterCodecOnce() }
     : { filter: `;[joined]scale=${WEB_WIDTH}:-2,format=yuv420p[web]`, out: "[web]", codec: ["-c:v", "libx264", "-crf", String(WEB_CRF), "-preset", WEB_PRESET, "-movflags", "+faststart"] };
 
 /** Writes `file` whole, or not at all: `write` writes its `.partial`, which is renamed once done and removed when it fails. */
@@ -106,7 +139,7 @@ export async function encodeClip(video: string, spans: readonly Span[], file: st
   if (spans.length === 0) throw new Error(`No spans to cut into ${file}`);
   const start = spans[0]!.from;
   const reach = spans[spans.length - 1]!.to - start;
-  const { filter, out, codec } = encoderArgs(encoding);
+  const { filter, out, codec } = await encoderArgs(encoding);
   const sound = options.audio ? ["-map", "[joineda]", ...AUDIO_CODEC] : ["-an"];
   return whole(file, (partial) =>
     runFfmpeg(

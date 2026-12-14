@@ -26,7 +26,7 @@ import { describeHandoff, editorHasOpen, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, 
 import { type CallContext } from "../call-context.js";
 import { registerClipReviewTools } from "./clip-review.js";
 import { registerStillTools } from "./stills.js";
-import { ADDITIVE, DESTRUCTIVE, type RefusedWithout, toolGroup } from "./tool-group.js";
+import { ADDITIVE, DESTRUCTIVE, type RefusedWithout, refusalWithout, toolGroup } from "./tool-group.js";
 
 /** The Mission's Screenplay script and its voice folder, or an error when it has none. */
 async function missionScript(workspace: Workspace, blueprintPath: string): Promise<MissionVoiceScript> {
@@ -44,7 +44,7 @@ async function missionScript(workspace: Workspace, blueprintPath: string): Promi
 export const CAPTURE_TOOLS = ["speak_placeholder_voices", "capture_composite", "capture_shots", "capture_clips", "freeze_set_piece", "compile_cutscene", "import_set", "shots_for_zones", "build_still_review", "record_still_feedback", "build_clip_review", "record_clip_feedback"] as const;
 
 /** The group's tools listed on every machine but refused where the Host Adapter lacks these capabilities. */
-export const CAPTURE_REFUSED_WITHOUT = { capture_shots: ["editor.captureTour"], capture_clips: ["editor.captureTour"] } as const satisfies RefusedWithout<(typeof CAPTURE_TOOLS)[number]>;
+export const CAPTURE_REFUSED_WITHOUT = { capture_shots: ["editor.captureTour"], capture_clips: ["editor.captureTour", "editor.recordTour"] } as const satisfies RefusedWithout<(typeof CAPTURE_TOOLS)[number]>;
 
 export function registerCaptureTools(server: McpServer, ctx: CallContext, { captureWaitMs }: { captureWaitMs: number }): void {
   const tool = toolGroup(server, CAPTURE_TOOLS);
@@ -193,7 +193,7 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
     {
       title: "Film a test map's clips",
       annotations: ADDITIVE,
-      description: `Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps), with the game's sound where the Host Adapter records it: its Clip Run hides the Debug Menu after a ${CLIP_RUN_LEAD_SECONDS} s lead and plays each clip in turn, saving a Cue before each. Each clip is cut from ${CLIP_LEAD} s before its Cue to the next Cue, at most its seconds plus ${CLIP_TAIL} s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 ${WEB_WIDTH} wide for a page, with a poster web/NN.jpg; NN is its number. Both keep the sound, as AAC, and clips.json marks each clip that has it (audio). The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its Cue was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to ${waitLength}; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour capability and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.`,
+      description: `Films a test map's clips in the game and cuts one video clip per clip, for a Clip Review. The test map is one build_test_map built from a spec with clips: give the spec, or the test map (or its clip copy, <Name>-clips.SC2Map). Its clip copy is copied into the machine's capture maps folder and played through the Editor Broker with the game window recorded (1600 wide, 30 fps), with the game's sound where the Host Adapter records it: its Clip Run hides the Debug Menu after a ${CLIP_RUN_LEAD_SECONDS} s lead and plays each clip in turn, saving a Cue before each. Each clip is cut from ${CLIP_LEAD} s before its Cue to the next Cue, at most its seconds plus ${CLIP_TAIL} s, and written twice: clips/NN.mp4, an HEVC master, and web/NN.mp4, H.264 ${WEB_WIDTH} wide for a page, with a poster web/NN.jpg; NN is its number. Both keep the sound, as AAC, and clips.json marks each clip that has it (audio). The capture folder is clip-captures/<name>/ beside the test map (in its git-ignored output/ folder), name the time by default; its clips.json lists each clip's label, description, seconds, span of the recording (recording/video.mp4) and files, or missing (its Cue was never seen) or failedCut (why it couldn't be cut). The reply names the missing and failed clips. lighting sets a Light as the run starts, over any the map's triggers set. Every capture on the machine goes through one Editor Broker, one at a time. A call waits up to ${waitLength}; a job not done by then comes back as state waiting with a job id: call capture_clips({ job }) to wait again and collect the clips, and capture_clips({ job, cancel: true }) to cancel it. After the game quits it reports the game's logs, as capture_shots does. Look at a clip's poster with your file-reading tool, or its frames with the video-frames skill. Needs a Host Adapter with the editor.captureTour and editor.recordTour capabilities (the macOS one; it is refused at once on one without them, filming nothing) and an awake screen; the Editor and the game come to the front while it runs, so check the author isn't mid-task in them.`,
       inputSchema: {
         spec: z.string().min(1).optional().describe("The test map's spec file, inside the Workspace, as build_test_map takes it"),
         mapPath: z.string().min(1).optional().describe("The built test map or its clip copy, instead of the spec: an absolute path, or one relative to the Workspace's root"),
@@ -230,15 +230,15 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
 
 
   /**
-   * What a capture tool run as a job does with a call (capture_shots, capture_clips): refuses on a
-   * machine whose Host Adapter can't capture; with `job`, waits for that job again, or cancels it;
+   * What a capture tool run as a job does with a call (capture_shots, capture_clips): refuses at once on a
+   * machine whose Host Adapter lacks what CAPTURE_REFUSED_WITHOUT says the tool needs; with `job`, waits for that job again, or cancels it;
    * else `begin` checks the call and gives the capture to start as a job, or a refusal. A job not
    * done within the wait gets the "waiting" reply, with its place in the broker's queue; one done
    * gets `done`'s.
    */
   function captureJobCalls<Result>(captureTool: {
-    /** The tool's name. */
-    readonly name: string;
+    /** The tool's name, which CAPTURE_REFUSED_WITHOUT says what it needs. */
+    readonly name: keyof typeof CAPTURE_REFUSED_WITHOUT;
     /** What the refusal on a machine that can't capture ends with. */
     readonly nothing: string;
     /** What a new capture takes, for a call that gives job with more. */
@@ -266,12 +266,8 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
         signal: AbortSignal | undefined,
         begin: () => Promise<ReturnType<CallContext["fail"]> | ((hooks: JobHooks) => Promise<Result>)>,
       ) {
-        if (!ctx.host.has("editor.captureTour")) {
-          const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
-          return ctx.fail(
-            `${captureTool.name} needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. ${captureTool.nothing}`,
-          );
-        }
+        const refusal = refusalWithout(captureTool.name, CAPTURE_REFUSED_WITHOUT[captureTool.name], ctx.host, captureTool.nothing);
+        if (refusal) return ctx.fail(refusal);
         if (job !== undefined) {
           if (more.some((given) => given !== undefined)) return ctx.fail(`Give job alone, to collect it, or with cancel; ${captureTool.newCapture}.`);
           if (!cancel) return reply(job, await jobs.wait(job, captureWaitMs, signal));

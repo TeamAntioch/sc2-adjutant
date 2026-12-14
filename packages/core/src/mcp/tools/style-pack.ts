@@ -16,7 +16,7 @@ import { type CallContext } from "../call-context.js";
 import { captureJobs, type JobState, placeOf, waitLength } from "../capture-jobs.js";
 import { realPathOf } from "../../util/inside.js";
 import { oneAtATime } from "./mission-files.js";
-import { ADDITIVE, DESTRUCTIVE, READ_ONLY, type RefusedWithout, toolGroup } from "./tool-group.js";
+import { ADDITIVE, DESTRUCTIVE, READ_ONLY, type RefusedWithout, refusalWithout, toolGroup } from "./tool-group.js";
 
 const RequiredIdsSchema = z.array(z.string().min(1)).min(1);
 const IdsSchema = RequiredIdsSchema.optional().describe("The Exemplar Maps to work on, by their ids in the pack's exemplars.json; every one the pack lists when not given");
@@ -216,12 +216,8 @@ export function registerStylePackTools(server: McpServer, ctx: CallContext, { ca
       },
     },
     async ({ ids, tours, startOnInit, showErrors, job, cancel }, extra: { readonly signal?: AbortSignal }) => {
-      if (!ctx.host.has("editor.captureTour")) {
-        const adapter = ctx.host.adapter ? ctx.host.adapter.name : "none";
-        return ctx.fail(
-          `capture_exemplar needs a Host Adapter that can run editor.captureTour, and this machine's (${adapter}) can't: set hostAdapter in the machine config ${ctx.host.machine.file} to a Host Adapter that has it (bundled:host-macos or bundled:host-windows), on a machine with the StarCraft II Editor. No tours were captured; the studies and places work without them.`,
-        );
-      }
+      const refusal = refusalWithout("capture_exemplar", STYLE_PACK_REFUSED_WITHOUT.capture_exemplar, ctx.host, "No tours were captured; the studies and places work without them.");
+      if (refusal) return ctx.fail(refusal);
       if (job !== undefined) {
         if (ids !== undefined || tours !== undefined || startOnInit !== undefined || showErrors !== undefined) return ctx.fail("Give job alone, to collect it, or with cancel; a new capture takes ids, tours, startOnInit and showErrors.");
         if (cancel) {

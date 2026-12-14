@@ -12,11 +12,15 @@ import { planEffectBatch, type TourEffect } from "../../src/capture/effect-tour.
 import { cutEffect } from "../../src/capture/effect-video.js";
 import { captureBatches, pick, recut, type RunFailures } from "../../src/cli/effect-tour.js";
 
-// The probe gets a black frame and a white one, so each effect has one picked frame; a clip gets
-// half its bytes, then the rest unless it's to fail.
+// It lists VideoToolbox among its encoders, for the cutter to pick. The probe gets a black frame and
+// a white one, so each effect has one picked frame; a clip gets half its bytes, then the rest unless
+// it's to fail.
 const FAKE_FFMPEG = `#!/bin/sh
 for last; do :; done
 case " $* " in
+*" -encoders "*)
+  echo " V....D hevc_videotoolbox    VideoToolbox H.265 Encoder (codec hevc)"
+  ;;
 *" hevc_videotoolbox "*)
   printf 'half' > "$last"
   for name in $FAKE_FFMPEG_FAIL; do

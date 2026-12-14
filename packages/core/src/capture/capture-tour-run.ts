@@ -11,7 +11,7 @@ import { readdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 
 import { reportRunLogs, type RunLogReport } from "../host/game-run-report.js";
-import type { Host } from "../host/host.js";
+import { type Host, requireCapability } from "../host/host.js";
 import type { CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
 import { type CopyRecipe, TOUR_KEYS } from "./capture-copy.js";
 import { VIDEO_STOPS_FILE } from "./capture-tour.js";
@@ -51,7 +51,7 @@ export type CaptureTourRun = {
   readonly attach?: boolean;
   /** Where the frames go, with stops.txt, and video.mp4 and video-stops.txt when recording. */
   readonly outputDir: string;
-  /** Record the game window as well (`CaptureTourRequest.video`). */
+  /** Record the game window as well (`CaptureTourRequest.video`): refused without the Host Adapter's `editor.recordTour`, and `audio` dropped when it says it records no sound. */
   readonly record?: TourSettings["video"];
   /** What differs from DEFAULT_TOUR_SETTINGS. A generated tour records its Stops' camera targets (`x`, `y`) unless `recordKeys` says otherwise. */
   readonly settings?: Partial<Omit<TourSettings, "video">>;
@@ -89,11 +89,12 @@ export async function runCaptureTour(host: Host, run: CaptureTourRun & { readonl
 export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<CaptureTourRunResult>;
 export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<CaptureTourRunResult> {
   const began = new Date();
+  const video = run.record ? await recordingAsked(host, run.record) : undefined;
   const settings: TourSettings = {
     ...DEFAULT_TOUR_SETTINGS,
     ...(run.copy.script === "generated" ? { recordKeys: TOUR_KEYS } : {}),
     ...run.settings,
-    ...(run.record ? { video: run.record } : {}),
+    ...(video ? { video } : {}),
   };
   const result = await runBrokeredCapture(
     host,
@@ -120,6 +121,16 @@ export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<C
     ...(result.startedAt ? { startedAt: result.startedAt } : {}),
     logs,
   };
+}
+
+/**
+ * The recording to ask the Host Adapter for: `record`, with the game's sound only when its
+ * editor.recordTour says it records sound. Throws, before any tour is queued, when it can't record.
+ */
+async function recordingAsked(host: Host, record: NonNullable<CaptureTourRun["record"]>): Promise<NonNullable<CaptureTourRun["record"]>> {
+  requireCapability(host, "editor.recordTour", "Recording a Capture Tour");
+  const { audio: _, ...picture } = record;
+  return record.audio && (await host.run("editor.recordTour", {})).audio ? record : picture;
 }
 
 /** The recording in `outputDir` and its timeline, or undefined when the Host Adapter left no video or no timeline. */
