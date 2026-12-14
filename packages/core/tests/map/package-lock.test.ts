@@ -71,6 +71,37 @@ describe("withPackageLock", () => {
     expect(await withPackageLock(pack, async () => "torn taken", { ...options, tornMs: 0 })).toBe("torn taken");
   });
 
+  it("waits out a lock its own process holds past the wait, as a queue would", async () => {
+    let free!: () => void;
+    let entered!: () => void;
+    const inside = new Promise<void>((resolve) => (entered = resolve));
+    const holding = withPackageLock(
+      pack,
+      () =>
+        new Promise<void>((resolve) => {
+          free = resolve;
+          entered();
+        }),
+      options,
+    );
+    await inside;
+    const events: string[] = [];
+    const waiting = withPackageLock(pack, async () => void events.push("ran"), options);
+    await new Promise((resolve) => setTimeout(resolve, options.waitMs * 2));
+    expect(events).toEqual([]);
+    free();
+    await Promise.all([holding, waiting]);
+    expect(events).toEqual(["ran"]);
+  });
+
+  it("names a package's lock the same before and after its folders are made", async () => {
+    const later = path.join(root, "output", "1", "Copy.SC2Map");
+    const before = await lockFileFor(later);
+    await mkdir(later, { recursive: true });
+    expect(await lockFileFor(later)).toBe(before);
+    expect(await lockFileFor(path.relative(process.cwd(), later))).toBe(before);
+  });
+
   it("waits for a lock that is freed in time", async () => {
     const lock = await plant({ pid: OTHER, startedAt: new Date().toISOString(), token: "other" });
     setTimeout(() => void rm(lock, { force: true }), 80);

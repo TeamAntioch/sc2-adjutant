@@ -11,7 +11,8 @@
 // A waiter takes the lock over when its owner can't still be writing: the owner's process is gone
 // (signal 0 finds no such pid), or it began longer ago than `staleMs`, or the file is torn (half
 // written) and older than `tornMs`. Otherwise it polls until `waitMs` passes, then refuses naming
-// the owner. The lock is freed in a `finally`, only if the file is still ours, so a lock taken over
+// the owner; a lock held by its own process it waits out however long it takes, so the calls of one
+// MCP server queue as they would on one queue. The lock is freed in a `finally`, only if the file is still ours, so a lock taken over
 // from a hung owner isn't released from under its new holder.
 //
 // Taking over has a small race: two waiters can both judge one lock stale. Each moves the stale
@@ -49,9 +50,18 @@ const held = new AsyncLocalStorage<ReadonlySet<string>>();
 
 /** The lock file for the package at `mapPackage` (made or not): named from the package's real path, so two spellings of it share one. */
 export async function lockFileFor(mapPackage: string): Promise<string> {
-  const resolved = path.resolve(mapPackage);
-  const real = await realpath(resolved).catch(async () => path.join(await realpath(path.dirname(resolved)).catch(() => path.dirname(resolved)), path.basename(resolved)));
+  const real = await realOf(path.resolve(mapPackage));
   return path.join(tmpdir(), LOCK_DIR, `${createHash("sha256").update(real).digest("hex").slice(0, 32)}.lock`);
+}
+
+/** The real path of `file`, made or not: its nearest folder that exists, resolved, then the rest, so a package's lock is the same before and after its folders are made. */
+async function realOf(file: string): Promise<string> {
+  try {
+    return await realpath(file);
+  } catch {
+    const parent = path.dirname(file);
+    return parent === file ? file : path.join(await realOf(parent), path.basename(file));
+  }
 }
 
 /** Runs `task` holding the cross-process lock on `mapPackage`; frees it however the task ends. */
@@ -89,7 +99,8 @@ async function acquire(lock: string, mapPackage: string, options: LockOptions): 
       await takeOver(lock, owner);
       continue;
     }
-    if (Date.now() >= deadline) {
+    // A writer in this process waits its turn however long it takes, as a queue would: only another process's lock is given up on.
+    if (owner?.pid !== process.pid && Date.now() >= deadline) {
       const who = owner ? `process ${owner.pid} since ${owner.startedAt}` : "another process";
       throw new Error(`${path.basename(mapPackage)} is being written by ${who}: wait for it to finish, then try again (lock ${lock})`);
     }

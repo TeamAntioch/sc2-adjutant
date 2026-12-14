@@ -11,8 +11,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { mapPlayers, readCombatManifest } from "../../src/capture/combat-tests.js";
-import { oneAtATime, tasksFor } from "../../src/mcp/tools/mission-files.js";
-import { realPathOf } from "../../src/util/inside.js";
+import { lockFileFor, withPackageLock } from "../../src/map/package-lock.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
 import { createServer } from "../../src/mcp/server.js";
@@ -171,16 +170,13 @@ describe("combat tests", () => {
     const root = await field(COMBATS);
     const { client } = await connect(root);
     const missionDir = path.join(root, "missions", "lava-field");
-    const key = await realPathOf(path.join(missionDir, "Lava-Field.SC2Map"));
-    // Hold the package's lock, so test_mission queues behind it.
-    let release!: () => void;
-    const held = oneAtATime(key, () => new Promise<void>((resolve) => (release = resolve)));
+    const pack = path.join(missionDir, "Lava-Field.SC2Map");
+    const lock = await lockFileFor(pack);
     const reply = client.callTool({ name: "test_mission", arguments: { mission: "lava-field", combats: true } });
-    while (tasksFor(key) < 2) await new Promise((resolve) => setTimeout(resolve, 20));
-    // Queued behind test_mission's compile: it must find the copy already made.
-    const after = oneAtATime(key, async () => existsSync(path.join(missionDir, "output", "combat-tests", "combat-tests.json")));
-    release();
-    await held;
+    // Once test_mission holds the package's lock, a compile after it waits for the lock.
+    while (!existsSync(lock)) await new Promise((resolve) => setTimeout(resolve, 5));
+    // Behind test_mission's compile: it must find the copy already made.
+    const after = withPackageLock(pack, async () => existsSync(path.join(missionDir, "output", "combat-tests", "combat-tests.json")));
     expect((await reply).isError).toBeFalsy();
     expect(await after).toBe(true);
   });

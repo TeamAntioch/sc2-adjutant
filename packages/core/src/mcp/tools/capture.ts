@@ -10,7 +10,8 @@ import { importSetIntoMission, importSetIntoMod } from "../../cutscene/import-se
 import { captureMissionComposite, freezeMissionSetPiece } from "../../dressing/mission-dressing-edits.js";
 import { missionBlueprintPath, parseMissionBlueprint, type Workspace } from "../../plugins/workspace.js";
 import { type MissionVoiceScript, readMissionScript } from "../../script/name-script.js";
-import { isInside, realPathOf } from "../../util/inside.js";
+import { isInside } from "../../util/inside.js";
+import { withPackageLock } from "../../map/package-lock.js";
 import { writeTarget } from "../../util/replace-file.js";
 import { brokerSocketPath, editorBrokerStatus } from "../../capture/editor-broker-client.js";
 import { type CaptureShotsResult, captureShots, ShotSchema } from "../../capture/shots.js";
@@ -379,7 +380,8 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
       const open = await editorHasOpen(ctx.host, mapPath, "compile_cutscene", "Not written");
       if (open) return ctx.fail(open.text);
       const started = Date.now();
-      const result = await oneAtATime(await realPathOf(mapPath), () =>
+      // Holding the package's lock, as a compile into it does.
+      const result = await withPackageLock(mapPath, () =>
         spec
           ? compileShotCutscene(spec, mapPath, name ?? path.basename(specPath, ".json"), { play: play ?? false })
           : compileCinematicCutscene(workspace, blueprintPath, cinematic!.id, mapPath, { play: play ?? false, ...(name && !cinematic!.listed ? { name } : {}) }),

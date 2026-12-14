@@ -3,6 +3,7 @@
 import path from "node:path";
 import { EditorBusyError, runEditorAction } from "../../capture/editor-broker-client.js";
 import { type Host } from "../../host/host.js";
+import type { EditorOpenError } from "../../map/editor-refresh.js";
 
 export type Handoff = {
   /** What the Host Adapter did, as sentences. */
@@ -44,40 +45,12 @@ export async function editorHasOpen(
 }
 
 /**
- * compile_map's `refresh` (#739): when the Editor has the Map Package open, closes it from the File
- * menu through the Host Adapter's editor.refresh, which refuses (closing nothing) while the document
- * has unsaved changes, so the author's work is never lost. `closed` says a map was closed and should
- * be reopened with `reopenMap` once the package is rewritten. Otherwise `fail` is the text for
- * `ctx.fail`, with the author's steps.
+ * The text (for `ctx.fail`) of a compile that compileMission refused because of the Editor
+ * (editor-refresh.ts): its reason, the author's steps, then what became of a map a refresh closed.
  */
-export async function closeForRefresh(host: Host, mapPath: string, tool: string): Promise<{ readonly closed: boolean; readonly fail?: string }> {
-  const handoff = (reason: string): string =>
-    [`Not compiled: ${reason}`, ...describeHandoff({ automated: [], steps: ["Close the map in the StarCraft II Editor without saving.", `Ask for ${tool} again.`] })].join("\n");
-  if (!host.has("editor.refresh")) return { closed: false, fail: handoff("this machine's Host Adapter can't close and reopen a map in the Editor (editor.refresh)") };
-  const open = host.has("editor.checkClosed") ? await host.run("editor.checkClosed", { mapPath }).then(() => false, () => true) : true;
-  if (!open) return { closed: false };
-  try {
-    await runEditorAction(host, "editor.refresh", { mapPath }, { ifIdle: true });
-    return { closed: true };
-  } catch (error) {
-    return { closed: false, fail: handoff(error instanceof Error ? error.message : String(error)) };
-  }
-}
-
-/**
- * The line to tell the author after a refresh: the map is open again, or the step is theirs.
- * `compiled` false is a compile that didn't run, so the map opens again as it was.
- */
-export async function reopenMap(host: Host, mapPath: string, compiled = true): Promise<string> {
-  try {
-    await runEditorAction(host, "editor.open", { mapPath }, { ifIdle: true });
-    return compiled
-      ? "The Editor had the map open: it was closed before the compile and opened again on the new package."
-      : "The Editor had the map open: it was closed for the compile, which didn't run, and opened again as it was.";
-  } catch (error) {
-    const components = path.join(mapPath, "ComponentList.SC2Components");
-    return `The Editor had the map open and it was closed for the compile, but the Host Adapter couldn't open it again (${error instanceof Error ? error.message : String(error)}): open ${components} in the Editor yourself.`;
-  }
+export function editorOpenText(error: EditorOpenError, tool: string): string {
+  const steps = ["Close the map in the StarCraft II Editor without saving.", `Ask for ${tool} again.`];
+  return [`Not compiled: ${error.reason}`, ...describeHandoff({ automated: [], steps }), ...(error.reopened ? [error.reopened] : [])].join("\n");
 }
 
 /**
