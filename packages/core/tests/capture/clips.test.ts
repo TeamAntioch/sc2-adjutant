@@ -69,7 +69,8 @@ const canCut = (() => {
 // Each clip is three encodes, one of them libx264's slow preset: far past the default on a busy machine.
 const FFMPEG_TIMEOUT = 120_000;
 
-const probe = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,pix_fmt:format=duration", "-of", "default=nw=1", file], { encoding: "utf8" });
+// ffprobe ends its lines in CRLF on Windows: the probes read them as LF.
+const probe = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,pix_fmt:format=duration", "-of", "default=nw=1", file], { encoding: "utf8" }).replace(/\r\n/g, "\n");
 const seconds = (probed: string) => Number(/duration=([0-9.]+)/.exec(probed)![1]);
 
 describe("cutClips", () => {
@@ -145,7 +146,7 @@ describe("cutClips", () => {
   }, FFMPEG_TIMEOUT);
 });
 
-const probeAudio = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "default=nw=1", file], { encoding: "utf8" }).trim();
+const probeAudio = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "default=nw=1", file], { encoding: "utf8" }).replace(/\r\n/g, "\n").trim();
 
 /** When the first sound after silence starts in `file`, in seconds, by ffmpeg's silencedetect. */
 function beepAt(file: string): number {
