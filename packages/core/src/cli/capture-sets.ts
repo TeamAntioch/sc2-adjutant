@@ -10,6 +10,7 @@
 import { parseArgs } from "node:util";
 
 import { captureSets } from "../capture/set-capture.js";
+import { formatRunLogReport } from "../host/game-run-report.js";
 import { loadHost } from "../host/host.js";
 import { loadMachineConfig } from "../host/machine-config.js";
 
@@ -25,6 +26,7 @@ async function main(): Promise<void> {
   const log = (line: string) => console.log(`[${new Date().toTimeString().slice(0, 8)}] ${line}`);
   const result = await captureSets(host, manifest, out, { attach: values.attach, log });
   log(`${result.end}: ${result.sets} sets, ${result.collated} shots collated (${result.usable} usable) into ${out}`);
+  for (const line of formatRunLogReport(result.logs, "Game logs")) log(line);
   if (result.end !== "done") process.exitCode = 1;
 }
 

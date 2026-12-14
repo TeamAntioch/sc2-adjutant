@@ -123,7 +123,7 @@ describe("capturing a Style Pack's tours", () => {
     const captureDir = exemplarDir(root);
 
     const result = await captureStylePack(workspace, host, { tours: "places", machine, captureDir });
-    expect(result.outcomes).toEqual([{ id: "plaza", label: "places-Night", outcome: "done", frames: 2 }]);
+    expect(result.outcomes).toEqual([{ id: "plaza", label: "places-Night", outcome: "done", frames: 2, logs: expect.objectContaining({ sessions: [] }) }]);
     const [request] = await requests();
     expect(request!.mapPath.startsWith(path.join(cacheDir, "capture", "maps") + path.sep)).toBe(true);
     expect(request!.outputDir).toBe(path.join(captureDir, "plaza/captures/places-Night"));

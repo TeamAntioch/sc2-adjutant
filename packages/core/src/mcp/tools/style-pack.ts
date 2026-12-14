@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { brokerSocketPath, editorBrokerStatus } from "../../capture/editor-broker-client.js";
 import { captureStylePack, type CaptureStylePackResult, planStylePackTours } from "../../capture/style-pack-captures.js";
+import { formatRunLogReport } from "../../host/game-run-report.js";
 import { hostContext } from "../../host/machine-config.js";
 import { exemplarReport, type ReportMeasure, type Verdict, VERDICTS } from "../../study/exemplar-report.js";
 import { EXEMPLAR_PROVENANCES } from "../../plugins/plugin-api.js";
@@ -195,7 +196,7 @@ export function registerStylePackTools(server: McpServer, ctx: CallContext, { ca
     {
       title: "Capture Exemplar Map tours in game",
       annotations: DESTRUCTIVE,
-      description: `Captures in-game camera tours of the active Style Pack's Exemplar Maps: place tours by default, one frame centred on each place in the pack's mixtures file (run find_places first), in the light the map's triggers set most outside cutscenes (or its exemplars.json placeLight, or placeZones by zone); or grid tours with tours: "grid", over the playable area once per lighting the map's study lists (run study_exemplar first), or its captureLights. Use grid tours for a map with little dressing. Frames go to the pack's exemplar-maps/<id>/captures/<tour>/ (git-ignored by the .gitignore it adds there), or under $SC2_RESEARCH_DIR/docs/research/exemplar-maps/ when that is set, with their 1000px copies in <id>/frames/<tour>/: every frame of every tour, place or grid. A tour that already has frames is skipped, so a rerun resumes; delete its captures folder to take it again. Each tour starts the game, which takes minutes. Every capture on the machine goes through one Editor Broker, one at a time; it waits up to ${waited}, and a job not done by then comes back as state waiting with a job id: call capture_exemplar({ job }) to wait again and collect it, or capture_exemplar({ job, cancel: true }) to cancel it; a new capture is refused while one is still going. ${SOURCES} Needs a Host Adapter with the editor.captureTour capability, and an awake screen; the Editor comes to the front while it runs, so check the author isn't mid-task in it.`,
+      description: `Captures in-game camera tours of the active Style Pack's Exemplar Maps: place tours by default, one frame centred on each place in the pack's mixtures file (run find_places first), in the light the map's triggers set most outside cutscenes (or its exemplars.json placeLight, or placeZones by zone); or grid tours with tours: "grid", over the playable area once per lighting the map's study lists (run study_exemplar first), or its captureLights. Use grid tours for a map with little dressing. Frames go to the pack's exemplar-maps/<id>/captures/<tour>/ (git-ignored by the .gitignore it adds there), or under $SC2_RESEARCH_DIR/docs/research/exemplar-maps/ when that is set, with their 1000px copies in <id>/frames/<tour>/: every frame of every tour, place or grid. A tour that already has frames is skipped, so a rerun resumes; delete its captures folder to take it again. Each tour starts the game, which takes minutes. Every capture on the machine goes through one Editor Broker, one at a time; it waits up to ${waited}, and a job not done by then comes back as state waiting with a job id: call capture_exemplar({ job }) to wait again and collect it, or capture_exemplar({ job, cancel: true }) to cancel it; a new capture is refused while one is still going. After each tour's game quits it reports the game's logs, as capture_shots does. ${SOURCES} Needs a Host Adapter with the editor.captureTour capability, and an awake screen; the Editor comes to the front while it runs, so check the author isn't mid-task in it.`,
       inputSchema: {
         ids: IdsSchema,
         tours: z.enum(["places", "grid"]).optional().describe("places (the default): a frame on each of the pack's places; grid: the playable area, once per lighting"),
@@ -209,7 +210,7 @@ export function registerStylePackTools(server: McpServer, ctx: CallContext, { ca
         job: z.string(),
         place: z.string().optional(),
         captureDir: z.string().optional(),
-        tours: z.array(z.object({ id: z.string(), label: z.string(), outcome: z.string(), frames: z.number().int(), late: z.array(z.number().int()).optional(), reason: z.string().optional() })).optional(),
+        tours: z.array(z.object({ id: z.string(), label: z.string(), outcome: z.string(), frames: z.number().int(), late: z.array(z.number().int()).optional(), reason: z.string().optional(), logs: z.unknown().optional() })).optional(),
         withoutPlaces: z.array(z.string()).optional(),
         frames: z.object({ made: z.number().int(), removed: z.number().int(), kept: z.number().int(), unreadable: z.array(z.string()) }).optional(),
       },
@@ -267,6 +268,7 @@ export function registerStylePackTools(server: McpServer, ctx: CallContext, { ca
     const lines = [
       `Tours in ${captureDir}:`,
       ...outcomes.map((tour) => `${tour.id}/${tour.label}: ${tour.outcome}${tour.outcome === "failed" ? `: ${tour.reason}` : tour.outcome === "already captured" ? "" : `, ${tour.frames} frames${tour.late ? `, ${tour.late.length} dropped as captured late (after the camera moved on)` : ""}`}`),
+      ...outcomes.flatMap((tour) => ("logs" in tour && tour.logs ? formatRunLogReport(tour.logs, `${tour.id}/${tour.label}: game logs`) : [])),
       ...(outcomes.length === 0 ? ["None to take."] : []),
       ...(withoutPlaces.length ? [`No places for ${withoutPlaces.join(", ")} in the mixtures file, so no place tour: run find_places, or capture grid tours.`] : []),
       `1000px frames in <id>/frames/: ${frames.made} made, ${frames.removed} removed, ${frames.kept} in all.`,

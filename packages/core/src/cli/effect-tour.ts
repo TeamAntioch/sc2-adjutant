@@ -54,14 +54,15 @@ import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promi
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cutEffect, effectCut, effectSegments, parseVideoStops, type ClipSpan, type CutOptions, type EffectVideoResult } from "../capture/effect-video.js";
+import { parseVideoStops, runCaptureTour } from "../capture/capture-tour-run.js";
+import { cutEffect, effectCut, effectSegments, type ClipSpan, type CutOptions, type EffectVideoResult } from "../capture/effect-video.js";
 import { batchRange, DEFAULT_HOLD, effectModelData, effectTourScript, batchSeconds, EFFECT_TOUR_BANK, EFFECT_TOUR_INIT, EFFECT_TOUR_SCRIPT_ID, planEffectBatch, type EffectPlacement, type EffectShot, type EffectTourOptions, type HostSites, type TourEffect } from "../capture/effect-tour.js";
 import { VIDEO_STOPS_FILE } from "../capture/capture-tour.js";
 import { cutEach } from "../capture/video-cut.js";
-import { runBrokeredCapture } from "../capture/editor-broker-client.js";
 import { readM3Footprint } from "../catalog/m3-footprint.js";
 import { readM3Sequences } from "../catalog/m3-sequences.js";
 import { readM3TexturePaths } from "../catalog/m3-textures.js";
+import { formatRunLogReport } from "../host/game-run-report.js";
 import { loadHost, requireCapability } from "../host/host.js";
 import { loadMachineConfig } from "../host/machine-config.js";
 import { compileMission } from "../map/compile-mission.js";
@@ -363,18 +364,17 @@ export async function captureBatches(out: string, host: Awaited<ReturnType<typeo
     await rm(framesDir, { recursive: true, force: true });
     const started = Date.now();
     console.log(`${name}: filming ${manifest.effects.length} effects, ${manifest.shots.length} frames (about ${Math.ceil(manifest.seconds / 60)} min once the game is up)`);
-    const { frames, end } = await runBrokeredCapture(
-      host,
-      {
-        kind: "capture",
-        source: map,
-        label: name,
-        copy: { script: "own", bank: EFFECT_TOUR_BANK, customScript },
-        settings: { frameDigits: 4, width: 1600, quality: 85, startSeconds: 450, pressSpaceAfterSeconds: 90, ...(video ? { video: VIDEO_SETTINGS } : {}), ...(quitOtherGames ? { quitOtherGames: true } : {}) },
-        outputDir: framesDir,
-      },
-      { log: (line) => console.log(`  ${line}`) },
-    );
+    const { frames, end, logs } = await runCaptureTour(host, {
+      source: map,
+      label: name,
+      copy: { script: "own", bank: EFFECT_TOUR_BANK, customScript },
+      ...(video ? { record: VIDEO_SETTINGS } : {}),
+      settings: { frameDigits: 4, startSeconds: 450, pressSpaceAfterSeconds: 90, ...(quitOtherGames ? { quitOtherGames: true } : {}) },
+      outputDir: framesDir,
+      log: (line) => console.log(`  ${line}`),
+    });
+    // Outside any Workspace, so with no known-error list: every error is new.
+    for (const line of formatRunLogReport(logs, `${name}: game logs`)) console.log(`  ${line}`);
     const present = new Set(existsSync(framesDir) ? (await readdir(framesDir)).filter((file) => file.endsWith(".jpg")) : []);
     const { videos, failed }: BatchCuts = video ? await cutBatch(dir, manifest) : { videos: new Map(), failed: [] };
     if (video) await writeManifest(dir, manifest, { videos, failed });

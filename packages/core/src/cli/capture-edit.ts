@@ -19,6 +19,7 @@ import { parseArgs } from "node:util";
 
 import { areasOf, captureKeptAreas, type CaptureTarget } from "../capture/edit-capture.js";
 import { researchArchiveDir } from "../capture/research-archive.js";
+import { formatRunLogReport } from "../host/game-run-report.js";
 import { loadHost } from "../host/host.js";
 import { loadMachineConfig } from "../host/machine-config.js";
 import { loadWorkspace, workspaceRootFor } from "../plugins/workspace.js";
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
     console.log(`${view.frame}: (${view.target[0].toFixed(1)}, ${view.target[1].toFixed(1)}), ${camera}`);
   }
   console.log(result.summary);
+  for (const line of formatRunLogReport(result.logs, "Game logs")) console.log(line);
   if (result.end !== "done" || result.missing.length > 0 || result.late.length > 0) process.exitCode = 1;
 }
 

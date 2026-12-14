@@ -10,7 +10,7 @@ import path from "node:path";
 
 import type { CaptureTourRequest, CaptureTourResult } from "../plugins/plugin-api.js";
 
-/** A tour's recording timeline in its output folder, written by the watch and read by parseVideoStops (effect-video.ts). */
+/** A tour's recording timeline in its output folder, written by the watch and read by parseVideoStops (capture-tour-run.ts). */
 export const VIDEO_STOPS_FILE = "video-stops.txt";
 
 /** How often the watch reads the bank, in seconds. */

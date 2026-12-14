@@ -10,31 +10,11 @@ import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 
+import type { VideoTimeline } from "./capture-tour-run.js";
 import type { EffectPlan, EffectShot, EffectShotLabel } from "./effect-tour.js";
 import { cutLimits, type CutOptions, encodeClip, joinFilter, runFfmpeg } from "./video-cut.js";
 
 export { CLIP_QUALITY, type CutOptions } from "./video-cut.js";
-
-/** A recording's timeline, from video-stops.txt: each Stop's time into the video, and each Cue's (`c<n>`; the effect tour Cues n once the pad is reset for effect n - 1, a second before it is attached). */
-export type VideoTimeline = { readonly stops: ReadonlyMap<number, number>; readonly cues: ReadonlyMap<number, number> };
-
-/**
- * Reads video-stops.txt (capture-tour.ts writes it): `<stop> <seconds>` and `c<cue> <seconds>` lines;
- * the first time of each wins. A recording made before the bank key `mark` became `cue` has
- * `m<cue>` lines, read as Cues too.
- */
-export function parseVideoStops(text: string): VideoTimeline {
-  const stops = new Map<number, number>();
-  const cues = new Map<number, number>();
-  for (const line of text.split("\n")) {
-    const match = /^([cm]?)(\d+)\s+([0-9.]+)$/.exec(line.trim());
-    if (!match) continue;
-    const into = match[1] ? cues : stops;
-    const key = Number(match[2]);
-    if (!into.has(key)) into.set(key, Number(match[3]));
-  }
-  return { stops, cues };
-}
 
 /**
  * One effect's place in the video, in seconds: `base` is a frame of the host on the pad before the

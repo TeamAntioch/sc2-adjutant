@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { hideErrorsDuringTest } from "../../src/capture/capture-copy.js";
 import { captureClips, clipSpans, cutClips } from "../../src/capture/clips.js";
-import { parseVideoStops } from "../../src/capture/effect-video.js";
+import { parseVideoStops } from "../../src/capture/capture-tour-run.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
 import { clipFiles } from "../../src/map/build-test-map.js";

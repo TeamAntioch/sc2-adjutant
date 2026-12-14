@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 
 import { brokerSocketPath, editorBrokerStatus } from "../capture/editor-broker-client.js";
 import { captureShots, type Shot } from "../capture/shots.js";
+import { captureShotsTarget } from "./capture-shots-args.js";
 import { shotsReport } from "./capture-shots-report.js";
 import { loadHost } from "../host/host.js";
 import { hostContext, loadMachineConfig } from "../host/machine-config.js";
@@ -39,15 +40,14 @@ async function main(): Promise<void> {
     return;
   }
   const cwd = process.env.INIT_CWD ?? process.cwd();
-  const target = path.resolve(cwd, mapArg);
-  const source = target.replace(/[\\/]+$/, "").endsWith(".SC2Map") ? { mapPath: target } : { blueprintPath: target };
+  const { source, workspaceRoot } = captureShotsTarget(mapArg, cwd);
   const listed = JSON.parse(await readFile(path.resolve(cwd, shotsArg), "utf8")) as Shot[] | { shots: Shot[] };
   const shots = Array.isArray(listed) ? listed : listed.shots;
   if (!Array.isArray(shots)) throw new Error(`${shotsArg} holds neither a list of Shots nor { "shots": [...] }`);
 
   const host = await loadHost(await loadMachineConfig());
   const log = (line: string) => console.log(`[${new Date().toTimeString().slice(0, 8)}] ${line}`);
-  const result = await captureShots(source, shots, { host, log, ...(values.name ? { name: values.name } : {}), ...(values.lighting ? { lighting: values.lighting } : {}) });
+  const result = await captureShots(source, shots, { host, log, ...(workspaceRoot ? { workspaceRoot } : {}), ...(values.name ? { name: values.name } : {}), ...(values.lighting ? { lighting: values.lighting } : {}) });
   const report = shotsReport(result);
   for (const line of report.lines) console.log(line);
   if (report.exitCode) process.exitCode = report.exitCode;

@@ -9,7 +9,7 @@ const camera = { target: [50, 37] as const, distance: 31.6, pitch: 75, yawOffset
 const shot = (n: number, frame: string | null, extra: Partial<CapturedShot> = {}): CapturedShot => ({ shot: n, frame, rect: [40, 30, 60, 44], pitch: 75, yaw: 0, camera, whole: true, ...extra });
 
 function result(shots: readonly CapturedShot[], extra: Partial<CaptureShotsResult> = {}): CaptureShotsResult {
-  return { summary: "Captured", end: "done", shots, frames: [], missing: [], late: [], partial: [], outputDir: "/out", copy: "/copy", run: { games: [] }, ...extra };
+  return { summary: "Captured", end: "done", shots, frames: [], missing: [], late: [], partial: [], outputDir: "/out", copy: "/copy", logs: { folder: "", sessions: [], stale: [] }, ...extra };
 }
 
 describe("capture-shots' report", () => {

@@ -16,7 +16,7 @@ import { readMapInfo } from "../map/read-map-info.js";
 import { readRawBlueprint } from "../plugins/workspace.js";
 import { containsPoint, distanceToPolygon, type Point } from "../terrain/polygon.js";
 import type { Shot } from "./shots.js";
-import { checkCaptureName } from "./stop-tour.js";
+import { checkCaptureName } from "./capture-tour-run.js";
 
 /** A Still Review Shot's size in cells, [width, height], by default: about a Zone, in a 16:9 frame. */
 export const STILL_SHOT_SIZE = [30, 17] as const;

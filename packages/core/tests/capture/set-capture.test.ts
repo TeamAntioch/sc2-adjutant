@@ -49,7 +49,7 @@ describe("captureSets", () => {
   it("captures the sheet map from the machine's capture folder and collates the frames by set", async () => {
     const { host, manifest, cacheDir, out, requests } = await sheet();
     const result = await captureSets(host, manifest, out);
-    expect(result).toEqual({ end: "done", frames: 2, sets: 2, collated: 2, usable: 0 });
+    expect(result).toEqual({ end: "done", frames: 2, late: [], logs: expect.objectContaining({ sessions: [] }), sets: 2, collated: 2, usable: 0 });
     // Copied under the broker job's own name, and removed once the tour is done.
     const copy = (await requests())[0].mapPath as string;
     expect(path.dirname(copy)).toBe(path.join(cacheDir, "capture", "maps"));

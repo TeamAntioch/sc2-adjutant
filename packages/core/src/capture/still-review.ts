@@ -33,7 +33,7 @@ import { frameToGround } from "./area-tour.js";
 import { CHANGED, frameChange } from "./frame-change.js";
 import { checkFrames, type FrameCheck } from "./frame-check.js";
 import type { CapturedShot } from "./shots.js";
-import { checkCaptureName } from "./stop-tour.js";
+import { checkCaptureName } from "./capture-tour-run.js";
 import { missionStillsDir } from "./zone-shots.js";
 import { stillReviewPage } from "./still-review-page.js";
 

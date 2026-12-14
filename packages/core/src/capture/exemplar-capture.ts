@@ -8,10 +8,11 @@ import { readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { formatRunLogReport, type RunLogReport } from "../host/game-run-report.js";
 import { requireCapability, type Host } from "../host/host.js";
 import { hostContext } from "../host/machine-config.js";
 import type { CaptureTourResult } from "../plugins/plugin-api.js";
-import { runBrokeredCapture } from "./editor-broker-client.js";
+import { runCaptureTour } from "./capture-tour-run.js";
 
 type Rect = readonly [left: number, bottom: number, right: number, top: number];
 
@@ -95,6 +96,8 @@ export type CaptureExemplarToursOptions = {
   readonly startOnInit?: boolean;
   /** Keep data errors on screen, to debug a tour that doesn't start. */
   readonly showErrors?: boolean;
+  /** The Workspace's root, whose known-error list each tour's game logs are read against. */
+  readonly workspaceRoot?: string;
   readonly log?: (line: string) => void;
   /** Hears the broker's id for each tour as it is queued. */
   readonly onQueued?: (id: string) => void;
@@ -110,6 +113,8 @@ export type ExemplarTourOutcome =
       readonly frames: number;
       /** Stops whose frame was captured after the tour's camera moved on and dropped; absent when none. */
       readonly late?: readonly number[];
+      /** The tour's game logs, read after it quit; absent for a tour already captured. */
+      readonly logs?: RunLogReport;
     }
   | { readonly id: string; readonly label: string; readonly outcome: "failed"; readonly frames: 0; readonly reason: string };
 
@@ -133,27 +138,27 @@ export async function captureExemplarTours(host: Host, tours: readonly ExemplarT
     try {
       // Through the Editor Broker, which gives each tour's copy its own name: two tours of one map
       // back to back under one name made the Editor test the first copy again.
-      const result = await runBrokeredCapture(
-        host,
-        {
-          kind: "capture",
-          source,
-          label: tour.label,
-          copy: {
-            script: "generated",
-            ...(lighting ? { lighting } : {}),
-            ...(tour.stops ? { stops: tour.stops } : {}),
-            ...(options.startOnInit ? { startOnInit: true } : {}),
-            ...(options.showErrors ? { hideErrors: false } : {}),
-          },
-          settings: { frameDigits: 3, recordKeys: ["x", "y"], width: 1600, quality: 80, startSeconds: 300, pressSpaceAfterSeconds: 30 },
-          outputDir,
+      const result = await runCaptureTour(host, {
+        source,
+        label: tour.label,
+        copy: {
+          script: "generated",
+          ...(lighting ? { lighting } : {}),
+          ...(tour.stops ? { stops: tour.stops } : {}),
+          ...(options.startOnInit ? { startOnInit: true } : {}),
+          ...(options.showErrors ? { hideErrors: false } : {}),
         },
-        { log: (line) => log(`${tour.id}/${tour.label}: ${line}`), ...(options.onQueued ? { onQueued: options.onQueued } : {}), ...(options.signal ? { signal: options.signal } : {}) },
-      );
-      const late = result.late ?? [];
+        settings: { frameDigits: 3, quality: 80 },
+        outputDir,
+        ...(options.workspaceRoot ? { knownErrors: { workspaceRoot: options.workspaceRoot } } : {}),
+        log: (line) => log(`${tour.id}/${tour.label}: ${line}`),
+        ...(options.onQueued ? { onQueued: options.onQueued } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      const { late, logs } = result;
       log(`${tour.id}/${tour.label}: ${result.end}, ${result.frames} frames${late.length ? `; stops ${late.join(", ")} captured late, after the camera moved on, and dropped` : ""}`);
-      outcomes.push({ id: tour.id, label: tour.label, outcome: result.end, frames: result.frames, ...(late.length ? { late } : {}) });
+      for (const line of formatRunLogReport(logs, `${tour.id}/${tour.label}: game logs`)) log(line);
+      outcomes.push({ id: tour.id, label: tour.label, outcome: result.end, frames: result.frames, ...(late.length ? { late } : {}), logs });
     } catch (error) {
       if (options.signal?.aborted) throw error;
       const reason = error instanceof Error ? error.message : String(error);
