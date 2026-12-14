@@ -52,6 +52,8 @@ type FakeGame = {
   readonly captureSeconds?: number;
   /** Records, its first frame at this time (seconds after the watch starts): Cues before then aren't timed. */
   readonly recordingFrom?: number;
+  /** A first recording that waits for its first frame (Cues timed 0) until it fails at this time, before the one from recordingFrom. */
+  readonly failedTakeUntil?: number;
 };
 
 /** A game and machine on a fake clock: what the watch captured, discarded, recorded and pressed, and what the recorder was asked to Cue. */
@@ -99,9 +101,11 @@ function fakeGame(game: FakeGame) {
           recorder: {
             cue: (label: string) => {
               cues.push(label);
+              if (game.failedTakeUntil !== undefined && now < game.failedTakeUntil * 1000) return 0;
               const into = now / 1000 - game.recordingFrom!;
               return into >= 0 ? into : undefined;
             },
+            ...(game.failedTakeUntil !== undefined ? { take: () => (now < game.failedTakeUntil! * 1000 ? 1 : 2) } : {}),
           },
         }
       : {}),
@@ -255,6 +259,24 @@ describe("Cues on a recording's timeline", () => {
     await watchTour({ ...SETTINGS, outputDir: dir }, game.world);
     expect(await timeline(dir)).toBe("c1 0.000\nc2 2.000\n2 2.000\n");
     expect(game.log.filter((line) => line.startsWith("cue c1: no recording under way"))).toEqual(["cue c1: no recording under way to time it yet"]);
+  });
+
+  it("drops the Cues noted against a recording that failed before its first frame, and notes the bank's cue key again against the next", async () => {
+    // The first recorder waits for its first frame until it fails at 2 s, timing c1, Stop 1 and c2 at
+    // 0; the one started again records from 3 s. Only c2, which the bank still holds, is noted again.
+    const game = fakeGame({
+      banks: [
+        [1, bank(1, { cue: 1 })],
+        [1.5, bank(1, { cue: 2 })],
+        [5, bank(2, { cue: 3 })],
+        [8, bank(-1, { cue: 3 })],
+      ],
+      failedTakeUntil: 2,
+      recordingFrom: 3,
+    });
+    const dir = await outputDir();
+    await watchTour({ ...SETTINGS, outputDir: dir }, game.world);
+    expect(await timeline(dir)).toBe("c2 0.000\nc3 2.000\n2 2.000\n");
   });
 
   it("reads an older map's cue key, `mark`, as its cue", async () => {

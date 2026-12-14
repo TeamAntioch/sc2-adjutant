@@ -677,7 +677,7 @@ type MacWorldParts = {
   readonly bankFile: string;
   readonly crop: string;
   readonly gameUp: () => Promise<boolean>;
-  /** Each frame's crop, by the frame, for captureTour to wait for. */
+  /** Each frame's crop (and a late frame's deletion after it), by the frame, for captureTour to wait for. */
   readonly shrinking: Map<string, Promise<unknown>>;
   /** The recording once poll() starts it, for captureTour to stop. */
   readonly live: { recording?: Recording | undefined };
@@ -692,7 +692,7 @@ type MacWorldParts = {
  * started again, up to RECORD_TRIES times. Still frames want a window bigger than the one a
  * recording leaves (STILL_WINDOW), tried once a second up to STILL_RESIZE_TRIES times.
  */
-function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
+export function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
   const { bankFile, crop, gameUp, shrinking, live, log } = parts;
   let lastResize = 0;
   let resizeTries = 0;
@@ -775,10 +775,14 @@ function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacW
       );
       return true;
     },
-    // A late frame's crop may still be writing it.
+    // A late frame's crop may still be writing it: it's deleted once that's done, in the background,
+    // so the watch goes on to the next Stop. captureTour waits for it with the other crops.
     discard: async (frame) => {
-      await shrinking.get(frame);
-      await rm(frame, { force: true });
+      const cropped = shrinking.get(frame) ?? Promise.resolve();
+      shrinking.set(
+        frame,
+        cropped.then(() => rm(frame, { force: true })).catch((error: unknown) => log(`couldn't delete late frame ${path.basename(frame)}: ${(error as Error).message}`)),
+      );
     },
     pressSpace: async () => {
       await quietly(PRESS_SPACE);
@@ -790,7 +794,8 @@ function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacW
     now: Date.now,
     log,
     poll,
-    ...(request.video ? { recorder: { cue: () => live.recording?.into() } } : {}),
+    // Each start is a take: one started again overwrites video.mp4, so core drops the Cues timed in the last.
+    ...(request.video ? { recorder: { cue: () => live.recording?.into(), take: () => recordTries } } : {}),
   };
 }
 
@@ -832,7 +837,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
   // The game this capture starts, once it appears: the only one it asks about or quits. Attaching, the author's game is watched and left alone.
   const own = ownedGame(macSystem, request.onGameStarted);
   const gameUp = request.attach ? gameRunning : () => own.running();
-  // Each frame's crop, by the frame: a late frame's is waited for before the frame is deleted.
+  // Each frame's crop, by the frame: a late frame is deleted once its crop is done.
   const shrinking = new Map<string, Promise<unknown>>();
   // Attached to a game already running, the bank may still hold an earlier run's last stop (-1);
   // that content is ignored until the game saves the bank again.

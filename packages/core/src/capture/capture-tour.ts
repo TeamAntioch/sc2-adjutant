@@ -38,6 +38,12 @@ const stopsLine = (stop: string, bank: string, keys: readonly string[]): string 
 export type TourRecorder = {
   /** The time into the video now, in seconds, for a Cue labelled `label`; undefined before recording starts, or once it has failed. */
   readonly cue: (label: string) => number | undefined | Promise<number | undefined>;
+  /**
+   * Which recording is under way, counting each start. A recorder started again replaces the video,
+   * so the Cues noted against an earlier recording are dropped from the timeline, and the cue key
+   * the bank still holds is noted again against the new one. Without it, there's only one recording.
+   */
+  readonly take?: () => number;
 };
 
 /** What the watch does to the game and the machine: the Host Adapter's primitives. */
@@ -50,7 +56,7 @@ export type TourWorld = {
   readonly readBank: () => Promise<{ readonly text: string; readonly savedAt?: number }>;
   /** Captures the game's window to this frame; false when there was no window or the capture failed, for the next pass to try again. */
   readonly capture: (frame: string) => Promise<boolean>;
-  /** Deletes a frame captured too late to trust. */
+  /** Deletes a frame captured too late to trust; slow work (a crop still writing it) is left to finish in the background, as the watch waits for the call. */
   readonly discard: (frame: string) => Promise<void>;
   readonly pressSpace: () => Promise<void>;
   /** Appends a line to stops.txt. */
@@ -104,6 +110,10 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
     if (took > SLOW_PASS_SECONDS) world.log(`slow watch loop: ${took.toFixed(1)} s since the last poll`);
     passed = world.now();
     await world.poll?.();
+    if (await cues.retaken()) {
+      cueKey = undefined;
+      cuedStop = 0;
+    }
     if (!(await world.gameRunning())) {
       world.log(`game exited at stop ${last}`);
       return { frames, end: "game exited", late };
@@ -160,11 +170,24 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
  * try again. Without a recorder there's nothing to note. A failure to write is logged, not thrown,
  * so it never stops a tour.
  */
-function cueing(outputDir: string, world: TourWorld): { readonly file: string; readonly note: (label: string) => Promise<boolean> } {
+function cueing(outputDir: string, world: TourWorld): { readonly file: string; readonly note: (label: string) => Promise<boolean>; readonly retaken: () => Promise<boolean> } {
   const file = path.join(outputDir, VIDEO_STOPS_FILE);
   const untimed = new Set<string>();
+  // The recording (its take) the timeline's lines were noted against, once there are any.
+  let noted: number | undefined;
   return {
     file,
+    // Whether the recorder started again since the timeline's lines were noted: they're dropped then,
+    // as the video they were timed in is gone, and the watch notes what the bank holds again.
+    retaken: async () => {
+      const take = world.recorder?.take?.();
+      if (noted === undefined || take === undefined || take === noted) return false;
+      world.log("the recorder started again: dropping the Cues noted against its earlier recording");
+      noted = undefined;
+      untimed.clear();
+      await rm(file, { force: true }).catch((error: unknown) => world.log(`couldn't clear ${VIDEO_STOPS_FILE}: ${(error as Error).message}`));
+      return true;
+    },
     note: async (label) => {
       if (!world.recorder) return true;
       const into = await world.recorder.cue(label);
@@ -173,6 +196,7 @@ function cueing(outputDir: string, world: TourWorld): { readonly file: string; r
         untimed.add(label);
         return false;
       }
+      noted = world.recorder.take?.();
       await appendFile(file, `${label} ${Math.max(0, into).toFixed(3)}\n`).catch((error: unknown) => world.log(`couldn't write ${VIDEO_STOPS_FILE}: ${(error as Error).message}`));
       return true;
     },
