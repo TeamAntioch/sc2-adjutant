@@ -13,6 +13,7 @@ import type { TimedTriggerScene } from "../cutscene/trigger-scene.js";
 import { expandDressing } from "../dressing/expand-dressing.js";
 import { missionTextures } from "../catalog/tileset-textures.js";
 import { isPlaced, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode, type MissionPackageMode } from "../domain/mission-package-mode.js";
 import { bindLikeOriginal, type CampaignLibrary } from "../plugins/plugin-api.js";
 import { rasterizeTerrain, type TerrainRasterizationResult, terrainHeightAt, terraceNotes } from "../terrain/rasterize.js";
 import type { Rot180 } from "../terrain/symmetry.js";
@@ -200,8 +201,10 @@ function pathingOnRecord(options: WriteMapPackageOptions, plan: OwnershipPlan): 
 /** Writes the package; returns advice for the author that didn't stop the compile. */
 
 export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ readonly warnings: readonly string[]; readonly record: CompileRecord }> {
-  // Who owns each part of the package, decided once; the sections below ask it.
-  const plan = planOwnership({ blueprint: given.blueprint, outputDir: given.outputDir, melee: given.melee !== undefined });
+  // How the package is compiled and who owns each part of it, decided once; the sections below ask them.
+  // A melee map is compiled whole, with no conversation but the stock trigger's.
+  const packageMode: MissionPackageMode = given.melee ? { terrain: "compiled", conversation: "screenplay" } : missionPackageMode(given.blueprint);
+  const plan = planOwnership({ blueprint: given.blueprint, outputDir: given.outputDir, melee: given.melee !== undefined, packageMode });
   const options = pathingOnRecord(given, plan);
   const {
     blueprint,
@@ -242,13 +245,15 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   // Beside Kept terrain the package keeps its own conversation, so the Screenplay's script plays no
   // line, unless it has been converted to the Screenplay (map/mission-conversation.ts): then the
   // compile writes it over the Kept one, and its lines play.
-  const conversion = plan.besideKept ? blueprint.screenplay.script?.conversion : undefined;
-  const script = plan.besideKept && !conversion ? undefined : scriptRequested;
+  const conversion = packageMode.conversation === "converted" ? blueprint.screenplay.script?.conversion : undefined;
+  const script = packageMode.conversation === "kept" ? undefined : scriptRequested;
   const keptTriggers =
     plan.besideKept && triggersRequested && !triggerOverride
       ? conversion
         ? buildMissionTriggers(resolved, {
             ...(script ? { script: script.script } : {}),
+            // A converted conversation's imported lines play their imported Sounds.
+            importedSounds: conversion.importedSounds,
             ...(options.library ? { library: options.library } : {}),
             ...(options.triggerScenes ? { triggerScenes: options.triggerScenes } : {}),
           })
@@ -607,7 +612,7 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   const components: { type: string; path: string; locale?: string }[] = [];
   // Mechanics' catalogs come with the blueprint's triggers; explicit gameData wins on a clash.
   // Beside Kept terrain an unconverted conversation is the package's own, and the compile warns (compileMission).
-  if (blueprint.screenplay.script && includeTriggers && !triggerOverride && !script && !(plan.besideKept && !conversion)) {
+  if (blueprint.screenplay.script && includeTriggers && !triggerOverride && !script && packageMode.conversation !== "kept") {
     throw new Error("The blueprint's screenplay references a script; pass `script` to writeMapPackage");
   }
   // Each Plugin Mechanic's buildGameData hook runs once for this compile, for its catalogs, strings and hotkeys.

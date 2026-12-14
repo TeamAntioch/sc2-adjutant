@@ -28,7 +28,8 @@ import { setPieceChecks } from "../cutscene/set-checks.js";
 import { EMPTY_COMPILE_RECORD } from "../domain/compile-record.js";
 import { loadMachineConfig } from "../host/machine-config.js";
 import { documentHeaderProblems, keptContentProblems, localDependencies, mapInfoHashProblems } from "../map/kept-checks.js";
-import { blueprintCues, generatingZones, hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { blueprintCues, generatingZones, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { ownSounds } from "../map/mission-conversation.js";
 import { seamProblems } from "../kept-terrain/generating-zones.js";
 import { readKeptGround } from "../kept-terrain/kept-ground.js";
@@ -291,7 +292,7 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
         for (const dependency of dependencies.packed) {
           problems.push({ mission, file, message: `The dependency ${dependency} is a packed mod (an MPQ file), which can't be read, ${unread}: save it in the Editor as Components (an unpacked folder) to have them checked`, severity: "warning" });
         }
-        const conversion = hasKeptTerrain(result.blueprint) ? reference?.conversion : undefined;
+        const conversion = missionPackageMode(result.blueprint).conversation === "converted" ? reference?.conversion : undefined;
         const ownSoundsOf = script && conversion ? { ownSounds: ownSounds(script.script, conversion) } : {};
         for (const problem of await keptContentProblems({ mapDir, record, dependencies, ...(script ? { script: script.script } : {}), ...ownSoundsOf })) {
           problems.push({ mission, file: relative(problem.file), message: problem.message, ...(problem.severity ? { severity: problem.severity } : {}) });

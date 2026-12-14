@@ -9,7 +9,8 @@
 // writeMapPackage's sections ask the plan; PackageOutput (out.keep, out.remove, out.patchKept)
 // carries it out.
 
-import { hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type MissionPackageMode } from "../domain/mission-package-mode.js";
 import { componentVersionFileName } from "./write-component-version.js";
 
 export type PackageMode = "melee" | "compiled" | "beside-kept";
@@ -35,6 +36,8 @@ export type OwnershipInput = {
   readonly outputDir: string;
   /** Whether the compile writes a melee map (options.melee given). */
   readonly melee: boolean;
+  /** How the Mission's package is compiled, as missionPackageMode decided it; a melee map is compiled whole whatever it says. */
+  readonly packageMode: MissionPackageMode;
 };
 
 /** A part beside Kept terrain: who owns it, and the files the package keeps whole for it (the terrain, the map's size, players, dependencies and header). */
@@ -91,8 +94,8 @@ export type OwnershipPlan = {
 
 /** Decides the ownership of the package the options describe; `table` is BESIDE_KEPT, a parameter so a test can flip an entry. */
 export function planOwnership(input: OwnershipInput, table: Readonly<Record<PackagePart, BesideKeptPart>> = BESIDE_KEPT): OwnershipPlan {
-  const { blueprint, outputDir, melee } = input;
-  const besideKept = !melee && hasKeptTerrain(blueprint);
+  const { blueprint, outputDir, melee, packageMode } = input;
+  const besideKept = !melee && packageMode.terrain === "beside-kept";
   const mode: PackageMode = melee ? "melee" : besideKept ? "beside-kept" : "compiled";
   const owner = (part: PackagePart): Owner => (besideKept ? table[part].owner : "compile");
   return {

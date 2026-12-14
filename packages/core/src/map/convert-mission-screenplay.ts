@@ -22,7 +22,7 @@
 import { readFile } from "node:fs/promises";
 
 import type { CompileRecord } from "../domain/compile-record.js";
-import { hasKeptTerrain } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { catalogEntries } from "./catalog-entries.js";
 import { missionMapPackage, readCompileRecord } from "./mission-package.js";
 import { stringLines } from "./package-elements.js";
@@ -87,7 +87,7 @@ export async function convertMissionScreenplay(blueprintPath: string, options: C
   if (!reference) throw new Error(`${blueprintPath} has no screenplay.script: name the Screenplay its conversation comes from first`);
   const conversation = reference.conversationId;
   if (!conversation) throw new Error(`${blueprintPath}'s screenplay.script names no conversationId: a Mission's conversation is converted when it's the Map Package's own, which conversationId names`);
-  if (!hasKeptTerrain(blueprint)) throw new Error(`${blueprintPath} has no Kept terrain, so its compile writes its conversation whole already: there's nothing Kept to convert`);
+  if (missionPackageMode(blueprint).conversation === "screenplay") throw new Error(`${blueprintPath} has no Kept terrain, so its compile writes its conversation whole already: there's nothing Kept to convert`);
   const record = await readCompileRecord(blueprintPath);
   if (!record) throw new Error(`${blueprintPath} has no compile record beside it: import the map with import-map, which writes an empty one`);
   const key = `CConversation:${conversation}`;
