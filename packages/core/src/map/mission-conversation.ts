@@ -21,7 +21,7 @@ import path from "node:path";
 
 import type { CompileRecord } from "../domain/compile-record.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
-import { recordedItemKeys, triggerItemTexts } from "../triggers/splice-triggers.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 import { fieldValue, keptGroups } from "../mods/convert-screenplay.js";
 import { conversationEntry } from "../mods/conversations.js";
 import { entryXml, genericEntry } from "../mods/generic-entries.js";
@@ -222,9 +222,5 @@ export function withoutEntries(xml: string, keys: ReadonlySet<string>): string {
  * triggers, those `record` lists, don't count: they're rebuilt from the Screenplay.
  */
 export async function keptTriggersName(pkg: string, record: CompileRecord | undefined): Promise<(sound: string) => boolean> {
-  const triggers = await readFile(path.join(pkg, "Triggers"), "utf8").catch(() => "");
-  if (triggers === "") return () => false;
-  const compiled = recordedItemKeys(record?.entries ?? []);
-  const kept = [...triggerItemTexts(triggers)].flatMap(([key, item]) => (compiled.has(key) ? [] : [item.text])).join("\n");
-  return (sound) => kept.includes(`"${sound}"`) || kept.includes(`>${sound}<`);
+  return (await MapTriggers.openPackage(pkg)).keptNamesSound(record);
 }

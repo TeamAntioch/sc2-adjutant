@@ -3,7 +3,7 @@
 // writer per file and per strings key, and applies to PackageOutput.
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
@@ -334,8 +334,9 @@ export async function writeMapPackage(given: WriteMapPackageOptions): Promise<{ 
   await applyOperations(out, operations, ran.map(({ result }) => result));
   const written = await out.finish(options.dryRun ? undefined : options.saveRecord, { dryRun: options.dryRun ?? false, ...(equivalence ? { beforeWrite: () => equivalence.assertPassed() } : {}) });
   // The map script as written, Kept parts and all, its calls against the functions in reach (#170): the game compiles it on every load.
-  const mapScript = path.join(outputDir, "MapScript.galaxy");
-  const callWarnings = includeTriggers && !options.dryRun && existsSync(mapScript) ? nativeCallWarnings(await readFile(mapScript, "utf8"), options.libraries ?? gameTriggerLibraries()) : [];
+  const triggersModel = operations.flatMap((operation) => (operation.kind === "map-triggers" ? [operation.triggers] : []))[0];
+  const savedScript = includeTriggers && !options.dryRun ? triggersModel?.savedMapScript() : undefined;
+  const callWarnings = savedScript !== undefined ? nativeCallWarnings(savedScript, options.libraries ?? gameTriggerLibraries()) : [];
 
   return {
     record: written,

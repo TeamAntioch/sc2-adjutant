@@ -127,3 +127,10 @@ export function triggerStringNames(triggerStrings: string): Map<string, string> 
   }
   return names;
 }
+
+/** `text` (a Triggers file) with `elements` (each an element's XML) added at its end, before </TriggerData>, in its line endings. */
+export function withElements(text: string, elements: readonly string[]): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const added = elements.map((element) => `${element.replace(/\r?\n/g, eol)}${eol}`).join("");
+  return text.replace(/^<\/TriggerData>/m, `${added}</TriggerData>`);
+}

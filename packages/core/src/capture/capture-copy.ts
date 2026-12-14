@@ -4,13 +4,11 @@
 // sheet, a testbed), which announces its stops in a bank of its own. The recipe also hides data
 // errors, sets a lighting and adds a custom script.
 
-import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { readMapInfo } from "../map/read-map-info.js";
-import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
-import { writeMapScript } from "../triggers/write-map-script.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 
 /** The bank the tour saves, with int key `stop` and fixed keys `x` and `y` (the camera target, in cells). */
 export const TOUR_BANK = "ExTour";
@@ -99,22 +97,17 @@ export async function writeCaptureCopy(source: string, copy: string, recipe: Cop
   if (recipe.hideErrors ?? true) await writeFile(path.join(copy, "MapInfo"), hideErrorsDuringTest(mapInfo));
   if (recipe.script === "generated") {
     const script = tourScript(readMapInfo(mapInfo).playableBounds, recipe);
-    await writeFile(path.join(copy, "Triggers"), withCustomScript(undefined, TOUR_SCRIPT_ID, script, TOUR_INIT));
-    const emptyScript = writeMapScript({ mapName: path.basename(copy, ".SC2Map"), triggers: { variables: [], triggers: [] } });
-    await writeFile(path.join(copy, "MapScript.galaxy"), withCustomScriptInMapScript(emptyScript, TOUR_SCRIPT_ID, script, TOUR_INIT));
+    const opened = await MapTriggers.openPackage(copy);
+    await opened.cleared(path.basename(copy, ".SC2Map")).withCustomScript({ id: TOUR_SCRIPT_ID, script, init: TOUR_INIT }).saveTo(copy);
     await rm(path.join(copy, "Base.SC2Data", "TriggerLibs"), { recursive: true, force: true });
-  } else if (recipe.lighting !== undefined) {
-    await addCustomScript(copy, { id: LIGHTING_SCRIPT_ID, script: lightingScript(recipe.lighting), init: LIGHTING_INIT });
+    if (recipe.customScript) await (await MapTriggers.openPackage(copy)).withCustomScript(recipe.customScript).saveTo(copy);
+    return;
   }
-  if (recipe.customScript) await addCustomScript(copy, recipe.customScript);
-}
-
-/** Adds `custom` to the copy's Triggers, and to its MapScript.galaxy when it has one, replacing any of the same id. */
-async function addCustomScript(copy: string, custom: CustomScript): Promise<void> {
-  const triggers = path.join(copy, "Triggers");
-  await writeFile(triggers, withCustomScript(existsSync(triggers) ? await readFile(triggers, "utf8") : undefined, custom.id, custom.script, custom.init));
-  const mapScript = path.join(copy, "MapScript.galaxy");
-  if (existsSync(mapScript)) await writeFile(mapScript, withCustomScriptInMapScript(await readFile(mapScript, "utf8"), custom.id, custom.script, custom.init));
+  // An own script is kept: a lighting or custom script goes into its Triggers and, when it has one, its MapScript.galaxy, replacing any of the same id.
+  let triggers = await MapTriggers.openPackage(copy);
+  if (recipe.lighting !== undefined) triggers = triggers.withCustomScript({ id: LIGHTING_SCRIPT_ID, script: lightingScript(recipe.lighting), init: LIGHTING_INIT });
+  if (recipe.customScript) triggers = triggers.withCustomScript(recipe.customScript);
+  if (recipe.lighting !== undefined || recipe.customScript) await triggers.saveTo(copy);
 }
 
 /** The custom script that sets a lighting in an own script's copy. */

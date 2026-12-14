@@ -302,10 +302,25 @@ function walk(parts: Parts, visit: { readonly call?: (call: GuiCall) => void; re
   parts.statements.forEach(statement);
 }
 
+/** Each package's Triggers parsed once, by the KeptTriggers that holds it (the map triggers model makes one per compile). */
+const parsedKept = new WeakMap<KeptTriggers, { file?: TriggersFile; items?: ReturnType<typeof libraryItems> }>();
+
+/** The package's Triggers as elements, parsed once. */
+function keptFile(kept: KeptTriggers): TriggersFile {
+  const parsed = parsedKept.get(kept) ?? parsedKept.set(kept, {}).get(kept)!;
+  return (parsed.file ??= readTriggersFile(kept.triggers));
+}
+
+/** The package's Triggers items, by element key, parsed once. */
+function keptItems(kept: KeptTriggers): ReturnType<typeof libraryItems> {
+  const parsed = parsedKept.get(kept) ?? parsedKept.set(kept, {}).get(kept)!;
+  return (parsed.items ??= libraryItems(kept.triggers));
+}
+
 /** The Kept Triggers' own elements: every element of the package's file but those the previous compile's items own. */
 function keptElements(kept: KeptTriggers | undefined): Map<string, string> {
   if (!kept) return new Map();
-  const file = readTriggersFile(kept.triggers);
+  const file = keptFile(kept);
   const compiled = previousConceptElements(kept);
   return new Map([...file.elements.values()].filter((element) => !compiled.has(elementKey(element.type, element.id))).map((element) => [elementKey(element.type, element.id), file.text.slice(element.start, element.end)]));
 }
@@ -320,7 +335,7 @@ const REACT_THROUGH_CUES = "react to it through a cue instead: hold this trigger
 function previousConceptElements(kept: KeptTriggers | undefined): Map<string, string | undefined> {
   const out = new Map<string, string | undefined>();
   if (!kept) return out;
-  for (const [key, item] of libraryItems(kept.triggers)) {
+  for (const [key, item] of keptItems(kept)) {
     if (!kept.compiled.has(key)) continue;
     for (const text of item.elements) {
       const match = /<Element Type="(\w+)" Id="([0-9A-F]+)"/.exec(text);
@@ -618,7 +633,7 @@ export function blueprintReferenceProblems(authored: AuthoredTriggers, kept: Kep
 function checkScriptNames(authored: AuthoredTriggers, renderer: KeptGalaxyRenderer, script: string, kept: KeptTriggers | undefined, converted: ReadonlySet<string>, problems: string[]): void {
   const taken = new Map<string, string>();
   for (const match of script.matchAll(/^(?:trigger|\S+) (g[tv]_\w+);\r?$/gm)) taken.set(match[1]!, "one of the compile's own");
-  for (const [key, item] of kept ? libraryItems(kept.triggers) : []) {
+  for (const [key, item] of kept ? keptItems(kept) : []) {
     // A Kept trigger or function the Blueprint converts is the Blueprint's element itself.
     if (kept!.compiled.has(key) || !["Trigger", "Variable", "FunctionDef", "Structure", "Preset"].includes(item.type) || converted.has(elementKey(item.type, item.id))) continue;
     try {
@@ -1002,7 +1017,7 @@ function convertedKept(authored: AuthoredTriggers, kept: KeptTriggers | undefine
     ...(authored.records ?? []).map(({ item }) => elementKey("Structure", item.id)),
     ...(authored.customScripts ?? []).map(({ item }) => elementKey("CustomScript", item.id)),
   ]);
-  for (const [key, item] of libraryItems(kept.triggers)) {
+  for (const [key, item] of keptItems(kept)) {
     if (kept.compiled.has(key) || !keys.has(elementKey(item.type, item.id))) continue;
     out.set(
       elementKey(item.type, item.id),

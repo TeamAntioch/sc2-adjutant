@@ -23,7 +23,8 @@ import { type AuthoredTrigger, type AuthoredTriggers, blueprintFunctionIds, blue
 import { KeptGalaxyRenderer, textValueKeys } from "../triggers/kept-trigger-galaxy.js";
 import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
 import { CORE_PRIMITIVES } from "../triggers/trigger-catalog.js";
-import { readTriggersFile, triggerStringNames } from "../triggers/triggers-file.js";
+import { EMPTY_TRIGGERS } from "../triggers/map-triggers.js";
+import { readTriggersFile, triggerStringNames, withElements } from "../triggers/triggers-file.js";
 import { xmlAttribute, type XmlNode } from "../util/xml.js";
 import { missionLibraries } from "../mods/library-reach.js";
 import { enUSFirst, fileSlug, gameStringsFiles } from "./convert-mission-triggers.js";
@@ -41,9 +42,6 @@ export type WrittenBlueprintTrigger = {
   readonly calls: number;
   readonly keptCalls: number;
 };
-
-/** A map's Triggers with nothing in it, for a Mission whose package has none yet. */
-const EMPTY_TRIGGERS = '<?xml version="1.0" encoding="utf-8"?>\r\n<TriggerData>\r\n    <Root>\r\n    </Root>\r\n</TriggerData>\r\n';
 
 /** A package's trigger files as text: Triggers, TriggerStrings and each locale's GameStrings, enUS first. */
 export type PackageTriggerFiles = { readonly triggers: string; readonly triggerStrings: string; readonly gameStrings: readonly string[] };
@@ -295,13 +293,10 @@ export function authoredTriggerGalaxy(
   /** The Blueprint's functions, which stand over the package's copies as its triggers do. */
   functions: readonly BlueprintFunction[] = [],
 ): string {
-  const base = files.triggers;
-  const eol = base.includes("\r\n") ? "\r\n" : "\n";
   const writer = new ElementWriter(undefined, "    ");
   for (const variable of globals) writer.variable(variable);
   // Later elements stand over the package's of the same key: a converted trigger's Kept copy, a compiled global.
-  const added = [...writer.elements, ...functions.flatMap(blueprintFunctionXml), ...others.flatMap(({ trigger: other }) => blueprintTriggerXml(other)), ...blueprintTriggerXml(trigger)].map((element) => `${element.replace(/\r?\n/g, eol)}${eol}`).join("");
-  const combined = readTriggersFile(base.replace(/^<\/TriggerData>/m, `${added}</TriggerData>`));
+  const combined = readTriggersFile(withElements(files.triggers, [...writer.elements, ...functions.flatMap(blueprintFunctionXml), ...others.flatMap(({ trigger: other }) => blueprintTriggerXml(other)), ...blueprintTriggerXml(trigger)]));
   const names = new Map(keptNames);
   for (const variable of globals) names.set(`Variable/${variable.id}`, variable.name);
   for (const fn of functions) {

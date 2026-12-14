@@ -1,5 +1,5 @@
 // The triggers section (ADR-0032): Triggers, MapScript.galaxy and TriggerStrings, the Mission's
-// triggers spliced in beside the Kept ones (PackageOutput's merge, splice-triggers.ts), the
+// triggers spliced in beside the Kept ones through the map triggers model (triggers/map-triggers.ts), the
 // Blueprint's own triggers among them (ADR-0026), a converted one in place of its Kept original under
 // the Equivalence Check; the game strings the triggers show, handed to the map's catalogs; and the
 // Kept triggers a hold switches off (ADR-0014).
@@ -14,17 +14,15 @@ import type { Script } from "../../script/name-script.js";
 import { boundsWarnings } from "../../triggers/beat-bounds.js";
 import { beatOrderWarnings } from "../../triggers/beat-order.js";
 import { revealWarnings } from "../../triggers/beat-reveals.js";
-import { type AuthoredTriggers, blueprintTriggerLibraries, compileBlueprintTriggers, type KeptTriggers } from "../../triggers/blueprint-triggers.js";
+import type { AuthoredTriggers } from "../../triggers/blueprint-triggers.js";
 import { buildMechanicWarnings, buildMissionTriggers } from "../../triggers/build-mission-triggers.js";
-import { applyKeptHolds, holdBlueprintTriggers, keptHolds, type KeptHoldEntry } from "../../triggers/kept-holds.js";
+import { holdBlueprintTriggers, keptHolds, type KeptHoldEntry } from "../../triggers/kept-holds.js";
+import { MapTriggers } from "../../triggers/map-triggers.js";
 import { renumberRegions } from "../../triggers/renumber-regions.js";
 import { recordedItemKeys } from "../../triggers/splice-triggers.js";
 import type { TriggerDocument } from "../../triggers/trigger-model.js";
-import { triggerStringNames } from "../../triggers/triggers-file.js";
 import { waveWarnings } from "../../triggers/wave-triggers.js";
-import { writeMapScript } from "../../triggers/write-map-script.js";
-import { triggerNameStrings, triggerTextStrings, writeStringsFile } from "../../triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../../triggers/triggers-xml.js";
+import { triggerTextStrings, writeStringsFile } from "../../triggers/write-trigger-strings.js";
 import { TRIGGER_STRINGS } from "../editor-changes.js";
 import { refuseKeptScriptNames } from "../kept-references.js";
 import { GAME_STRINGS, MapCatalogs } from "../map-catalogs.js";
@@ -68,6 +66,10 @@ export async function triggersSection(input: TriggersInput, plan: OwnershipPlan,
   const library = input.library ? { library: input.library } : {};
   const libraries = input.libraries ? { libraries: input.libraries } : {};
 
+  // The package's triggers, opened once: the Kept elements the compile's go in beside (triggers/map-triggers.ts).
+  const model = await MapTriggers.open((file) => pkg.text(file));
+  let held = false;
+
   if (input.writes) {
     const built =
       override ??
@@ -81,36 +83,18 @@ export async function triggersSection(input: TriggersInput, plan: OwnershipPlan,
       const compiled = recordedItemKeys([...previousRecord.entries, ...(previousRecord.kept ?? [])], ["trigger", "variable"]);
       await refuseKeptScriptNames(pkg.root, compiled, triggers);
     }
-    const generated = {
-      triggers: writeTriggersXml(triggers),
-      script: writeMapScript({ mapName: blueprint.title, triggers, ...libraries, ...(authored ? { uses: [...blueprintTriggerLibraries(authored)] } : {}) }),
-      names: triggerNameStrings(triggers),
-    };
+    model.addConcepts(triggers, { mapName: blueprint.title, ...libraries, ...(authored ? { uses: MapTriggers.librariesOf(authored) } : {}) });
     // The Blueprint's own triggers go in beside the compile's, among the Kept elements they may name (ADR-0026).
-    // A hold on a Blueprint trigger (one converted from Kept) switches its start off in its body, as applyKeptHolds does a Kept one's (ADR-0014).
-    const withAuthored = authored ? compileBlueprintTriggers({ ...authored, triggers: holdBlueprintTriggers(authored.triggers, keptHolds(resolved)) }, generated, { ...libraries, ...(await keptTriggersOf(pkg, previousRecord)) }) : undefined;
-    if (withAuthored && authored) {
-      // Written where the package has them, a converted one in place of its Kept original, under the Equivalence Check.
-      operations.push({
-        kind: "place-triggers",
-        keys: [
-          ...authored.triggers.map(({ trigger }) => `Trigger/${trigger.id}`),
-          ...(authored.functions ?? []).map(({ fn }) => `FunctionDef/${fn.id}`),
-          ...(authored.comments ?? []).map(({ comment }) => `Comment/${comment.id}`),
-          ...(authored.variables ?? []).map((variable) => `Variable/${variable.id}`),
-          ...authored.folders.map((folder) => `Category/${folder.id}`),
-          ...(authored.presets ?? []).map(({ item }) => `Preset/${item.id}`),
-          ...(authored.records ?? []).map(({ item }) => `Structure/${item.id}`),
-          ...(authored.customScripts ?? []).map(({ item }) => `CustomScript/${item.id}`),
-        ],
-      });
-      for (const { kind, id, blocks } of withAuthored.converted) {
-        converts.push(`${kind}:${id}`);
-        for (const block of blocks) converts.push(`galaxy:MapScript.galaxy:${block}`);
-      }
+    // A hold on a Blueprint trigger (one converted from Kept) switches its start off in its body, as a hold does a Kept one's in the package (ADR-0014).
+    const withAuthored = authored ? model.addAuthored({ ...authored, triggers: holdBlueprintTriggers(authored.triggers, keptHolds(resolved)) }, { ...libraries, ...(previousRecord ? { record: previousRecord } : {}) }) : undefined;
+    // Written where the package has them, a converted one in place of its Kept original, under the Equivalence Check.
+    for (const { kind, id, blocks } of withAuthored?.converted ?? []) {
+      converts.push(`${kind}:${id}`);
+      for (const block of blocks) converts.push(`galaxy:MapScript.galaxy:${block}`);
     }
-    operations.push({ kind: "write", file: "Triggers", content: withAuthored?.triggers ?? generated.triggers, as: "triggers" });
-    operations.push({ kind: "write", file: "MapScript.galaxy", content: withAuthored?.script ?? generated.script, as: "mapscript" });
+    const compiled = model.compiled()!;
+    operations.push({ kind: "write", file: "Triggers", content: compiled.triggers, as: "triggers" });
+    operations.push({ kind: "write", file: "MapScript.galaxy", content: compiled.script, as: "mapscript" });
     // Core's game strings, beside the Mechanics' (the missionData section's), by key.
     catalogs.addStrings(
       GAME_STRINGS,
@@ -122,7 +106,7 @@ export async function triggersSection(input: TriggersInput, plan: OwnershipPlan,
       },
       "the Mission's name and triggers",
     );
-    operations.push({ kind: "write", file: TRIGGER_STRINGS, content: writeStringsFile({ ...generated.names, ...withAuthored?.triggerStrings }), as: "strings" });
+    operations.push({ kind: "write", file: TRIGGER_STRINGS, content: writeStringsFile({ ...model.conceptNames(), ...withAuthored?.triggerStrings }), as: "strings" });
     // A Blueprint trigger's words in another locale's GameStrings.
     for (const [file, strings] of Object.entries(withAuthored?.gameStrings ?? {})) if (file !== GAME_STRINGS) operations.push({ kind: "write", file, content: writeStringsFile(strings), as: "strings" });
   }
@@ -135,14 +119,13 @@ export async function triggersSection(input: TriggersInput, plan: OwnershipPlan,
   if (input.builds && anyHoldInPackage) {
     const holdsRefusal = plan.holdsRefusal(pkg.has("Triggers"));
     if (holdsRefusal) throw new Error(holdsRefusal);
-    const names = triggerStringNames((await pkg.text(TRIGGER_STRINGS)) ?? "");
-    const held = applyKeptHolds((await pkg.text("Triggers"))!, (await pkg.text("MapScript.galaxy"))!, names, holds, previousHolds, previousRecord ? recordedIds(previousRecord, "trigger") : new Set(), blueprintTriggers);
     // Merged with the Compiled triggers when there are any; written as they are when the compile writes none.
-    operations.push({ kind: "amend-kept", file: "Triggers", change: () => held.triggers, merged: true });
-    operations.push({ kind: "amend-kept", file: "MapScript.galaxy", change: () => held.script, merged: true });
-    entries.push(...held.entries);
-    warnings.push(...held.notes);
+    const result = model.hold(holds, { previous: previousHolds, compiled: previousRecord ? recordedIds(previousRecord, "trigger") : new Set(), blueprint: blueprintTriggers });
+    held = true;
+    entries.push(...result.entries);
+    warnings.push(...result.notes);
   }
+  if (input.writes || held) operations.push({ kind: "map-triggers", triggers: model });
 
   if (input.writes && !override) warnings.push(...waveWarnings(blueprint), ...revealWarnings(blueprint), ...beatOrderWarnings(blueprint), ...boundsWarnings(blueprint), ...buildMechanicWarnings(blueprint));
   if (input.writes && plan.besideKept && blueprint.mechanics.length > 0) {
@@ -161,16 +144,6 @@ export async function triggersSection(input: TriggersInput, plan: OwnershipPlan,
         ]
       : [],
   };
-}
-
-/**
- * The package's Triggers the Blueprint's own triggers are compiled beside, with its names and the
- * previous compile's items in it, which aren't Kept: none on a first compile, which writes the file whole.
- */
-async function keptTriggersOf(pkg: PackageView, record: CompileRecord | undefined): Promise<{ readonly kept?: KeptTriggers }> {
-  const triggers = record ? await pkg.text("Triggers") : undefined;
-  if (!record || triggers === undefined) return {};
-  return { kept: { triggers, names: triggerStringNames((await pkg.text(TRIGGER_STRINGS)) ?? ""), compiled: recordedItemKeys(record.entries) } };
 }
 
 export type StockTriggersInput = {
@@ -193,11 +166,16 @@ export function stockTriggersSection(input: StockTriggersInput): SectionResult {
   const { triggers } = input;
   const catalogs = new MapCatalogs();
   catalogs.addStrings(GAME_STRINGS, { ...input.nameStrings, ...triggerTextStrings(triggers) }, input.by);
+  // A new package: nothing Kept beside it.
+  const model = MapTriggers.of({});
+  model.addConcepts(triggers, { mapName: input.mapName });
+  const compiled = model.compiled()!;
   return {
     operations: [
-      { kind: "write", file: "Triggers", content: writeTriggersXml(triggers), as: "triggers" },
-      { kind: "write", file: "MapScript.galaxy", content: writeMapScript({ mapName: input.mapName, triggers }), as: "mapscript" },
-      { kind: "write", file: TRIGGER_STRINGS, content: writeStringsFile(triggerNameStrings(triggers)), as: "strings" },
+      { kind: "write", file: "Triggers", content: compiled.triggers, as: "triggers" },
+      { kind: "write", file: "MapScript.galaxy", content: compiled.script, as: "mapscript" },
+      { kind: "write", file: TRIGGER_STRINGS, content: writeStringsFile(model.conceptNames()), as: "strings" },
+      { kind: "map-triggers", triggers: model },
     ],
     catalogs,
     components: [

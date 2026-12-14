@@ -118,16 +118,4 @@ export function cutsceneLineElements(xml: string): { readonly driven: CutsceneLi
 export const gameDataEntries = (xml: string): { readonly type: string; readonly id: string; readonly index: number }[] =>
   [...xml.matchAll(/^[ \t]*<(C\w+)\s[^>]*?\bid="([^"]+)"/gm)].map((match) => ({ type: match[1]!, id: match[2]!, index: match.index! }));
 
-/**
- * The Editor's names from TriggerStrings, by `<Type>:<Id>` (Trigger/Name/<Id>, Variable/Name/<Id>,
- * Category, FunctionDef, Structure, Preset …). The Editor starts the file with a byte-order mark,
- * sometimes two.
- */
-export function triggerStringNames(strings: string): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const match of strings.replace(/^\uFEFF+/, "").matchAll(/^(\w+)\/Name\/([0-9A-F]{8})=([^\r\n]*)/gm)) names.set(`${match[1]}:${match[2]}`, match[3]!);
-  return names;
-}
-
-/** An element's `<Identifier>`, which names it in Galaxy in place of its name. */
-export const elementIdentifier = (elementBody: string): string | undefined => /<Identifier>([^<]*)<\/Identifier>/.exec(elementBody)?.[1];
+export { triggerStringNames } from "../triggers/trigger-script-names.js";
