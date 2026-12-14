@@ -6,19 +6,20 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { EffectShot } from "../../src/capture/effect-tour.js";
+import type { EffectCue, EffectShot } from "../../src/capture/effect-tour.js";
 import { parseVideoStops } from "../../src/capture/capture-tour-run.js";
-import { BASE_AFTER_CUE, brightScores, changeScores, cutEffect, effectCut, effectSegments, joinedPlace, pickPeaks, recordingTime, spansUntil, trimToTrail } from "../../src/capture/effect-video.js";
+import { BASE_AFTER_CUE, brightScores, changeScores, cutEffect, effectCut, effectSegments, joinedPlace, pickPeaks, recordingTime, spansUntil, trimToTrail, wholeCut } from "../../src/capture/effect-video.js";
 
 const shot = (stop: number, effect: number, label: EffectShot["label"]): EffectShot => ({ stop, effect, file: `Assets/Effects/E${effect}.m3`, label });
+const cue = (n: number, effect: number, event: EffectCue["event"]): EffectCue => ({ cue: n, effect, event });
 
 describe("effectSegments", () => {
   const shots = [shot(1, 0, "birth"), shot(2, 0, "stand"), shot(3, 0, "moving"), shot(4, 0, "after-destroy"), shot(5, 1, "stand"), shot(6, 1, "after-destroy")];
 
-  it("bases each effect just after its Cue, searches up to its stand frame, and clips to the next effect", () => {
+  it("bases each effect just after its reset Cue, searches up to its stand frame, and ends at the next effect's reset Cue", () => {
     const timeline = parseVideoStops("c1 2\n1 3\n2 5\n3 8\n4 10\nc2 13\n5 14\n6 16\n");
     const [first, second] = effectSegments(shots, timeline, 1.5);
-    expect(first).toEqual({ effect: 0, base: 2 + BASE_AFTER_CUE, searchEnd: 5, end: 13 + BASE_AFTER_CUE });
+    expect(first).toEqual({ effect: 0, base: 2 + BASE_AFTER_CUE, searchEnd: 5, end: 13 });
     // The last effect's clip runs past its last stop by the frame's hold.
     expect(second).toEqual({ effect: 1, base: 13 + BASE_AFTER_CUE, searchEnd: 14, end: 16 + 1.5 });
   });
@@ -41,55 +42,66 @@ describe("effectSegments", () => {
 
 describe("effectCut", () => {
   // A missile filmed as the tour films one (batch-04's PhoenixMissile): Birth 0.067 s, a looping
-  // Stand, a 2 s fast move and a 0.667 s Death; the stops as the host noted them.
+  // Stand, a 2 s fast move and a 0.667 s Death; its reset Cue (c20), its events' Cues and its stops as the watch noted them.
   const missile = { birth: 0.03, standShot: 0.5, standLoops: true, move: 2, death: 0.33, fast: true };
   const shots = [shot(70, 19, "birth"), shot(71, 19, "stand"), shot(72, 19, "moving"), shot(73, 19, "after-destroy"), shot(74, 19, "death")];
-  const timeline = parseVideoStops("c20 238.132\n70 239.585\n71 241.766\n72 245.224\n73 247.482\n74 251.344\nc21 252.861\n");
+  const cues = [cue(201, 19, "attach"), cue(202, 19, "move-start"), cue(203, 19, "move-end"), cue(204, 19, "destroy"), cue(205, 19, "death")];
+  const timeline = parseVideoStops("c20 238.132\nc201 239.15\n70 239.585\n71 241.766\nc202 243.3\nc203 245.3\n72 245.6\nc204 247.1\n73 247.85\nc205 250.1\n74 250.7\n");
   const [segment] = effectSegments(shots, timeline, 1.5);
 
-  it("keeps the attach, the move, the Destroy and the Death, and drops the holds between", () => {
-    const cut = effectCut(segment!, shots, missile, timeline, 1.5);
+  it("keeps the attach, the move, the Destroy and the Death, each from just before its Cue, and drops the holds between", () => {
+    const cut = effectCut(segment!, cues, missile, timeline);
     expect(cut.spans.map((span) => span.parts)).toEqual([["attach"], ["move"], ["destroy"], ["death"]]);
     const [attach, move, destroy, death] = cut.spans;
-    // From the bare pad to 0.8 s into Stand, the effect attached 0.8 s after the base.
-    expect(attach!.from).toBeCloseTo(238.332);
-    expect(attach!.to).toBeCloseTo(238.332 + 0.8 + 0.06 + 0.8);
-    // The move ended a frame's wait before its stop; it began a hold after the stand frame or 2 s before it ended, whichever is earlier.
-    expect(move!.to).toBeCloseTo(245.224 - 0.25 + 0.3);
-    expect(move!.from).toBeCloseTo(245.224 - 0.25 - 2 - 0.55);
-    expect(destroy!.from).toBeCloseTo(247.482 - 0.75 - 0.55);
-    expect(destroy!.to).toBeCloseTo(247.482 - 0.75 + 1.25);
-    expect(death!.from).toBeCloseTo(251.344 - 0.25 - 0.33 - 0.55);
-    const seconds = cut.spans.reduce((sum, span) => sum + span.to - span.from, 0);
-    expect(seconds).toBeLessThan((segment!.end - segment!.base) / 1.8);
+    // From half a second of bare pad before the attach to 0.8 s into Stand, past the 0.06 s Birth.
+    expect(attach!.from).toBeCloseTo(238.65);
+    expect(attach!.to).toBeCloseTo(240.01);
+    // The move, from a quarter second before its start's Cue to 0.3 s after its end's.
+    expect(move!.from).toBeCloseTo(243.05);
+    expect(move!.to).toBeCloseTo(245.6);
+    // The Destroy and what lingers 1.25 s after it.
+    expect(destroy!.from).toBeCloseTo(246.85);
+    expect(destroy!.to).toBeCloseTo(248.35);
+    // The 0.66 s Death and 0.3 s after it.
+    expect(death!.from).toBeCloseTo(249.85);
+    expect(death!.to).toBeCloseTo(251.06);
     // A missile's frames are searched through its move, where its trail is.
     expect(cut.searchEnd).toBeCloseTo(move!.to);
     expect(cut.trail).toEqual(move);
   });
 
   it("searches the rest only up to the stand frame, with no trail", () => {
-    const cut = effectCut(segment!, shots, { ...missile, fast: false }, timeline, 1.5);
+    const cut = effectCut(segment!, cues, { ...missile, fast: false }, timeline);
     expect(cut.searchEnd).toBe(241.766);
     expect(cut.trail).toBeUndefined();
   });
 
-  it("reckons a stop the recording missed on from the frame before", () => {
-    const missing = parseVideoStops("c20 238.132\n70 239.585\n71 241.766\n73 247.482\n74 251.344\nc21 252.861\n");
-    const cut = effectCut(effectSegments(shots, missing, 1.5)[0]!, shots, missile, missing, 1.5);
-    // The moving stop, reckoned: the stand frame, its hold, the move and a frame's wait.
-    expect(cut.spans[1]!.to).toBeCloseTo(241.766 + 1.5 + 2 + 0.25 - 0.25 + 0.3);
+  it("ends a move whose end's Cue the watch missed the plan's move after its start, and leaves out an event whose Cue it missed", () => {
+    const missed = parseVideoStops("c20 238.132\nc201 239.15\n70 239.585\n71 241.766\nc202 243.3\n72 245.6\n73 247.85\nc205 250.1\n74 250.7\n");
+    const cut = effectCut(effectSegments(shots, missed, 1.5)[0]!, cues, missile, missed);
+    expect(cut.spans.map((span) => span.parts)).toEqual([["attach"], ["move"], ["death"]]);
+    expect(cut.spans[1]!.to).toBeCloseTo(245.6);
+  });
+
+  it("keeps the whole segment for a recording without the events' Cues, made before the tour Cued them", () => {
+    const old = parseVideoStops("c20 238.132\n70 239.585\n71 241.766\n72 245.224\n73 247.482\n74 251.344\nc21 252.861\n");
+    const [placed] = effectSegments(shots, old, 1.5);
+    expect(effectCut(placed!, cues, missile, old)).toEqual(wholeCut(placed!));
   });
 
   it("keeps all of a Stand that plays once, joins windows that touch, and ends a long Death before the next reset", () => {
     const once = { birth: 0, standShot: 1.5, standLoops: false, move: 0, death: 4, fast: false };
-    const own = [shot(1, 0, "stand"), shot(2, 0, "after-destroy"), shot(3, 0, "death")];
-    const stops = parseVideoStops("c1 10\n1 12.6\n2 14.9\n3 25\nc2 27\n");
-    const cut = effectCut(effectSegments(own, stops, 1.5)[0]!, own, once, stops, 1.5);
+    const own = [shot(1, 0, "stand"), shot(2, 0, "after-destroy"), shot(3, 0, "death"), shot(4, 1, "stand")];
+    const events = [cue(3, 0, "attach"), cue(4, 0, "destroy"), cue(5, 0, "death")];
+    const stops = parseVideoStops("c1 10\nc3 11\n1 12.6\nc4 14.2\n2 14.9\nc5 22\n3 26.25\nc2 27.7\n4 29\n");
+    const cut = effectCut(effectSegments(own, stops, 1.5)[0]!, events, once, stops);
     // The 3 s Stand runs into the Destroy's window: one span.
     expect(cut.spans.map((span) => span.parts)).toEqual([["attach", "destroy"], ["death"]]);
-    expect(cut.spans[0]!.to).toBeCloseTo(14.9 - 0.75 + 1.25);
-    // An 8 s Death is cut at its frame's hold, less the most the stop was noted late.
-    expect(cut.spans[1]!.to).toBeCloseTo(25 + 1.5 - 0.45);
+    expect(cut.spans[0]!.from).toBeCloseTo(10.5);
+    expect(cut.spans[0]!.to).toBeCloseTo(15.45);
+    // An 8 s Death is cut a quarter second before the next effect's reset Cue, as the copy is removed.
+    expect(cut.spans[1]!.from).toBeCloseTo(21.75);
+    expect(cut.spans[1]!.to).toBeCloseTo(27.45);
   });
 });
 
@@ -163,42 +175,57 @@ describe("brightScores", () => {
   });
 });
 
-// The clip is encoded with VideoToolbox, which only a Mac has.
-const hasVideoToolbox = (() => {
+// The clip is encoded with VideoToolbox where ffmpeg has it (a Mac), else libx265; the recordings
+// it's cut from are made with libx264. CI's ffmpeg has them on every platform, so there the cuts
+// always run: a missing encoder fails rather than skips them.
+const canCut = (() => {
+  if (process.env["CI"]) return true;
   try {
-    return process.platform === "darwin" && execFileSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" }).includes("hevc_videotoolbox");
+    const encoders = execFileSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" });
+    return (encoders.includes("hevc_videotoolbox") || encoders.includes("libx265")) && encoders.includes("libx264");
   } catch {
     return false;
   }
 })();
 
+/** A test recording `seconds` long at the recorder's size. */
+const record = (video: string, seconds: number) =>
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", String(seconds), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video]);
+
+// ffprobe ends its lines in CRLF on Windows: the probes read them as LF.
+const probe = (...args: string[]) => execFileSync("ffprobe", ["-v", "error", ...args], { encoding: "utf8" }).replace(/\r\n/g, "\n");
+
+// libx265 at 1600x900 on a CI machine with no hardware encoder: far past the default.
+const FFMPEG_TIMEOUT = 120_000;
+
 describe("cutEffect", () => {
-  it.skipIf(!hasVideoToolbox)("cuts the clip at the recording's size, as HEVC, from the base to the end", async () => {
+  it.skipIf(!canCut)("cuts the clip at the recording's size, as HEVC, from the base to the end", { timeout: FFMPEG_TIMEOUT }, async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cut-effect-"));
     try {
       const video = path.join(dir, "video.mp4");
-      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "4", "-c:v", "hevc_videotoolbox", "-tag:v", "hvc1", video]);
+      record(video, 4);
       const result = await cutEffect(video, { effect: 0, base: 1, searchEnd: 2, end: 3 }, dir, "0001");
-      const probe = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "default=nw=1", result.clip], { encoding: "utf8" });
-      expect(probe).toMatch(/codec_name=hevc\nwidth=1600\nheight=900/);
-      expect(Number(/duration=([0-9.]+)/.exec(probe)![1])).toBeCloseTo(2, 1);
+      const probed = probe("-select_streams", "v", "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "default=nw=1", result.clip);
+      expect(probed).toMatch(/codec_name=hevc\nwidth=1600\nheight=900/);
+      expect(Number(/duration=([0-9.]+)/.exec(probed)![1])).toBeCloseTo(2, 1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
 
-  it.skipIf(!hasVideoToolbox)("joins the cut's spans into one clip, and times each picked frame into it", async () => {
+  it.skipIf(!canCut)("joins the cut's spans into one clip, and times each picked frame into it", { timeout: FFMPEG_TIMEOUT }, async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cut-effect-"));
     try {
       const video = path.join(dir, "video.mp4");
-      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "6", "-c:v", "hevc_videotoolbox", "-tag:v", "hvc1", video]);
+      record(video, 6);
       const spans = [
         { parts: ["attach" as const], from: 0.5, to: 1.5 },
         { parts: ["move" as const], from: 3, to: 4.5 },
       ];
-      const result = await cutEffect(video, { effect: 0, base: 0.5, searchEnd: 1, end: 5.5 }, dir, "0001", { spans, searchEnd: 4.5, trail: spans[1] }, { nice: true });
-      const probe = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1", result.clip], { encoding: "utf8" });
-      expect(Number(/duration=([0-9.]+)/.exec(probe)![1])).toBeCloseTo(2.5, 1);
+      // Niced where there's a nice to run it under.
+      const result = await cutEffect(video, { effect: 0, base: 0.5, searchEnd: 1, end: 5.5 }, dir, "0001", { spans, searchEnd: 4.5, trail: spans[1] }, { nice: process.platform !== "win32" });
+      const probed = probe("-show_entries", "format=duration", "-of", "default=nw=1", result.clip);
+      expect(Number(/duration=([0-9.]+)/.exec(probed)![1])).toBeCloseTo(2.5, 1);
       expect(result.spans).toEqual(spans);
       for (const peak of result.peaks) expect(peak.seconds).toBeLessThan(2.5);
     } finally {

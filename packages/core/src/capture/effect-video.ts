@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { VideoTimeline } from "./capture-tour-run.js";
-import type { EffectPlan, EffectShot, EffectShotLabel } from "./effect-tour.js";
+import type { EffectCue, EffectEvent, EffectPlan, EffectShot } from "./effect-tour.js";
 import { cutLimits, type CutOptions, encodeClip, joinFilter, runFfmpeg } from "./video-cut.js";
 
 export { CLIP_QUALITY, type CutOptions } from "./video-cut.js";
@@ -42,12 +42,12 @@ const RESET_WAIT = 0.5;
  * no previous one: its base is `leadIn(effect)` seconds before its first stop, the time the tour
  * spends from the attach to that frame, plus half the reset wait. The search ends at its stand
  * frame's stop (the host moves only after it), else its last stop; the clip ends at the next
- * effect's base, or `hold` after its own last stop. An effect with no
+ * effect's reset Cue (its base, without Cues), or `hold` after its own last stop. An effect with no
  * timed stop has no segment.
  */
 export function effectSegments(shots: readonly EffectShot[], timeline: VideoTimeline, hold: number, leadIn: (effect: number) => number = () => 4): EffectSegment[] {
   const effects = [...new Set(shots.map((shot) => shot.effect))].sort((a, b) => a - b);
-  const placed: { effect: number; base: number; searchEnd: number; last: number }[] = [];
+  const placed: { effect: number; base: number; reset: number | undefined; searchEnd: number; last: number }[] = [];
   let previousLast: number | undefined;
   for (const effect of effects) {
     const timed = shots.filter((shot) => shot.effect === effect && timeline.stops.has(shot.stop));
@@ -66,12 +66,12 @@ export function effectSegments(shots: readonly EffectShot[], timeline: VideoTime
           ? previousLast + hold + RESET_WAIT / 2
           : first - leadIn(effect) - RESET_WAIT / 2;
     const stand = timeline.stops.get(timed.find((shot) => shot.label === "stand")?.stop ?? -1);
-    placed.push({ effect, base: Math.max(0, Math.min(base, first)), searchEnd: stand ?? last, last });
+    placed.push({ effect, base: Math.max(0, Math.min(base, first)), reset: cue, searchEnd: stand ?? last, last });
     previousLast = last;
   }
   return placed.map((each, n) => {
     const next = placed[n + 1];
-    const end = next && next.effect === each.effect + 1 ? next.base : each.last + hold;
+    const end = next && next.effect === each.effect + 1 ? (next.reset ?? next.base) : each.last + hold;
     return { effect: each.effect, base: each.base, searchEnd: Math.max(each.base, each.searchEnd), end: Math.max(each.searchEnd, end) };
   });
 }
@@ -92,85 +92,61 @@ export type EffectCut = { readonly spans: readonly ClipSpan[]; readonly searchEn
 /** The whole segment as one span, searched to its searchEnd: the cut before phases. */
 export const wholeCut = (segment: EffectSegment): EffectCut => ({ spans: [{ parts: ["attach", "move", "destroy", "death"], from: segment.base, to: segment.end }], searchEnd: segment.searchEnd });
 
-/** The tour's wait before it saves a frame's stop (FxTour_Shot), in real seconds. */
-const SHOT_WAIT = 0.25;
-/** The effect is attached a second after its Cue (FxTour_Reset), so this long after its base. */
-const ATTACH_AFTER_BASE = 1 - BASE_AFTER_CUE;
-/** How long after a plain Destroy the after-destroy frame is taken (FxTour_Film's wait), in game seconds. */
-const DESTROY_WAIT = 0.5;
-/** The death copy's wait after it is attached, past its Birth (FxTour_Film), in game seconds. */
-const DEATH_SETTLE = 0.75;
-/** The reset's wait on the bare pad when the tour is recorded (FxTour_Reset), in real seconds. */
-const RESET_WAIT_VIDEO = 1;
-/**
- * How late a Stop is noted at most: a Stop is the frame's moment plus up to this. The watch polls
- * every 0.1 s while recording (capture-tour.ts), but a pass that captures a frame, or runs the
- * Host Adapter's own work, takes longer; the value is kept from the effect tours it was measured
- * on, so their clips cut as before, until #240 times each event by its own Cue.
- */
-const NOTED_LATE = 0.45;
 /** How much of a looping Stand a clip keeps after Birth. */
 const STAND_KEEP = 0.8;
-/** How long a clip keeps before an event the stops place, past NOTED_LATE, and after one ends. */
-const LEAD = 0.1;
+/**
+ * How long a clip keeps before an event's Cue, and after the event ends. A Cue is noted up to a
+ * poll late (0.1 s while recording, capture-tour.ts), more when a pass runs long, so a span opens
+ * LEAD before it; and a long Death ends LEAD before the next effect's reset Cue, as its copy is
+ * removed then.
+ */
+const LEAD = 0.25;
 const TAIL = 0.3;
-/** How long a clip keeps after a plain Destroy: the after-destroy frame is 0.75 s in, lingering particles a little longer. */
+/**
+ * How much bare pad a clip opens on before the attach's Cue: the frame the picks are scored
+ * against, so it has to be bare even when the Cue is noted late. The tour waits a second on the
+ * bare pad before the attach when it records (FxTour_Reset).
+ */
+const BARE_LEAD = 0.5;
+/** How long a clip keeps after a plain Destroy, for particles that linger. */
 const DESTROY_KEEP = 1.25;
 
 /**
- * The phases of one effect's clip, from the tour's script (effectTourScript) and the stops it was
- * filmed at: the attach and Birth, then STAND_KEEP of a looping Stand (all of one that plays once);
- * the whole move; the Destroy and what lingers after it; the Death. The holds between, where the
- * stills are taken and little moves, are dropped. Each event's time is reckoned back from the stop
- * of the frame that follows it (the frame's wait, from `plan`), and a window opens NOTED_LATE early
- * since a Stop is noted late; a stop missing from the recording is reckoned on from the one
- * before. The attach window opens at the base, the frame known to show the bare pad. Windows that
- * touch are joined, and none leaves the segment or runs into the next reset. Game seconds are taken as real ones, as Test
- * Document runs them. A missile's or ribbon model's frames are searched through its move, where its
- * trail is; others' up to the stand frame, as before.
+ * The phases of one effect's clip, each from the Cue the tour saved just before its event
+ * (effectTourScript, batch `cues`): the attach and Birth, then STAND_KEEP of a looping Stand (all
+ * of one that plays once); the whole move, from its start's Cue to its end's; the Destroy and what
+ * lingers after it; the Death. The holds between, where the stills are taken and little moves, are
+ * dropped. Each span opens LEAD before its Cue (BARE_LEAD for the attach) and ends TAIL after its
+ * event; how long an animation runs comes from `plan`, its game seconds taken as real ones, as
+ * Test Document runs them. A move whose end's Cue is missing ends `plan.move` after its start; an
+ * event whose Cue is missing is left out. Without the attach's Cue (a recording made before the
+ * tour Cued each event) the clip is the whole segment. Windows that touch are joined, and none
+ * leaves the segment. A missile's or ribbon model's frames are searched through its move, where its
+ * trail is; others' up to the stand frame.
  */
-export function effectCut(segment: EffectSegment, shots: readonly EffectShot[], plan: Pick<EffectPlan, "birth" | "standShot" | "standLoops" | "move" | "death" | "fast">, timeline: VideoTimeline, hold: number): EffectCut {
-  const own = shots.filter((shot) => shot.effect === segment.effect).sort((a, b) => a.stop - b.stop);
-  const attach = segment.base + ATTACH_AFTER_BASE;
-  // Each frame's stop: as noted, else reckoned on from the frame before.
-  const at = new Map<EffectShotLabel, number>();
-  let previous: { label: EffectShotLabel; time: number } | undefined;
-  for (const shot of own) {
-    const gap = (from: EffectShotLabel | undefined): number => {
-      if (shot.label === "birth") return plan.birth + SHOT_WAIT;
-      if (shot.label === "stand") return from === "birth" ? hold + plan.birth + plan.standShot + SHOT_WAIT : plan.standShot + SHOT_WAIT;
-      if (shot.label === "moving") return hold + plan.move + SHOT_WAIT;
-      if (shot.label === "after-destroy") return hold + DESTROY_WAIT + SHOT_WAIT;
-      return hold + RESET_WAIT_VIDEO + 2 * plan.birth + DEATH_SETTLE + plan.death + SHOT_WAIT;
-    };
-    const time = timeline.stops.get(shot.stop) ?? (previous ? previous.time : attach) + gap(previous?.label);
-    at.set(shot.label, time);
-    previous = { label: shot.label, time };
+export function effectCut(segment: EffectSegment, cues: readonly EffectCue[], plan: Pick<EffectPlan, "birth" | "standShot" | "standLoops" | "move" | "death" | "fast">, timeline: VideoTimeline): EffectCut {
+  const at = new Map<EffectEvent, number>();
+  for (const each of cues) {
+    const time = each.effect === segment.effect ? timeline.cues.get(each.cue) : undefined;
+    if (time !== undefined) at.set(each.event, time);
   }
+  const attach = at.get("attach");
+  if (attach === undefined) return wholeCut(segment);
   const windows: ClipSpan[] = [];
   const keep = plan.standLoops ? STAND_KEEP : Math.max(STAND_KEEP, 2 * plan.standShot + TAIL);
-  windows.push({ parts: ["attach"], from: segment.base, to: attach + 2 * plan.birth + keep });
-  const stand = at.get("stand");
-  const moving = at.get("moving");
+  windows.push({ parts: ["attach"], from: attach - BARE_LEAD, to: attach + 2 * plan.birth + keep });
+  const started = at.get("move-start");
   let trail: ClipSpan | undefined;
-  if (plan.move > 0 && moving !== undefined) {
-    const stopped = moving - SHOT_WAIT;
-    const started = Math.min(stopped - plan.move, stand !== undefined ? stand + hold : Infinity);
-    trail = { parts: ["move"], from: started - NOTED_LATE - LEAD, to: stopped + TAIL };
+  if (plan.move > 0 && started !== undefined) {
+    trail = { parts: ["move"], from: started - LEAD, to: (at.get("move-end") ?? started + plan.move) + TAIL };
     windows.push(trail);
   }
-  const afterDestroy = at.get("after-destroy");
-  if (afterDestroy !== undefined) {
-    const destroyed = afterDestroy - SHOT_WAIT - DESTROY_WAIT;
-    windows.push({ parts: ["destroy"], from: destroyed - NOTED_LATE - LEAD, to: destroyed + DESTROY_KEEP });
-  }
-  const death = at.get("death");
-  if (plan.death > 0 && death !== undefined) {
-    const dies = death - SHOT_WAIT - plan.death;
-    // The copy is removed and the pad reset (the camera with it) a hold after the death frame, a
-    // long Death cut short: the window ends before then, however late the stop was noted.
-    windows.push({ parts: ["death"], from: dies - NOTED_LATE - LEAD, to: Math.min(dies + 2 * plan.death + TAIL, death + hold - NOTED_LATE) });
-  }
+  const destroyed = at.get("destroy");
+  if (destroyed !== undefined) windows.push({ parts: ["destroy"], from: destroyed - LEAD, to: destroyed + DESTROY_KEEP });
+  const dies = at.get("death");
+  // The copy is removed and the next effect's pad reset a hold after the death frame, a long Death
+  // cut short: the window ends before that reset's Cue.
+  if (plan.death > 0 && dies !== undefined) windows.push({ parts: ["death"], from: dies - LEAD, to: Math.min(dies + 2 * plan.death + TAIL, segment.end - LEAD) });
   const spans: ClipSpan[] = [];
   for (const window of windows
     .map((each) => ({ ...each, from: Math.max(segment.base, each.from), to: Math.min(segment.end, each.to) }))

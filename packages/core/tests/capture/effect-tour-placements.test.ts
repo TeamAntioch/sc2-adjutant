@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { folderPlacements } from "../../src/cli/effect-tour.js";
+import { folderPlacements } from "../../src/capture/effect-tour.js";
 
 describe("folderPlacements", () => {
   const models = ["Assets/Effects/A/A.m3", "Assets/Effects/B/B.m3"];

@@ -1,16 +1,16 @@
-// What the effect tour leaves when a clip can't be cut (cli/effect-tour.ts and cutEffect): no partial
-// file, a batch a re-run cuts again, the clip named at the end and a failing exit code. ffmpeg is a
-// stand-in that stops part way through the clips named in FAKE_FFMPEG_FAIL.
+// Cutting a filmed effect tour's batches (capture/effect-tour.ts and cutEffect): each clip cut by
+// the Cues its batch's manifest lists, and what a clip that can't be cut leaves: no partial file, a
+// batch a re-run cuts again, and the clip among the run's failures. ffmpeg is a stand-in that stops
+// part way through the clips named in FAKE_FFMPEG_FAIL.
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { planEffectBatch, type TourEffect } from "../../src/capture/effect-tour.js";
+import { captureBatches, failureLines, pickBatches, planEffectBatch, recutBatches, type RunFailures, type TourEffect } from "../../src/capture/effect-tour.js";
 import { cutEffect } from "../../src/capture/effect-video.js";
-import { captureBatches, pick, recut, type RunFailures } from "../../src/cli/effect-tour.js";
 
 // It lists VideoToolbox among its encoders, for the cutter to pick. The probe gets a black frame and
 // a white one, so each effect has one picked frame; a clip gets half its bytes, then the rest unless
@@ -40,25 +40,33 @@ esac
 
 const effect = (file: string): TourEffect => ({ file, sequences: [{ name: "Stand", durationMs: 2000, moveSpeed: 0, looping: true }], min: [-1, -1, 0], max: [1, 1, 2] });
 
-describe.skipIf(process.platform === "win32")("an effect tour with a clip that can't be cut", () => {
+type Manifest = { cuts: { effect: number; spans: { parts: string[]; from: number; to: number }[] }[]; failedCuts?: number[] };
+
+describe.skipIf(process.platform === "win32")("cutting an effect tour's batches", () => {
   let root: string;
   let tour: string;
   let out: string;
-  let errors: string[];
   const oldPath = process.env["PATH"];
+  const quiet = { log: () => {} };
 
-  /** A filmed batch of three effects. */
-  const filmBatch = async (name: string) => {
+  /**
+   * A filmed batch of three effects, 30 s apart: each reset Cued at 1 s into its 30, its frames
+   * from 4 s. With `cued`, its manifest lists the events' Cues and its timeline has them: the attach
+   * at 2 s, the move from 6 s to 7 s, the Destroy at 9 s.
+   */
+  const filmBatch = async (name: string, cued = false) => {
     const dir = path.join(tour, name);
     const batch = planEffectBatch(["A", "B", "C"].map((each) => effect(`Assets/Effects/${each}.m3`)));
     await mkdir(path.join(dir, "frames"), { recursive: true });
     await writeFile(path.join(dir, "frames", "video.mp4"), "recording");
-    const cues = [0, 1, 2].map((n) => `c${n + 1} ${n * 30 + 1}`);
-    await writeFile(path.join(dir, "frames", "video-stops.txt"), [...cues, ...batch.shots.map((shot, n) => `${shot.stop} ${shot.effect * 30 + 4 + (n % 5)}`)].join("\n"));
-    await writeFile(path.join(dir, "manifest.json"), JSON.stringify({ batch: Number(name.slice(6)), map: "none.SC2Map", effects: batch.effects, shots: batch.shots, seconds: 90 }));
+    const resets = [0, 1, 2].map((n) => `c${n + 1} ${n * 30 + 1}`);
+    const at = { attach: 2, "move-start": 6, "move-end": 7, destroy: 9, death: 0 };
+    const events = cued ? batch.cues.map((cue) => `c${cue.cue} ${cue.effect * 30 + at[cue.event]}`) : [];
+    await writeFile(path.join(dir, "frames", "video-stops.txt"), [...resets, ...events, ...batch.shots.map((shot, n) => `${shot.stop} ${shot.effect * 30 + 4 + (n % 5)}`)].join("\n"));
+    await writeFile(path.join(dir, "manifest.json"), JSON.stringify({ batch: Number(name.slice(6)), map: "none.SC2Map", effects: batch.effects, shots: batch.shots, seconds: 90, hold: 1.5, ...(cued ? { cues: batch.cues } : {}) }));
     await writeFile(path.join(dir, "index.html"), "filmed");
   };
-  const manifest = async (dir: string) => JSON.parse(await readFile(path.join(dir, "manifest.json"), "utf8")) as { cuts: { effect: number }[]; failedCuts?: number[] };
+  const manifest = async (dir: string) => JSON.parse(await readFile(path.join(dir, "manifest.json"), "utf8")) as Manifest;
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "effect-tour-cuts-"));
@@ -70,17 +78,33 @@ describe.skipIf(process.platform === "win32")("an effect tour with a clip that c
     await chmod(path.join(bin, "ffmpeg"), 0o755);
     process.env["PATH"] = `${bin}${path.delimiter}${oldPath}`;
     process.env["FAKE_FFMPEG_FAIL"] = "0002";
-    errors = [];
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation((line: unknown) => void errors.push(String(line)));
     await filmBatch("batch-01");
   });
   afterEach(async () => {
-    vi.restoreAllMocks();
     process.env["PATH"] = oldPath;
     delete process.env["FAKE_FFMPEG_FAIL"];
-    process.exitCode = undefined;
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("cuts each clip by the Cues its manifest lists: the attach, the move and the Destroy, without the holds", async () => {
+    process.env["FAKE_FFMPEG_FAIL"] = "";
+    await filmBatch("batch-02", true);
+    await recutBatches(tour, out, { from: 2, to: 2, jobs: 1, redo: false, ...quiet }, new Map());
+    const [first] = (await manifest(path.join(out, "batch-02"))).cuts;
+    // Half a second of bare pad before the attach to 0.8 s into Stand; the move from a quarter second before it starts to 0.3 s after; the Destroy and 1.25 s after.
+    expect(first!.spans).toEqual([
+      { parts: ["attach"], from: 1.5, to: 2.8 },
+      { parts: ["move"], from: 5.75, to: 7.3 },
+      { parts: ["destroy"], from: 8.75, to: 10.25 },
+    ]);
+  });
+
+  it("cuts a batch filmed before the tour Cued each event as whole segments, from its reset Cues", async () => {
+    process.env["FAKE_FFMPEG_FAIL"] = "";
+    await recutBatches(tour, out, { from: 1, to: 1, jobs: 1, redo: false, ...quiet }, new Map());
+    const cuts = (await manifest(path.join(out, "batch-01"))).cuts;
+    expect(cuts.map((cut) => cut.spans.map((span) => span.parts.length))).toEqual([[4], [4], [4]]);
+    expect(cuts[0]!.spans[0]).toMatchObject({ from: 1.2, to: 31 });
   });
 
   it("cutEffect rejects and leaves no clip, partial or peaks; a clip that was there already stays whole", async () => {
@@ -96,49 +120,51 @@ describe.skipIf(process.platform === "win32")("an effect tour with a clip that c
     expect(await readFile(path.join(out, "clips", "0002.mp4"), "utf8")).toBe("half and half");
   });
 
-  it("recut gives the batch no index, names the clip, exits 1, and cuts the batch again on a re-run", async () => {
+  it("recut gives the batch no index, lists the clip among the run's failures, and cuts the batch again on a re-run", async () => {
     await filmBatch("batch-02");
     process.env["FAKE_FFMPEG_FAIL"] = "0002";
-    await recut(tour, out, ["--jobs", "2"]);
+    let failures: RunFailures = new Map();
+    await recutBatches(tour, out, { from: 1, to: Infinity, jobs: 2, redo: false, ...quiet }, failures);
     const dir = path.join(out, "batch-01");
     expect((await readdir(path.join(dir, "clips"))).sort()).toEqual(["0001.mp4", "0003.mp4"]);
     expect(existsSync(path.join(dir, "index.html"))).toBe(false);
     expect((await manifest(dir)).failedCuts).toEqual([1]);
     expect((await manifest(dir)).cuts.map((each) => each.effect)).toEqual([0, 2]);
-    expect(errors.join("\n")).toMatch(/2 clips couldn't be cut; run the same recut again[^]*batch-01 effect 2: .*stalled[^]*batch-02 effect 2: .*stalled/);
-    expect(process.exitCode).toBe(1);
+    expect(failureLines(failures, "run the same recut again to cut their batches again").join("\n")).toMatch(/^2 clips couldn't be cut; run the same recut again[^]*batch-01 effect 2: .*stalled[^]*batch-02 effect 2: .*stalled/);
 
-    process.exitCode = undefined;
     process.env["FAKE_FFMPEG_FAIL"] = "";
-    await recut(tour, out, []);
+    failures = new Map();
+    await recutBatches(tour, out, { from: 1, to: Infinity, jobs: 1, redo: false, ...quiet }, failures);
     expect((await readdir(path.join(dir, "clips"))).sort()).toEqual(["0001.mp4", "0002.mp4", "0003.mp4"]);
     expect(existsSync(path.join(dir, "index.html"))).toBe(true);
     expect(await manifest(dir)).not.toHaveProperty("failedCuts");
-    expect(process.exitCode).toBeUndefined();
+    expect(failures.size).toBe(0);
+    expect(failureLines(failures, "again")).toEqual([]);
   });
 
   it("recut leaves a finished batch alone on a re-run", async () => {
     process.env["FAKE_FFMPEG_FAIL"] = "";
-    await recut(tour, out, []);
+    await recutBatches(tour, out, { from: 1, to: Infinity, jobs: 1, redo: false, ...quiet }, new Map());
     process.env["FAKE_FFMPEG_FAIL"] = "0002";
-    await recut(tour, out, []);
-    expect(process.exitCode).toBeUndefined();
+    const failures: RunFailures = new Map();
+    await recutBatches(tour, out, { from: 1, to: Infinity, jobs: 1, redo: false, ...quiet }, failures);
+    expect(failures.size).toBe(0);
     expect(existsSync(path.join(out, "batch-01", "clips", "0002.mp4"))).toBe(true);
   });
 
-  it("pick names the clip and exits 1, and keeps the index that says the batch was filmed", async () => {
-    await pick(tour, []);
+  it("pick lists the clip among the run's failures, and keeps the index that says the batch was filmed", async () => {
+    const failures: RunFailures = new Map();
+    await pickBatches(tour, { from: 1, to: Infinity, ...quiet }, failures);
     const dir = path.join(tour, "batch-01");
     expect((await readdir(path.join(dir, "clips"))).sort()).toEqual(["0001.mp4", "0003.mp4"]);
     expect((await manifest(dir)).failedCuts).toEqual([1]);
     expect(await readFile(path.join(dir, "index.html"), "utf8")).not.toContain("clips/0002.mp4");
-    expect(errors.join("\n")).toContain("batch-01 effect 2:");
-    expect(process.exitCode).toBe(1);
+    expect([...failures.get("batch-01")!].map((each) => each.effect)).toEqual([1]);
   });
 
   it("capture --video cuts a filmed batch's missing clips again from its recording, without filming it", async () => {
-    await pick(tour, []);
-    const settings = { from: 1, to: 1, freeze: false, video: true, redo: false, quitOtherGames: false };
+    await pickBatches(tour, { from: 1, to: Infinity, ...quiet }, new Map());
+    const settings = { from: 1, to: 1, freeze: false, video: true, redo: false, quitOtherGames: false, ...quiet };
     const noHost = undefined as unknown as Parameters<typeof captureBatches>[1];
     let failures: RunFailures = new Map();
     await captureBatches(tour, noHost, settings, failures);
