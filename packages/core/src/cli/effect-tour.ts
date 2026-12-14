@@ -57,6 +57,7 @@ import { fileURLToPath } from "node:url";
 import { cutEffect, effectCut, effectSegments, parseVideoStops, type ClipSpan, type CutOptions, type EffectVideoResult } from "../capture/effect-video.js";
 import { batchRange, DEFAULT_HOLD, effectModelData, effectTourScript, batchSeconds, EFFECT_TOUR_BANK, EFFECT_TOUR_INIT, EFFECT_TOUR_SCRIPT_ID, planEffectBatch, type EffectPlacement, type EffectShot, type EffectTourOptions, type HostSites, type TourEffect } from "../capture/effect-tour.js";
 import { hideErrorsDuringTest } from "../capture/capture-copy.js";
+import { VIDEO_STOPS_FILE } from "../capture/capture-tour.js";
 import { cutEach } from "../capture/video-cut.js";
 import { runBrokeredCapture } from "../capture/editor-broker-client.js";
 import { readM3Footprint } from "../catalog/m3-footprint.js";
@@ -414,7 +415,7 @@ async function batchHold(dir: string, manifest: Manifest): Promise<number> {
 async function cutBatch(dir: string, manifest: Manifest, outDir = dir, options: CutOptions & { readonly jobs?: number } = {}): Promise<BatchCuts> {
   const framesDir = path.join(dir, "frames");
   const video = path.join(framesDir, "video.mp4");
-  const stopsFile = path.join(framesDir, "video-stops.txt");
+  const stopsFile = path.join(framesDir, VIDEO_STOPS_FILE);
   const results = new Map<number, EffectVideoResult>();
   const failed: FailedCut[] = [];
   if (!existsSync(video) || !existsSync(stopsFile)) {

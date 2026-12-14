@@ -154,7 +154,7 @@ describe("a Clip Run", () => {
       'UnitGroup("Marine", c_playerAny, RegionEntireMap(), UnitFilter(0, 0, 0, 0), 1)',
       "CameraFollowUnitGroup(1, clrn_follow, true, false);",
       "CameraSetValue(1, c_cameraValueDistance, 18.00, 0.0, -1, 10.0);",
-      'BankValueSetFromInt(clrn_bank, "tour", "mark", 1);',
+      'BankValueSetFromInt(clrn_bank, "tour", "cue", 1);',
       // stop as well, so the host's capture sees the tour going and takes a still of each clip's start.
       'BankValueSetFromInt(clrn_bank, "tour", "stop", 1);',
       "clrn_run = TriggerCreate(\"ClipRun_Run1\");",
@@ -166,7 +166,7 @@ describe("a Clip Run", () => {
       // empty group doesn't release it.
       "CameraFollowUnitGroup(1, CameraFollowUnitGroupGet(1), false, false);",
       "CameraPan(1, Point(40.00, 52.50), 0.0, -1, 10.0, false);",
-      'BankValueSetFromInt(clrn_bank, "tour", "mark", 2);',
+      'BankValueSetFromInt(clrn_bank, "tour", "cue", 2);',
       'BankValueSetFromInt(clrn_bank, "tour", "stop", 2);',
       // Wave is the second button in menu order.
       "clrn_run = dbgm_run[1];",

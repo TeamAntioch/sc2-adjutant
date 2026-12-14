@@ -2,18 +2,18 @@
 // for a capture to film (a Clip Review). Written by build-test-map.ts into the test map's clip copy
 // only, never into the test map the author plays: the Debug Menu is built as usual, then hidden,
 // and each clip's setup, camera and run are played in turn, each announced in a bank the Host
-// Adapter's editor.captureTour watches (CaptureTourRequest: `mark` and `stop` = the clip's number
-// before each clip, `stop` -1 after the last).
+// Adapter hands to core's Capture Tour watch (CaptureTourRequest: `cue` and `stop` = the clip's
+// number before each clip, `stop` -1 after the last).
 
 import { z } from "zod";
 
 import { type DebugButton, literal, orderedButtons, shown, statements } from "./debug-menu.js";
 
 /**
- * The bank the Clip Run saves, in section `tour`: int keys `mark` and `stop`, both the clip's number
- * from 1 as it starts, and `stop` -1 after the last clip. `mark` times the clip in the video; `stop`
- * tells the capture the run is going (it gives up on a tour whose `stop` hasn't changed for its
- * `startSeconds`, and presses Space after `pressSpaceAfterSeconds`), and takes a still of the clip's start.
+ * The bank the Clip Run saves, in section `tour`: int keys `cue` and `stop`, both the clip's number
+ * from 1 as it starts, and `stop` -1 after the last clip. `cue` times the clip in the video; `stop`
+ * starts the tour (the capture gives up on one with no `stop` within its `startSeconds`, pressing
+ * Space after `pressSpaceAfterSeconds`), and takes a still of the clip's start.
  */
 export const CLIP_RUN_BANK = "ClipRun";
 /** The Clip Run's init function, called from the test's custom script. */
@@ -45,8 +45,8 @@ export const ClipSchema = z
   .strictObject({
     label: shown(24).describe("The clip's name: a word or two"),
     description: shown(400).describe("What the clip sets off and what to expect, for whoever watches it"),
-    setup: z.string().trim().min(1).optional().describe("Galaxy statements run before the clip's mark, to reset what it needs (clear units, spawn some); not filmed"),
-    run: z.string().trim().min(1).optional().describe("Galaxy statements run right after the clip's mark, in a trigger of their own, so they may Wait"),
+    setup: z.string().trim().min(1).optional().describe("Galaxy statements run before the clip's Cue, to reset what it needs (clear units, spawn some); not filmed"),
+    run: z.string().trim().min(1).optional().describe("Galaxy statements run right after the clip's Cue, in a trigger of their own, so they may Wait"),
     button: shown(24).optional().describe("A Debug Menu button's label, whose run or trigger the clip runs in place of run"),
     seconds: number.positive().describe("How long the clip runs after run starts, in seconds of real time"),
     camera: ClipCameraSchema.optional().describe("Where the camera looks: a point or a unit, with a distance, pitch and yaw. Left out, the camera stays as it is"),
@@ -56,7 +56,7 @@ export const ClipSchema = z
 export type Clip = z.infer<typeof ClipSchema>;
 export type ClipCamera = z.infer<typeof ClipCameraSchema>;
 
-/** What a capture and a Clip Review need of each clip: its mark, label, description and length. */
+/** What a capture and a Clip Review need of each clip: its number (`mark`, which its Cue carries), label, description and length. */
 export type ClipListing = { readonly mark: number; readonly label: string; readonly description: string; readonly seconds: number };
 
 export const clipListing = (clips: readonly Clip[]): ClipListing[] => clips.map(({ label, description, seconds }, index) => ({ mark: index + 1, label, description, seconds }));
@@ -112,7 +112,7 @@ export function clipRunScript(clips: readonly Clip[], buttons: readonly DebugBut
       `    // Clip ${mark}: ${clip.label.replace(/\s+/g, " ")}`,
       ...(clip.setup !== undefined ? [`    ClipRun_Setup${mark}();`] : []),
       ...cameraLines(clip.camera),
-      `    BankValueSetFromInt(clrn_bank, "tour", "mark", ${mark});`,
+      `    BankValueSetFromInt(clrn_bank, "tour", "cue", ${mark});`,
       `    BankValueSetFromInt(clrn_bank, "tour", "stop", ${mark});`,
       "    BankSave(clrn_bank);",
       clip.button !== undefined ? `    clrn_run = dbgm_run[${buttonIndex(clip)}];` : `    clrn_run = TriggerCreate("ClipRun_Run${mark}");`,
@@ -123,7 +123,7 @@ export function clipRunScript(clips: readonly Clip[], buttons: readonly DebugBut
     ];
   });
   return `// Clip Run: plays each clip in turn for a capture, the Debug Menu hidden. Before each clip it saves
-// bank "${CLIP_RUN_BANK}" with keys "mark" and "stop" = the clip's number, and after the last "stop" = -1.
+// bank "${CLIP_RUN_BANK}" with keys "cue" and "stop" = the clip's number, and after the last "stop" = -1.
 bank clrn_bank;
 unitgroup clrn_follow;
 trigger clrn_run;

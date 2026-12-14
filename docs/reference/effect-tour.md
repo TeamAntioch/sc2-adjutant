@@ -60,7 +60,7 @@ A missile, and most ribbon models, draw nothing until they move, so their attach
 
 - **At quality 0.5, particles smeared away.** The 2026-11-23/24 run recorded at 1280 × 720 at `AVVideoQualityKey` 0.5, which came to about 83 kbps, and cut 960 × 540 clips at `-q:v 50`, about 72 kbps. Sparks and particles were lost in both. The stills, 1600 × 900 JPEGs at quality 85, were fine.
 - **1600 × 900 needs a Retina display.** The game window is 1280 points wide while it records (the macOS host's docs, "Watching the game"). On a display of 2 pixels a point that is 2560 pixels, scaled down to 1600. On a display of 1 pixel a point it is only 1280 pixels, scaled up, and the recorder logs `scaled up from 1280 pixels`. Keep the game window on the Retina display.
-- **The clips are encoded again, not copied.** A stream copy can start only at a keyframe. The recorder's keyframes come about 1.1 s apart, and its HEVC has B-frames. The bare pad before an attach can be as short as 0.3 s (the effect is attached a second after its mark, and the host notices the mark up to half a second late). So a copied clip would mostly start on the previous effect. At `-q:v 90` the second encode loses next to nothing more.
+- **The clips are encoded again, not copied.** A stream copy can start only at a keyframe. The recorder's keyframes come about 1.1 s apart, and its HEVC has B-frames. The bare pad before an attach can be as short as 0.3 s (the effect is attached a second after its Cue, and a Cue was noted up to half a second late when this was measured). So a copied clip would mostly start on the previous effect. At `-q:v 90` the second encode loses next to nothing more.
 - **The recorder writes a frame only when the window changes**, so a still scene costs little and size follows how much is moving, not the run's length alone.
 
 ### Sizes, as measured on 2026-11-24
@@ -117,7 +117,7 @@ The camera looks at the site's height, from the Marine's bind pose, but no lower
 
 A ribbon is drawn behind a moving emitter, so a trail forms only at speed. The old move, at most 12 cells in 1 s and usually 1–3, left none. A missile, or any model with ribbons, now moves at 10 cells a second for 2 s (`FAST_SPEED`, `FAST_MOVE`), near a slow missile's speed. Before it moves, the Marine turns to face the way it goes, since a missile flies facing forward, and the camera pulls back to at least 12 cells. Once the Marine is a quarter of the frame from the pad, the camera follows it, so the trail has the rest of the frame behind it. The `after-destroy` frame is taken where the move ends. An effect too short to move (a one-shot Stand under 1.5 s past its stand frame) still doesn't. The Marine is hidden for all of these, moved or not (`SetOpacity` 0 on its actor, which the attached model doesn't inherit): it stood in the missile's way. So their frames show no scale.
 
-The spacing rules below are unchanged: the fast move is 2 s, longer than the 1.5 s frames need, and the 1 s between a video mark and the attach comes before the move.
+The spacing rules below are unchanged: the fast move is 2 s, longer than the 1.5 s frames need, and the 1 s between a video Cue and the attach comes before the move.
 
 ## What the game does, as found filming it
 

@@ -1,13 +1,13 @@
 // capture_clips (#221): films a test map's Clip Run (triggers/clip-run.ts) through the Editor
-// Broker with video on, then cuts the recording into one clip per mark. The map is the clip copy
+// Broker with video on, then cuts the recording into one clip per Cue. The map is the clip copy
 // build_test_map writes beside a test map whose spec has clips, `<Name>-clips.SC2Map`, with its clip
 // list `<Name>-clips.json`. It is copied into `<cacheDir>/capture/maps/` (data errors hidden, and a
 // lighting set when one is asked for), and filmed there with its own script, which saves the
 // ClipRun bank. The capture folder is `<the test map's folder>/clip-captures/<name>/`:
 //
 //   clips.json         what was filmed and cut (ClipCapture)
-//   recording/         the Host Adapter's video.mp4 and video-stops.txt, and a still at each clip's start
-//   clips/NN.mp4       each clip's HEVC master, NN its mark
+//   recording/         the Host Adapter's video.mp4, the watch's video-stops.txt, and a still at each clip's start
+//   clips/NN.mp4       each clip's HEVC master, NN its number
 //   web/NN.mp4         its H.264 copy for a page, and web/NN.jpg its poster
 //
 // The recording has the game's sound where the Host Adapter records it (#224); the master and the
@@ -24,32 +24,38 @@ import { CAPTURE_MAPS_FOLDER, type CaptureTourResult, type GameProcess } from ".
 import type { ClipListing } from "../triggers/clip-run.js";
 import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
 import { galaxyString, hideErrorsDuringTest } from "./capture-copy.js";
+import { VIDEO_STOPS_FILE } from "./capture-tour.js";
 import { runBrokeredCapture } from "./editor-broker-client.js";
 import { parseVideoStops, type VideoTimeline } from "./effect-video.js";
 import { checkCaptureName, defaultName, refuseUsedFolder } from "./stop-tour.js";
 import { cutEach, type CutOptions, encodeClip, hasAudio, posterFrame, type Span, videoSeconds } from "./video-cut.js";
 
-/** How long before its mark a clip opens: the host notices a mark up to about 0.45 s late. */
+/**
+ * How long before its Cue a clip opens. The Clip Run Cues just before the clip starts, and the
+ * watch notes it at its next pass: 0.1 s while recording, longer when a pass captures the clip's
+ * still or runs the Host Adapter's own work. Kept at the half second the first Clip Reviews were cut
+ * with, which covers a slow pass.
+ */
 export const CLIP_LEAD = 0.5;
 /** How long past its seconds a clip may run, for an effect that lingers. */
 export const CLIP_TAIL = 1;
 
-/** A clip's span of the recording, by its mark. */
+/** A clip's span of the recording, by its number (`mark`, which its Cue carries). */
 export type ClipCut = { readonly mark: number } & Span;
 
-/** Where a clip is in the recording, in seconds into it; or missing, when its mark wasn't seen. */
+/** Where a clip is in the recording, in seconds into it; or missing, when its Cue wasn't seen. */
 export type ClipPlace = ClipCut | { readonly mark: number; readonly missing: true };
 
 /**
- * Where each clip is in a recording of its Clip Run: from CLIP_LEAD before its mark to the next
- * mark seen (or `end`, the recording's end), and no more than its seconds plus CLIP_TAIL after the
- * mark. A clip whose mark isn't in the timeline is missing.
+ * Where each clip is in a recording of its Clip Run: from CLIP_LEAD before its Cue to the next
+ * Cue seen (or `end`, the recording's end), and no more than its seconds plus CLIP_TAIL after the
+ * Cue. A clip whose Cue isn't in the timeline is missing.
  */
 export function clipSpans(clips: readonly ClipListing[], timeline: VideoTimeline, end: number): ClipPlace[] {
   return clips.map(({ mark, seconds }) => {
-    const at = timeline.marks.get(mark);
+    const at = timeline.cues.get(mark);
     if (at === undefined) return { mark, missing: true };
-    const later = [...timeline.marks].filter(([other, time]) => other > mark && time > at).map(([, time]) => time);
+    const later = [...timeline.cues].filter(([other, time]) => other > mark && time > at).map(([, time]) => time);
     return { mark, from: Math.max(0, at - CLIP_LEAD), to: Math.min(end, ...later, at + (seconds + CLIP_TAIL)) };
   });
 }
@@ -117,7 +123,7 @@ export type ClipRecord = ClipListing & {
   readonly span?: Span;
   /** Its files, relative to the capture folder. */
   readonly files?: ClipFiles;
-  /** No mark was seen for it: the run never reached it, or the recording stopped first. */
+  /** No Cue was seen for it: the run never reached it, or the recording stopped first. */
   readonly missing?: true;
   /** Why its cut failed. */
   readonly failedCut?: string;
@@ -160,7 +166,7 @@ export type CaptureClipsResult = {
   readonly outputDir: string;
   readonly clipsJson: string;
   readonly capture: ClipCapture;
-  /** The clips with no mark seen, and the ones that couldn't be cut, by label. */
+  /** The clips with no Cue seen, and the ones that couldn't be cut, by label. */
   readonly missing: readonly string[];
   readonly failed: readonly string[];
   /** The copy that was filmed: removed after a run that finished, kept to debug one that ended early. */
@@ -205,7 +211,7 @@ async function writeFilmedCopy(map: string, copy: string, lighting: string | und
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Films a test map's Clip Run and cuts one clip per mark, as above. */
+/** Films a test map's Clip Run and cuts one clip per Cue, as above. */
 export async function captureClips(source: ClipsSource, options: CaptureClipsOptions): Promise<CaptureClipsResult> {
   requireCapability(options.host, "editor.captureTour", "Filming clips");
   const { map, list: listFile } = await clipSource(source);
@@ -250,7 +256,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   if (result.end === "done") await rm(copy, { recursive: true, force: true });
 
   const video = path.join(recordingDir, "video.mp4");
-  const stops = path.join(recordingDir, "video-stops.txt");
+  const stops = path.join(recordingDir, VIDEO_STOPS_FILE);
   const recorded = existsSync(video) && existsSync(stops);
   const places = recorded ? clipSpans(list.clips, parseVideoStops(await readFile(stops, "utf8")), await videoSeconds(video)) : list.clips.map(({ mark }) => ({ mark, missing: true as const }));
   const placed = places.filter((place): place is ClipCut => !("missing" in place));
@@ -287,7 +293,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     `Cut ${plural(made.length, "clip")} of ${list.clips.length} into ${outputDir}`,
     ...(result.end === "done" ? [] : [`: the run ended early (${result.end}), its copy kept at ${copy}`]),
     ...(recorded ? [] : ["; the Host Adapter left no recording"]),
-    ...(missing.length ? [`; no mark seen for ${missing.join(", ")}`] : []),
+    ...(missing.length ? [`; no Cue seen for ${missing.join(", ")}`] : []),
     ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
   ].join("");
   log(summary);

@@ -49,8 +49,8 @@ describe.skipIf(process.platform === "win32")("an effect tour with a clip that c
     const batch = planEffectBatch(["A", "B", "C"].map((each) => effect(`Assets/Effects/${each}.m3`)));
     await mkdir(path.join(dir, "frames"), { recursive: true });
     await writeFile(path.join(dir, "frames", "video.mp4"), "recording");
-    const marks = [0, 1, 2].map((n) => `m${n + 1} ${n * 30 + 1}`);
-    await writeFile(path.join(dir, "frames", "video-stops.txt"), [...marks, ...batch.shots.map((shot, n) => `${shot.stop} ${shot.effect * 30 + 4 + (n % 5)}`)].join("\n"));
+    const cues = [0, 1, 2].map((n) => `c${n + 1} ${n * 30 + 1}`);
+    await writeFile(path.join(dir, "frames", "video-stops.txt"), [...cues, ...batch.shots.map((shot, n) => `${shot.stop} ${shot.effect * 30 + 4 + (n % 5)}`)].join("\n"));
     await writeFile(path.join(dir, "manifest.json"), JSON.stringify({ batch: Number(name.slice(6)), map: "none.SC2Map", effects: batch.effects, shots: batch.shots, seconds: 90 }));
     await writeFile(path.join(dir, "index.html"), "filmed");
   };

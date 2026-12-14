@@ -2,7 +2,7 @@
 // the Galaxy Editor, as on the Mac (plugin-host-macos/capture-tour.ts). Opens the capture map in the
 // Editor, runs File > Test Document, captures the game's window each time the map announces a new
 // stop in its bank, then quits the game and closes the map without saving. Only documents under
-// <cacheDir>/capture/maps/ are ever closed or discarded. The watch itself is capture-tour-windows.ts.
+// <cacheDir>/capture/maps/ are ever closed or discarded. The watch itself is core's (watchTour).
 //
 // Windows facts it relies on (docs/windows-host.md has more):
 // - The Editor's menu commands are posted to its main window (editor.ts), so nothing comes forward
@@ -19,9 +19,9 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame } from "@team-antioch/sc2-adjutant/plugin-sdk";
+import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame, type TourWorld, watchTour } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
-import { bankFile, captureCopies, type TourWorld, watchTour } from "./capture-tour-windows.ts";
+import { bankFile, captureCopies } from "./capture-tour-windows.ts";
 import { documentsOf } from "./editor-windows.ts";
 import { activate, choose, closeDocument, type Editor, editorExe, editorHelper, launch, promptText, readEditor } from "./editor.ts";
 import { firstAnswer, gamePids, tolerantCheck, topWindows, wasMinimized, windowsSystem } from "./game.ts";
