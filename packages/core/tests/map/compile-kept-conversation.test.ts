@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseCompileRecord } from "../../src/domain/compile-record.js";
+import { missionPackageMode } from "../../src/domain/mission-package-mode.js";
 import { compileMission } from "../../src/map/compile-mission.js";
 import { convertMissionScreenplay } from "../../src/map/convert-mission-screenplay.js";
 import { checkWorkspace } from "../../src/plugins/check-workspace.js";
@@ -235,7 +236,9 @@ describe("a converted conversation's cued scene", () => {
     // Built as the compile builds them (the package's own Kept triggers aside, which this fixture's Ashen Crossing ones would clash with).
     const blueprint = await parseMissionBlueprint(harbour.workspace, harbour.blueprintPath);
     const { script } = (await readMissionScript(blueprint, harbour.blueprintPath, harbour.workspace))!;
-    const galaxy = writeMapScript({ mapName: blueprint.title, triggers: buildMissionTriggers(blueprint, { script }) });
+    // The builder is given the imported Sounds because the conversation is converted (missionPackageMode).
+    expect(missionPackageMode(blueprint).conversation).toBe("converted");
+    const galaxy = writeMapScript({ mapName: blueprint.title, triggers: buildMissionTriggers(blueprint, { script, importedSounds: blueprint.screenplay.script!.conversion!.importedSounds }) });
     expect(galaxy).toContain(`SoundLink("ashen_crossing-2-2", -1)`);
     expect(galaxy).toContain(`SoundLink("harbour-2-1", -1)`);
     expect(galaxy).not.toContain(`SoundLink("harbour-2-2", -1)`);

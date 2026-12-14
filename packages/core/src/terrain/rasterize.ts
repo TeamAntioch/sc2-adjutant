@@ -1,7 +1,8 @@
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { hidesLowestLevel } from "../catalog/tileset-sky.js";
 import { isBuiltTexture, missionTextures } from "../catalog/tileset-textures.js";
-import { hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 
 import {
   CELL_FLAG_CLIFF,
@@ -465,7 +466,7 @@ export function cliffLayout(blueprint: MissionBlueprint, lenient = false, symmet
   });
   // A generated map's rock steps a level at a time between storeys (terraces.ts); Kept ground and
   // the Zones generating beside it are left as drawn.
-  if (hasKeptTerrain(blueprint)) return { corners, owners, straightOwners, ramps, terrainObjects, warp, drawn: corners };
+  if (missionPackageMode(blueprint).terrain === "beside-kept") return { corners, owners, straightOwners, ramps, terrainObjects, warp, drawn: corners };
   const drawn = { ...corners, levels: corners.levels.slice() };
   const hiddenSky = hidesLowestLevel(blueprintCatalog(blueprint), blueprint);
   terraceCorners(corners, terraceFixed(blueprint, corners, owners, pins.slice(ats.length), hiddenSky));
@@ -581,7 +582,7 @@ export function rasterizeTerrain(blueprint: MissionBlueprint, options: Rasterize
   const textures = missionTextures(catalog, blueprint);
   // Each cell's Zone, which both the sets and the paint read.
   const owner = zoneOwners(blueprint);
-  const textureSets = hasKeptTerrain(blueprint) ? undefined : generatedTextureSets(blueprint, textures, owner);
+  const textureSets = missionPackageMode(blueprint).terrain === "beside-kept" ? undefined : generatedTextureSets(blueprint, textures, owner);
   const plan = texturePlan(blueprint, textures, syncCliff, owner, textureSets && { ...textureSets.plan.textures, setOfZone: textureSets.plan.setOfZone, indexOf: textureSets.plan.indexOf });
   const { textureWeights, texelWeights, warnings: textureWarnings } = paintTextures(blueprint, plan, syncCliff, owner, symmetry);
 
