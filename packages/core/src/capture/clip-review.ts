@@ -11,21 +11,35 @@
 //
 // The author's choices on the page are kept in the artifact's db; recordClipFeedback writes the rows
 // an agent read from it as feedback.json and feedback.md, which the next round shows under each
-// clip, matched by label.
+// clip, matched by label. What it shares with a Still Review is review-round.ts's: a clip is its
+// item kind.
 
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { z } from "zod";
-
 import { clipReviewPage } from "./clip-review-page.js";
-import { checkCaptureName } from "./capture-tour-run.js";
+import { type ReadClip, type ReadClipCapture, readClipCapture } from "./clips.js";
+import {
+  type DbRow,
+  type Feedback,
+  fillRound,
+  lacksByVersion,
+  NO_CHANGE,
+  ONE_VERSION_VERDICTS,
+  openRound,
+  pageVersions,
+  recordRound,
+  type ReviewTarget,
+  type RoundFeedback,
+  type RoundKind,
+  type RoundVersion,
+  verdictsOf,
+} from "./review-round.js";
 
-/** The verdict that says no version is better than the first, with several versions. */
-export const NO_CHANGE = "no-change";
+export { NO_CHANGE };
 /** The verdicts on a clip with one version. */
-export const CLIP_VERDICTS = ["good", "needs-work"] as const;
+export const CLIP_VERDICTS = ONE_VERSION_VERDICTS;
 /** The quick tags the page offers. */
 export const CLIP_TAGS = ["no-sound", "wrong-sound", "marker-mismatch", "hit-after-dodge", "too-fast", "too-slow", "hard-to-read"] as const;
 
@@ -35,16 +49,11 @@ export const CLIP_TAGS = ["no-sound", "wrong-sound", "marker-mismatch", "hit-aft
  */
 export type ClipStatus = "ok" | "missing" | "failed" | "absent";
 
-export type ClipVersion = {
-  readonly label: string;
-  readonly note?: string;
-  /** capture_clips folders: the first a whole run, the rest filling the clips it lacks. */
-  readonly captures: readonly string[];
-};
+export type ClipVersion = RoundVersion;
 
 export type BuildClipReviewOptions = {
   /** A Mission (its round goes in its output/clips/), or a folder of sets for any test map. */
-  readonly target: { readonly blueprintPath: string } | { readonly folder: string };
+  readonly target: ReviewTarget;
   readonly set: string;
   readonly round: string;
   readonly versions: readonly ClipVersion[];
@@ -66,7 +75,7 @@ export type ClipVideo = {
   readonly why?: string;
 };
 
-export type ClipFeedbackEntry = { readonly verdict: string; readonly tags: readonly string[]; readonly note: string };
+export type ClipFeedbackEntry = Feedback;
 
 export type ClipReviewClip = {
   /** Its number on the page, from 1: the db's clips/<n>. */
@@ -99,139 +108,99 @@ export type ClipReview = {
 
 export type BuildClipReviewResult = { readonly roundDir: string; readonly review: ClipReview; readonly summary: string };
 
-const CapturedClipSchema = z
-  .object({
-    mark: z.number().int(),
-    label: z.string(),
-    description: z.string().default(""),
-    seconds: z.number(),
-    files: z.object({ master: z.string(), web: z.string(), poster: z.string() }).optional(),
-    missing: z.literal(true).optional(),
-    failedCut: z.string().optional(),
-  })
-  .passthrough();
-const CapturedSchema = z
-  .object({ title: z.string().default(""), map: z.string().default(""), lighting: z.string().optional(), clips: z.array(CapturedClipSchema) })
-  .passthrough();
-type Captured = z.infer<typeof CapturedSchema>;
-type CapturedClip = z.infer<typeof CapturedClipSchema>;
-
-const FeedbackSchema = z.object({
-  round: z.string(),
-  done: z.boolean(),
-  overall: z.string(),
-  clips: z.array(z.object({ clip: z.number().int(), label: z.string(), verdict: z.string(), tags: z.array(z.string()), note: z.string() })),
-});
-export type ClipFeedback = z.infer<typeof FeedbackSchema>;
+/** feedback.json, as recordClipFeedback writes it. */
+export type ClipFeedback = { readonly round: string; readonly done: boolean; readonly overall: string; readonly clips: readonly (Feedback & { readonly clip: number; readonly label: string })[] };
 
 /** The folder a Mission's Clip Review sets go in. */
 export const missionClipsDir = (blueprintPath: string): string => path.join(path.dirname(blueprintPath), "output", "clips");
-const clipsDirOf = (target: BuildClipReviewOptions["target"]): string => ("blueprintPath" in target ? missionClipsDir(target.blueprintPath) : path.resolve(target.folder));
+
+/** A clip as a Review Round's item: matched by label, its feedback carried to the next round by label. */
+const CLIPS: RoundKind = {
+  review: "Clip Review",
+  noun: "clip",
+  collection: "clips",
+  key: "clip",
+  builder: "build_clip_review",
+  recorder: "record_clip_feedback",
+  tags: CLIP_TAGS,
+  missionDir: missionClipsDir,
+  feedbackKey: (item) => item.label ?? String(item.number),
+};
 
 const named = (clip: { clip: number; label: string }): string => `clip ${clip.clip} (${clip.label})`;
-const issues = (error: z.ZodError): string => error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
 
-async function readCapture(folder: string): Promise<Captured> {
-  const file = path.join(folder, "clips.json");
-  if (!existsSync(file)) throw new Error(`${folder} has no clips.json: give a capture_clips folder`);
-  const parsed = CapturedSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
-  if (!parsed.success) throw new Error(`${file} isn't a capture_clips record: ${issues(parsed.error)}`);
+async function readCapture(folder: string): Promise<ReadClipCapture> {
+  const capture = await readClipCapture(folder);
   const labels = new Set<string>();
-  for (const clip of parsed.data.clips) {
-    if (labels.has(clip.label)) throw new Error(`${file} has two clips labelled ${clip.label}, so they can't be matched across versions: give each clip its own label in the test map's spec`);
+  for (const clip of capture.clips) {
+    if (labels.has(clip.label)) throw new Error(`${path.join(folder, "clips.json")} has two clips labelled ${clip.label}, so they can't be matched across versions: give each clip its own label in the test map's spec`);
     labels.add(clip.label);
   }
-  return parsed.data;
+  return capture;
 }
 
-async function readFeedback(roundDir: string): Promise<ClipFeedback> {
-  const file = path.join(roundDir, "feedback.json");
-  if (!existsSync(file)) throw new Error(`${roundDir} has no feedback.json: record that round's feedback (record_clip_feedback) first`);
-  return FeedbackSchema.parse(JSON.parse(await readFile(file, "utf8")));
-}
-
-/** The verdicts a round's page offers: good or needs work with one version, else the best version or no change. */
-const verdictsOf = (versions: readonly { label: string }[]): string[] => (versions.length === 1 ? [...CLIP_VERDICTS] : [...versions.map((version) => version.label), NO_CHANGE]);
+/** Which lack a version's clip shows when its captures lack it in different ways: the worst. */
+const RANK: Record<ClipGap["status"], number> = { failed: 3, missing: 2, absent: 1 };
 
 /** Builds a round's folder, as above. */
 export async function buildClipReview(options: BuildClipReviewOptions): Promise<BuildClipReviewResult> {
-  checkCaptureName(options.set);
-  checkCaptureName(options.round);
   const { versions } = options;
-  if (versions.length === 0) throw new Error("A round needs at least one version");
-  const labels = new Set<string>();
-  for (const version of versions) {
-    if (!version.label.trim()) throw new Error("Each version needs a label");
-    if (version.label === NO_CHANGE || (CLIP_VERDICTS as readonly string[]).includes(version.label)) throw new Error(`${version.label} is one of the page's verdicts, so it can't be a version's label`);
-    if (labels.has(version.label)) throw new Error(`Two versions are labelled ${version.label}: each needs its own`);
-    labels.add(version.label);
-    if (version.captures.length === 0) throw new Error(`Version ${version.label} has no capture folders`);
-  }
-  const roundDir = path.join(clipsDirOf(options.target), options.set, options.round);
-  if (existsSync(path.join(roundDir, "feedback.json"))) throw new Error(`${roundDir} already has the author's feedback: build the next round in a new folder`);
-
-  const captures = new Map<string, Captured>();
-  for (const folder of versions.flatMap((version) => version.captures)) {
-    const resolved = path.resolve(folder);
-    if (!captures.has(resolved)) captures.set(resolved, await readCapture(resolved));
-  }
-  const capture = (folder: string): Captured => captures.get(path.resolve(folder))!;
+  const { roundDir, capture, previous } = await openRound(CLIPS, options, readCapture);
 
   // The clips: the first version's first capture's in its order, then each label new to a later capture.
-  const order: CapturedClip[] = [];
+  const order: ReadClip[] = [];
   for (const folder of versions.flatMap((version) => version.captures)) {
     for (const clip of capture(folder).clips) if (!order.some((known) => known.label === clip.label)) order.push(clip);
   }
-
-  const previous = options.previous ? await readFeedback(path.resolve(options.previous)) : undefined;
-  const previousByLabel = new Map(previous?.clips.map(({ label, verdict, tags, note }) => [label, { verdict, tags, note }]));
+  const number = new Map(order.map((clip, i) => [clip.label, i + 1]));
+  // The latest wording of a clip's description and length, from the last capture that has it.
+  const described = new Map<string, ReadClip>();
 
   await rm(path.join(roundDir, "clips"), { recursive: true, force: true });
   await mkdir(path.join(roundDir, "clips"), { recursive: true });
 
-  /** Which lack a version's clip shows when its captures lack it in different ways: the worst. */
-  const RANK: Record<ClipGap["status"], number> = { failed: 3, missing: 2, absent: 1 };
-  const clips: ClipReviewClip[] = [];
-  for (const [c, listed] of order.entries()) {
-    const number = c + 1;
-    const videos: ClipVideo[] = [];
-    // The latest wording of a clip's description and length, from the last version that has it.
-    let described = listed;
-    for (const [v, version] of versions.entries()) {
-      let found: ClipVideo | undefined;
-      for (const folder of version.captures) {
-        const resolved = path.resolve(folder);
-        const clip = capture(folder).clips.find((candidate) => candidate.label === listed.label);
-        if (!clip) continue;
-        described = clip;
-        const web = clip.files ? path.join(resolved, clip.files.web) : undefined;
-        if (clip.files && web && existsSync(web)) {
-          const base = `clips/${v + 1}-${String(number).padStart(2, "0")}`;
-          await copyFile(web, path.join(roundDir, `${base}.mp4`));
-          const poster = path.join(resolved, clip.files.poster);
-          const hasPoster = existsSync(poster);
-          if (hasPoster) await copyFile(poster, path.join(roundDir, `${base}.jpg`));
-          found = { version: version.label, status: "ok", video: `${base}.mp4`, poster: hasPoster ? `${base}.jpg` : null, ...(clip.audio ? { audio: true as const } : {}), capture: resolved };
-          break;
+  const videos = await fillRound<ClipVideo>(
+    versions,
+    order.map((clip) => clip.label),
+    {
+      look: async (given, version, wanted) => {
+        const folder = path.resolve(given);
+        const found = new Map<string, ClipVideo>();
+        for (const clip of capture(folder).clips) {
+          if (!wanted.has(clip.label)) continue;
+          described.set(clip.label, clip);
+          const web = clip.files ? path.join(folder, clip.files.web) : undefined;
+          if (clip.files && web && existsSync(web)) {
+            const base = `clips/${version.index + 1}-${String(number.get(clip.label)).padStart(2, "0")}`;
+            await copyFile(web, path.join(roundDir, `${base}.mp4`));
+            const poster = path.join(folder, clip.files.poster);
+            const hasPoster = existsSync(poster);
+            if (hasPoster) await copyFile(poster, path.join(roundDir, `${base}.jpg`));
+            found.set(clip.label, { version: version.label, status: "ok", video: `${base}.mp4`, poster: hasPoster ? `${base}.jpg` : null, ...(clip.audio ? { audio: true as const } : {}), capture: folder });
+          } else if (clip.failedCut !== undefined || clip.files) {
+            found.set(clip.label, { version: version.label, status: "failed", video: null, poster: null, capture: folder, why: clip.failedCut ?? `its web copy ${web} is gone` });
+          } else found.set(clip.label, { version: version.label, status: "missing", video: null, poster: null, capture: folder });
         }
-        const lack: ClipVideo = clip.failedCut !== undefined || clip.files
-          ? { version: version.label, status: "failed", video: null, poster: null, capture: resolved, why: clip.failedCut ?? `its web copy ${web} is gone` }
-          : { version: version.label, status: "missing", video: null, poster: null, capture: resolved };
-        if (!found || RANK[lack.status as ClipGap["status"]] > RANK[found.status as ClipGap["status"]]) found = lack;
-      }
-      videos.push(found ?? { version: version.label, status: "absent", video: null, poster: null, capture: path.resolve(version.captures[0]!) });
-    }
-    const before = previousByLabel.get(listed.label);
-    clips.push({ clip: number, label: listed.label, description: described.description, seconds: described.seconds, versions: videos, ...(before ? { previous: before } : {}) });
-  }
+        return found;
+      },
+      shown: (entry) => entry.status === "ok",
+      rank: RANK,
+      absent: (version) => ({ version: version.label, status: "absent", video: null, poster: null, capture: path.resolve(version.captures[0]!) }),
+    },
+  );
 
-  const gaps: ClipGap[] = [];
-  for (const version of versions) {
-    for (const clip of clips) {
-      const entry = clip.versions.find((candidate) => candidate.version === version.label)!;
-      if (entry.status !== "ok") gaps.push({ clip: clip.clip, label: clip.label, version: version.label, status: entry.status, ...(entry.why !== undefined ? { why: entry.why } : {}) });
-    }
-  }
+  const clips: ClipReviewClip[] = order.map((listed, i) => {
+    const latest = described.get(listed.label) ?? listed;
+    const before = previous?.byKey.get(listed.label);
+    return { clip: i + 1, label: listed.label, description: latest.description, seconds: latest.seconds, versions: videos[i]!, ...(before ? { previous: before } : {}) };
+  });
+  const gaps: ClipGap[] = lacksByVersion(versions, videos, (entry) => entry.status === "ok").map(({ version, item, entry }) => ({
+    clip: item,
+    label: clips[item - 1]!.label,
+    version,
+    status: entry.status as ClipGap["status"],
+    ...(entry.why !== undefined ? { why: entry.why } : {}),
+  }));
 
   const last = capture(versions.at(-1)!.captures[0]!);
   const map = path.basename(last.map || "map", ".SC2Map").replace(/-clips$/, "");
@@ -272,7 +241,7 @@ function pageDataOf(review: ClipReview): ClipPageData {
   // A failed cut's reason can name a path on this machine, so the page says only that it failed.
   return {
     ...rest,
-    versions: versions.map(({ captures: _captures, ...version }) => version),
+    versions: pageVersions(versions).map((version, i) => ({ ...version, ...(versions[i]!.lighting ? { lighting: versions[i]!.lighting } : {}) })),
     clips: clips.map((clip) => ({ ...clip, versions: clip.versions.map(({ capture: _capture, why: _why, ...entry }) => entry) })),
     gaps: gaps.map(({ why: _why, ...gap }) => gap),
     verdicts: verdictsOf(versions),
@@ -298,69 +267,20 @@ function summarise(review: Pick<ClipReview, "set" | "round" | "clips" | "gaps"> 
 }
 
 /** A row the agent read from the page's db: its document path and body. */
-export type ClipDbRow = { readonly path: string; readonly data: Record<string, unknown> };
-
-const ClipRowSchema = z.object({ verdict: z.string().default(""), tags: z.array(z.string()).default([]), note: z.string().default("") }).passthrough();
+export type ClipDbRow = DbRow;
 
 /**
  * Writes the author's feedback for a round, from the page's db rows: clips/<n> { verdict, tags,
  * note }, review/overall { note } and review/status { done }. A clip with no row has no feedback.
  */
 export async function recordClipFeedback(roundDir: string, rows: readonly ClipDbRow[]): Promise<ClipFeedback & { readonly files: readonly string[] }> {
-  const reviewFile = path.join(roundDir, "review.json");
-  if (!existsSync(reviewFile)) throw new Error(`${roundDir} has no review.json: give a round's folder from build_clip_review`);
-  const review = JSON.parse(await readFile(reviewFile, "utf8")) as ClipReview;
-  const byNumber = new Map(review.clips.map((clip) => [clip.clip, clip]));
-  const verdicts = verdictsOf(review.versions);
-  let overall = "";
-  let done = false;
-  const clips = new Map<number, ClipFeedback["clips"][number]>();
-  for (const row of rows) {
-    const clipPath = /^clips\/(\d+)$/.exec(row.path);
-    if (clipPath) {
-      const number = Number(clipPath[1]);
-      const clip = byNumber.get(number);
-      if (!clip) throw new Error(`Row ${row.path}: round ${review.round} has no clip ${number}`);
-      const parsed = ClipRowSchema.safeParse(row.data);
-      if (!parsed.success) throw new Error(`Row ${row.path} isn't a clip's feedback: ${issues(parsed.error)}`);
-      const { verdict, tags, note } = parsed.data;
-      if (verdict && !verdicts.includes(verdict)) throw new Error(`Row ${row.path}: verdict is ${verdict}, not one of ${verdicts.join(", ")}`);
-      const unknown = tags.filter((tag) => !(CLIP_TAGS as readonly string[]).includes(tag));
-      if (unknown.length) throw new Error(`Row ${row.path}: tags ${unknown.join(", ")} aren't the page's (${CLIP_TAGS.join(", ")})`);
-      clips.set(number, { clip: number, label: clip.label, verdict, tags, note });
-    } else if (row.path === "review/overall") {
-      overall = typeof row.data.note === "string" ? row.data.note : "";
-    } else if (row.path === "review/status") {
-      done = row.data.done === true;
-    } else {
-      throw new Error(`Row ${row.path} isn't one of the page's: clips/<n>, review/overall or review/status`);
-    }
-  }
-  const feedback: ClipFeedback = { round: review.round, done, overall, clips: [...clips.values()].sort((a, b) => a.clip - b.clip) };
-  const json = path.join(roundDir, "feedback.json");
-  const markdown = path.join(roundDir, "feedback.md");
-  await writeFile(json, `${JSON.stringify(feedback, null, 2)}\n`);
-  await writeFile(markdown, feedbackMarkdown(review, feedback));
-  return { ...feedback, files: [json, markdown] };
+  const feedback = await recordRound<ClipReview, object>(roundDir, rows, CLIPS, { items: (review) => review.clips.map(({ clip, label }) => ({ number: clip, label })) });
+  return { ...asClipFeedback(feedback), files: feedback.files };
 }
 
-const verdictText = (verdict: string): string => (verdict === NO_CHANGE ? "no change" : verdict === "needs-work" ? "needs work" : verdict);
-
-function feedbackMarkdown(review: ClipReview, feedback: ClipFeedback): string {
-  const lines = [`# Clip Review: ${review.map}, set ${review.set}, round ${review.round}`, "", feedback.done ? "The author marked the round done." : "The author hasn't marked the round done.", ""];
-  lines.push(`Versions: ${review.versions.map((version) => (version.note ? `${version.label} (${version.note})` : version.label)).join("; ")}.`, "");
-  if (feedback.overall) lines.push("## Overall", "", feedback.overall, "");
-  lines.push("## Clips", "");
-  for (const clip of review.clips) {
-    const entry = feedback.clips.find((candidate) => candidate.clip === clip.clip);
-    const name = `Clip ${clip.clip} (${clip.label})`;
-    if (!entry) {
-      lines.push(`- ${name}: no feedback`);
-      continue;
-    }
-    const best = review.versions.length > 1 && entry.verdict ? `best: ${verdictText(entry.verdict)}` : verdictText(entry.verdict);
-    const parts = [entry.verdict ? best : "", entry.tags.length ? `tags: ${entry.tags.join(", ")}` : "", entry.note ? `note: ${entry.note}` : ""].filter(Boolean);
-    lines.push(`- ${name}: ${parts.join("; ") || "no feedback"}`);
-  }
-  return `${lines.join("\n")}\n`;
-}
+const asClipFeedback = (feedback: RoundFeedback): ClipFeedback => ({
+  round: feedback.round,
+  done: feedback.done,
+  overall: feedback.overall,
+  clips: feedback.items.map(({ number, label, verdict, tags, note }) => ({ clip: number, label: label!, verdict, tags, note })),
+});

@@ -74,11 +74,11 @@ describe("the Still Review tools", () => {
 
     const recorded = await client.callTool({
       name: "record_still_feedback",
-      arguments: { round: roundDir, rows: [{ path: "shots/1", data: { best: "after", tags: ["good"], note: "" } }, { path: "review/status", data: { done: true } }] },
+      arguments: { round: roundDir, rows: [{ path: "shots/1", data: { verdict: "after", tags: ["seams"], note: "" } }, { path: "review/status", data: { done: true } }] },
     });
     expect(recorded.isError).toBeFalsy();
     expect(recorded.structuredContent).toEqual({ files: [path.join(roundDir, "feedback.json"), path.join(roundDir, "feedback.md")], done: true, shots: 1 });
-    expect(JSON.parse(await readFile(path.join(roundDir, "feedback.json"), "utf8")).shots).toEqual([{ shot: 1, label: "field", best: "after", tags: ["good"], note: "" }]);
+    expect(JSON.parse(await readFile(path.join(roundDir, "feedback.json"), "utf8")).shots).toEqual([{ shot: 1, label: "field", verdict: "after", tags: ["seams"], note: "" }]);
   });
 
   it("refuses a capture folder outside the Workspace and the machine's cache", async () => {

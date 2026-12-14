@@ -3,7 +3,8 @@
 // frames/<file>). The round's data is carried in the page as JSON (#review-data); the author's
 // choices are kept in the artifact's db, one document per thing they set:
 //
-//   shots/<n>       { best, tags, note, marks }   best: a version's label, or "no-change"
+//   shots/<n>       { verdict, tags, note, marks }   verdict: good or needs-work with one version,
+//                   else a version's label or "no-change" (a page built before verdicts wrote best)
 //                   marks: [{ box, note, version }], rectangles drawn on the Shot's frame in the
 //                   frame viewer, box [left, top, right, bottom] as fractions of the frame
 //   review/overall  { note }
@@ -104,12 +105,15 @@ const SCRIPT = `
   var sinceRound = data.previous ? "round " + data.previous.round : "the last round";
   var percent = function (share) { return Math.round(share * 100) + "%"; };
   var TAG_NAMES = { "too-busy": "Too busy", "too-flat": "Too flat", "seams": "Seams", "wrong-colour": "Wrong colour", "good": "Good" };
+  var VERDICT_NAMES = { "good": "Good", "needs-work": "Needs work" };
+  VERDICT_NAMES[NO_CHANGE] = "No change";
+  var verdictName = function (verdict) { return VERDICT_NAMES[verdict] || verdict; };
   var WHY = { missing: "No frame", late: "Captured late, so left off", wrong: "Shows another Shot's place, so left off" };
   var shotName = function (shot) { return "Shot " + shot.shot + (shot.label ? " (" + shot.label + ")" : ""); };
 
   // What the author has set, as the db holds it (or will, once written).
   var feedback = { shots: {} };
-  data.shots.forEach(function (shot) { feedback.shots[shot.shot] = { best: "", tags: [], note: "", marks: [] }; });
+  data.shots.forEach(function (shot) { feedback.shots[shot.shot] = { verdict: "", tags: [], note: "", marks: [] }; });
   var writable = false;
   var mode = "side";
   var flipIndex = 0;
@@ -143,20 +147,20 @@ const SCRIPT = `
   // The Shots.
   data.shots.forEach(function (shot) {
     var framesBox = el("div", { class: "frames" });
-    var c = { frames: framesBox, best: {}, tags: {}, note: null, overlays: [], markList: null, markHint: null, active: -1 };
+    var c = { frames: framesBox, verdict: {}, tags: {}, note: null, overlays: [], markList: null, markHint: null, active: -1 };
     controls[shot.shot] = c;
     var head = el("div", { class: "shot-head" }, [el("span", { class: "num", text: "Shot " + shot.shot }), el("h3", { text: shot.label || "" })]);
     if (shot.change !== undefined) {
       var changedOne = shot.change >= data.changed;
       head.appendChild(el("span", { class: changedOne ? "change on" : "change", text: changedOne ? "changed " + percent(shot.change) + " since " + sinceRound : "no change seen since " + sinceRound }));
     }
-    var pick = el("fieldset", { class: "pick" }, [el("legend", { text: "Best" })]);
-    data.versions.map(function (v) { return v.label; }).concat([NO_CHANGE]).forEach(function (value, i) {
-      var id = "best-" + shot.shot + "-" + i;
-      var input = el("input", { type: "radio", name: "best-" + shot.shot, id: id, value: value });
-      input.addEventListener("change", function () { if (input.checked) change(shot.shot, { best: value }); });
-      c.best[value] = input;
-      pick.appendChild(el("label", { for: id }, [input, document.createTextNode(value === NO_CHANGE ? "No change" : value)]));
+    var pick = el("fieldset", { class: "pick" }, [el("legend", { text: data.versions.length > 1 ? "Best" : "Verdict" })]);
+    data.verdicts.forEach(function (value, i) {
+      var id = "verdict-" + shot.shot + "-" + i;
+      var input = el("input", { type: "radio", name: "verdict-" + shot.shot, id: id, value: value });
+      input.addEventListener("change", function () { if (input.checked) change(shot.shot, { verdict: value }); });
+      c.verdict[value] = input;
+      pick.appendChild(el("label", { for: id }, [input, document.createTextNode(verdictName(value))]));
     });
     var tags = el("div", { class: "tags", role: "group", "aria-label": "Tags" });
     data.tags.forEach(function (tag) {
@@ -178,7 +182,7 @@ const SCRIPT = `
     var parts = [head, framesBox, pick, tags, el("label", { class: "field", for: noteId, text: "Note" }), note, el("p", { class: "field", text: "Marks" }), c.markHint, c.markList];
     if (shot.previous) {
       var before = [];
-      if (shot.previous.best) before.push("best " + (shot.previous.best === NO_CHANGE ? "no change" : shot.previous.best));
+      if (shot.previous.verdict) before.push(VERDICT_NAMES[shot.previous.verdict] || "best " + shot.previous.verdict);
       if (shot.previous.tags.length) before.push(shot.previous.tags.map(function (t) { return TAG_NAMES[t] || t; }).join(", "));
       if (shot.previous.note) before.push(shot.previous.note);
       (shot.previous.marks || []).forEach(function (mark, i) { before.push("mark " + (i + 1) + (mark.note ? ": " + mark.note : "")); });
@@ -375,7 +379,7 @@ const SCRIPT = `
   // Showing what the author has set.
   function showShot(n) {
     var f = feedback.shots[n], c = controls[n];
-    Object.keys(c.best).forEach(function (value) { c.best[value].checked = f.best === value; });
+    Object.keys(c.verdict).forEach(function (value) { c.verdict[value].checked = f.verdict === value; });
     Object.keys(c.tags).forEach(function (tag) { c.tags[tag].setAttribute("aria-pressed", String(f.tags.indexOf(tag) >= 0)); });
     if (document.activeElement !== c.note) c.note.value = f.note;
     showMarks(n);
@@ -392,7 +396,7 @@ const SCRIPT = `
   var round = createRound(saver, hooks, data.previous);
   // A Mark's version is left out when it has none, since the db takes no undefined.
   function shotBody(f) {
-    return { best: f.best, tags: f.tags.slice(), note: f.note, marks: f.marks.map(function (mark) {
+    return { verdict: f.verdict, tags: f.tags.slice(), note: f.note, marks: f.marks.map(function (mark) {
       var body = { box: mark.box.slice(), note: mark.note };
       if (mark.version) body.version = mark.version;
       return body;
@@ -418,7 +422,8 @@ const SCRIPT = `
         var marks = Array.isArray(body.marks) ? body.marks.filter(function (mark) {
           return mark && Array.isArray(mark.box) && mark.box.length === 4 && mark.box.every(function (v) { return typeof v === "number" && v >= 0 && v <= 1; });
         }).map(function (mark) { return { box: mark.box.slice(), note: typeof mark.note === "string" ? mark.note : "", version: typeof mark.version === "string" ? mark.version : "" }; }) : [];
-        var next = { best: typeof body.best === "string" ? body.best : "", tags: Array.isArray(body.tags) ? body.tags.filter(function (t) { return typeof t === "string"; }) : [], note: typeof body.note === "string" ? body.note : "", marks: marks };
+        // A round rebuilt over a page from before verdicts has its picks as best.
+        var next = { verdict: typeof body.verdict === "string" ? body.verdict : typeof body.best === "string" ? body.best : "", tags: Array.isArray(body.tags) ? body.tags.filter(function (t) { return typeof t === "string"; }) : [], note: typeof body.note === "string" ? body.note : "", marks: marks };
         feedback.shots[n] = next;
         saver.landed("shots/" + doc.id, shotBody(next));
         showShot(n);

@@ -80,6 +80,40 @@ export type CapturedShot = {
   readonly whole: boolean;
 };
 
+/** A Shot as shots.json holds it, read back: what a Still Review reads. */
+export const CapturedShotSchema = z
+  .object({
+    shot: z.number().int(),
+    frame: z.string().nullable(),
+    late: z.literal(true).optional(),
+    rect: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+    pitch: z.number(),
+    yaw: z.number(),
+    label: z.string().optional(),
+    // A capture from before Shots kept their camera has none; one that can't be read is taken as none,
+    // since only a Mark's ground needs it.
+    camera: z
+      .object({ target: z.tuple([z.number(), z.number()]), distance: z.number(), pitch: z.number(), yawOffset: z.number(), fov: z.number() })
+      .optional()
+      .catch(undefined),
+    whole: z.boolean().optional(),
+  })
+  .passthrough();
+export type ReadShot = z.infer<typeof CapturedShotSchema>;
+
+/** shots.json, read back. */
+export const ShotsRecordSchema = z.object({ mission: z.string().optional(), map: z.string().optional(), shots: z.array(CapturedShotSchema) }).passthrough();
+export type ShotsRecord = z.infer<typeof ShotsRecordSchema>;
+
+/** A capture_shots folder's shots.json, checked. */
+export async function readShotsRecord(folder: string): Promise<ShotsRecord> {
+  const file = path.join(folder, "shots.json");
+  if (!existsSync(file)) throw new Error(`${folder} has no shots.json: give a capture_shots folder`);
+  const parsed = ShotsRecordSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
+  if (!parsed.success) throw new Error(`${file} isn't a capture_shots record: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
+  return parsed.data;
+}
+
 export type CaptureShotsResult = {
   readonly summary: string;
   readonly end: CaptureTourResult["end"];
