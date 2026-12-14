@@ -158,16 +158,6 @@ export class PackageOutput {
     for (const key of keys) this.placed.add(key);
   }
 
-  /** What is queued at `file`, and how it merges: undefined when nothing is (or the file is kept). */
-  queued(file: string): { readonly content: PackageContent; readonly kind: PackageFileKind } | undefined {
-    return this.files.get(file);
-  }
-
-  /** The files queued so far, by their path in the package. */
-  queuedFiles(): string[] {
-    return [...this.files.keys()];
-  }
-
   /** Queues `content` at `file` (a path inside the package, forward slashes), merged as `kind` says. */
   write(file: string, content: PackageContent, kind: PackageFileKind = "file"): void {
     if (this.kept.has(file)) return;

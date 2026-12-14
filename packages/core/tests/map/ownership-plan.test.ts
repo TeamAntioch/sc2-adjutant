@@ -91,6 +91,10 @@ describe("planOwnership", () => {
     const listed = Object.values(BESIDE_KEPT).flatMap((part) => part.files ?? []);
     expect([...beside.keptFiles].sort()).toEqual([...listed].sort());
     expect(new Set(beside.keptFiles).size).toBe(beside.keptFiles.length);
+    // Each part's section keeps its own, and together they are every Kept file.
+    expect(PARTS.flatMap((part) => beside.keptFilesOf(part)).sort()).toEqual([...beside.keptFiles].sort());
+    expect(beside.keptFilesOf("terrain")).toContain("t3HeightMap");
+    expect(beside.keptFilesOf("triggers")).toEqual([]);
   });
 
   it("reads every entry of the table: handing a part to the compile changes what the plan derives", () => {
