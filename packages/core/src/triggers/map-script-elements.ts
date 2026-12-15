@@ -78,9 +78,29 @@ const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\
 /** A section's ruled heading, the Editor's: a rule, `// <title>`, a rule. A Custom Script block's heading is inside its section, not a section's own. */
 const HEADING = (): RegExp => new RegExp(`^${escape(RULE)}\\r?\\n// ((?!Custom Script: )[^\\r\\n]*)\\r?\\n${escape(RULE)}\\r?\\n`, "gm");
 
-/** `text` cut into its sections at each ruled heading. */
+/**
+ * The spans of `text` no section starts in: each function's or record's body (from a line that opens
+ * one, `{` last, to the `}` line that closes it), where code may hold a ruled comment of its own; and
+ * the Custom Script section's blocks, through its InitCustomScript, as hand-written Galaxy may too.
+ */
+function unbroken(text: string): Span[] {
+  const out: Span[] = [];
+  const closing = /^\}[^\r\n]*\r?$/gm;
+  for (const open of text.matchAll(/^[^\s/}][^\r\n]*\{[ \t]*\r?$/gm)) {
+    closing.lastIndex = open.index;
+    const close = closing.exec(text);
+    if (close) out.push({ start: open.index, end: close.index });
+  }
+  const custom = new RegExp(`^${escape(RULE)}\\r?\\n// Custom Script\\r?\\n`, "m").exec(text);
+  const init = custom && functionSpan(text.slice(custom.index), "void InitCustomScript () {");
+  if (custom && init) out.push({ start: custom.index + 1, end: custom.index + init.end });
+  return out;
+}
+
+/** `text` cut into its sections at each ruled heading outside a body (unbroken). */
 function sectionsOf(text: string): ScriptSection[] {
-  const starts = [...text.matchAll(HEADING())].map((match) => ({ at: match.index, title: match[1]! }));
+  const inside = unbroken(text);
+  const starts = [...text.matchAll(HEADING())].filter((match) => !inside.some((span) => match.index > span.start && match.index < span.end)).map((match) => ({ at: match.index, title: match[1]! }));
   const out: ScriptSection[] = [];
   if (starts.length === 0 || starts[0]!.at > 0) out.push({ title: undefined, text: text.slice(0, starts[0]?.at ?? text.length) });
   starts.forEach((start, index) => out.push({ title: start.title, text: text.slice(start.at, starts[index + 1]?.at ?? text.length) }));
