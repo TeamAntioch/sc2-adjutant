@@ -3,9 +3,7 @@
 // a Mission's package has too, beside the stock Melee Initialization trigger. It reads the Melee
 // Map Blueprint's ground (meleeGround), never a Mission Blueprint, so no Mission rule runs in it.
 
-import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
-import path from "node:path";
+import { mkdir } from "node:fs/promises";
 
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { type MeleeMapBlueprint, meleeGround, meleePlayableBounds } from "../domain/melee-map-blueprint.js";
@@ -148,8 +146,8 @@ export async function writeMeleePackage(input: MeleePackageInput): Promise<{ rea
   await applyOperations(out, operations, ran.map(({ result }) => result));
   await out.finish(undefined, {});
   // The map script as written, its calls against the game's functions (#170): the game compiles it on every load.
-  const mapScript = path.join(outputDir, "MapScript.galaxy");
-  const callWarnings = existsSync(mapScript) ? nativeCallWarnings(await readFile(mapScript, "utf8"), gameTriggerLibraries()) : [];
+  const mapScript = operations.flatMap((operation) => (operation.kind === "map-triggers" ? [operation.triggers.savedMapScript()] : []))[0];
+  const callWarnings = mapScript !== undefined ? nativeCallWarnings(mapScript, gameTriggerLibraries()) : [];
   return { warnings: [...ran.flatMap(({ result }) => result.warnings ?? []), ...callWarnings], report: checked.report };
 }
 

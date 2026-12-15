@@ -10,11 +10,10 @@ import path from "node:path";
 import { z } from "zod";
 
 import { CLIP_RUN_BANK, CLIP_RUN_INIT, CLIP_RUN_LEAD_SECONDS, type ClipListing, clipListing, clipRunScript, ClipSchema } from "../triggers/clip-run.js";
-import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
 import { DEBUG_MENU_INIT, debugMenuScript, DebugMenuSchema, GalaxyIdentifierSchema } from "../triggers/debug-menu.js";
 import { nativeCallWarnings } from "../triggers/native-calls.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 import { galaxyIdentifier } from "../triggers/trigger-model.js";
-import { writeMapScript } from "../triggers/write-map-script.js";
 import { realPathOf } from "../util/inside.js";
 
 /** The test's Custom Script element, in Triggers and MapScript.galaxy, and its init function. */
@@ -105,30 +104,21 @@ export async function readTestMapSpec(file: string): Promise<TestMapPlan> {
   return plan;
 }
 
-/** A script with no triggers that loads the libraries `mapScript` does, so test code can call the map's mods. */
-function emptied(mapScript: string | undefined, mapName: string): string {
-  const empty = writeMapScript({ mapName, triggers: { variables: [], triggers: [] } }).replace(/\r\n/g, "\n");
-  const toInitLibs = /^[\s\S]*?\nvoid InitLibs \(\) \{[\s\S]*?\n\}\n/;
-  const head = toInitLibs.exec(mapScript?.replace(/\r\n/g, "\n") ?? "");
-  const own = toInitLibs.exec(empty);
-  return head && own ? head[0] + empty.slice(own[0].length) : empty;
-}
-
 /** Builds the test map a plan describes. Nothing is written until the whole script is made. */
 export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   const { spec, map } = plan;
   const source = plan.base ?? map;
-  const sourceScript = path.join(source, "MapScript.galaxy");
-  const before = existsSync(sourceScript) ? await readFile(sourceScript, "utf8") : undefined;
   const replace = spec.triggers === "replace";
-  const mapScript = replace ? emptied(before, path.basename(map, ".SC2Map")) : before;
-  if (mapScript === undefined) throw new Error(`${source} has no MapScript.galaxy: compile it, or save it in the Editor, first`);
+  const opened = await MapTriggers.openPackage(source);
+  if (!replace && opened.script === undefined) throw new Error(`${source} has no MapScript.galaxy: compile it, or save it in the Editor, first`);
+  // Replaced, the map's triggers go: an empty Triggers, and a script with none that loads the libraries the map's did, so test code can call the map's mods.
+  const base = replace ? opened.cleared(path.basename(map, ".SC2Map"), { keepLibraries: true }) : opened;
+  const mapScript = base.script!;
 
   const missing: string[] = [];
   const triggerVariable = (name: string): string => {
-    const variable = `gt_${galaxyIdentifier(name)}`;
-    if (!new RegExp(`^trigger ${variable};`, "m").test(mapScript)) missing.push(name);
-    return variable;
+    if (!base.declaresTrigger(name)) missing.push(name);
+    return `gt_${galaxyIdentifier(name)}`;
   };
   const menu = debugMenuScript(spec, triggerVariable);
   if (missing.length > 0) throw new Error(`The map has no trigger named ${missing.join(", ")}`);
@@ -141,9 +131,7 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
     return [...(test ? [test] : []), menu, ...(run !== undefined ? [run] : []), init].join("\n\n");
   };
   const script = scriptWith(undefined);
-  const sourceTriggers = path.join(source, "Triggers");
-  const triggersBefore = !replace && existsSync(sourceTriggers) ? await readFile(sourceTriggers, "utf8") : undefined;
-  const files = (code: string) => ({ triggers: withCustomScript(triggersBefore, SCRIPT_ID, code, SCRIPT_INIT), mapScript: withCustomScriptInMapScript(mapScript, SCRIPT_ID, code, SCRIPT_INIT) });
+  const files = (code: string): MapTriggers => base.withCustomScript({ id: SCRIPT_ID, script: code, init: SCRIPT_INIT });
   const written = files(script);
   const clipScript = clipRun !== undefined ? scriptWith(clipRun) : undefined;
   const clipWritten = clipScript !== undefined ? files(clipScript) : undefined;
@@ -153,8 +141,7 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
     await mkdir(path.dirname(map), { recursive: true });
     await cp(plan.base, map, { recursive: true });
   }
-  await writeFile(path.join(map, "Triggers"), written.triggers);
-  await writeFile(path.join(map, "MapScript.galaxy"), written.mapScript);
+  await written.saveTo(map);
   // Trigger libraries imported into the map override the game's own and can fail to compile.
   if (replace) await rm(path.join(map, "Base.SC2Data", "TriggerLibs"), { recursive: true, force: true });
 
@@ -165,8 +152,7 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   await rm(clipped.list, { force: true });
   if (clipWritten !== undefined) {
     await cp(map, clipped.map, { recursive: true });
-    await writeFile(path.join(clipped.map, "Triggers"), clipWritten.triggers);
-    await writeFile(path.join(clipped.map, "MapScript.galaxy"), clipWritten.mapScript);
+    await clipWritten.saveTo(clipped.map);
     const list: ClipList = { title: spec.title, map: path.basename(clipped.map), bank: CLIP_RUN_BANK, leadSeconds: CLIP_RUN_LEAD_SECONDS, clips: clipListing(clips) };
     await writeFile(clipped.list, `${JSON.stringify(list, null, 2)}\n`);
   }

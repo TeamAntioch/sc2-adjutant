@@ -12,6 +12,7 @@ import path from "node:path";
 
 import type { CompileRecordEntry } from "../domain/compile-record.js";
 import type { Removal } from "../domain/declared-content.js";
+import type { MapTriggers } from "../triggers/map-triggers.js";
 import { writeStringsFile } from "../triggers/write-trigger-strings.js";
 import type { EditorChange } from "./editor-changes.js";
 import type { MapCatalogs } from "./map-catalogs.js";
@@ -45,8 +46,8 @@ export type PackageOperation =
   | { readonly kind: "remove-kept"; readonly removals: readonly Removal[] }
   /** Kept objects the Blueprint has taken over, by Id: written over where they stand. */
   | { readonly kind: "adopt-objects"; readonly ids: readonly number[] }
-  /** Triggers items written where the package has them, by element key. */
-  | { readonly kind: "place-triggers"; readonly keys: readonly string[] };
+  /** The triggers model Triggers and MapScript.galaxy are saved through (triggers/map-triggers.ts): the Blueprint's elements placed where the package has them, the Kept triggers a hold switches off. */
+  | { readonly kind: "map-triggers"; readonly triggers: MapTriggers };
 
 /** A component of the package's ComponentList: its type, path and locale. */
 export type PackageComponent = { readonly type: string; readonly path: string; readonly locale?: string };
@@ -205,8 +206,8 @@ export async function applyOperations(out: PackageOutput, operations: readonly P
       case "adopt-objects":
         out.adoptObjects(operation.ids);
         break;
-      case "place-triggers":
-        out.placeTriggers(operation.keys);
+      case "map-triggers":
+        out.useTriggers(operation.triggers);
         break;
     }
   }

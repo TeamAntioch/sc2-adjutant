@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { type CompileRecord, EMPTY_COMPILE_RECORD } from "../../src/domain/compile-record.js";
 import { compileShotCutscene } from "../../src/cutscene/compile-cutscene.js";
-import { triggerTreeScriptNames } from "../../src/map/kept-references.js";
+import { triggerTreeScriptNames } from "../../src/triggers/trigger-script-names.js";
 import { writeMapPackage } from "../../src/map/write-map-package.js";
 import { CrossingBlueprintSchema, crossingRaw } from "../support/workspaces.js";
 
