@@ -1,9 +1,10 @@
-// Every Triggers splice and item read the golden corpus makes (the reference Missions, and the
-// hero-moment Missions behind tests/triggers/golden), each compiled whole and then again beside a
-// Kept trigger the Editor added, and a compile of Harbour beside its Kept triggers (a hold, a Kept
-// trigger converted, a Blueprint trigger of its own), gives byte for byte the same on the element
-// model (trigger-elements.ts) as on the text engine it replaces. It guards the move to elements
-// (#277) and goes with the text engine.
+// Every Triggers and MapScript.galaxy splice, item read and Galaxy block read the golden corpus
+// makes (the reference Missions, and the hero-moment Missions behind tests/triggers/golden), each
+// compiled whole and then again beside a Kept trigger the Editor added, and a compile of Harbour
+// beside its Kept triggers (a hold, a Kept trigger converted, a Blueprint trigger of its own), gives
+// byte for byte the same on the element models (trigger-elements.ts, map-script-elements.ts) as on
+// the text engines they replace. It guards the move to elements (#277) and goes with the text
+// engines.
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,7 +18,8 @@ import { missionMapPackage } from "../../src/map/mission-package.js";
 import { loadWorkspace, readMissionBlueprint } from "../../src/plugins/workspace.js";
 import { readMissionScript, scriptLines } from "../../src/script/name-script.js";
 import { TriggerElements } from "../../src/triggers/trigger-elements.js";
-import { spliceTriggers, textKeptItems, textLibraryItems, textTriggerItems, textTriggerItemTexts } from "../../src/triggers/map-triggers.js";
+import { MapScriptElements } from "../../src/triggers/map-script-elements.js";
+import { spliceTriggers, textBlockText, textKeptItems, textLibraryItems, textScriptBlocks, textSharedBlocks, textSpliceMapScript, textTriggerItems, textTriggerItemTexts } from "../../src/triggers/map-triggers.js";
 import { harbourWith, savedAt } from "../map/harbour-cuts.js";
 import { copyOf } from "../mcp/harness.js";
 
@@ -132,8 +134,8 @@ const outcome = (run: () => unknown): unknown => {
   }
 };
 
-describe("a Triggers file read into elements", () => {
-  it.each(corpus)("is spliced and read for $name byte for byte as the text engine does it", async ({ compile }) => {
+describe("a map's Triggers and MapScript read into elements", () => {
+  it.each(corpus)("are spliced and read for $name byte for byte as the text engines do it", async ({ compile }) => {
     const splices: { readonly now: unknown; readonly old: () => unknown }[] = [];
     const reads: { readonly now: unknown; readonly old: () => unknown }[] = [];
     const splice = TriggerElements.prototype.splice;
@@ -161,11 +163,25 @@ describe("a Triggers file read into elements", () => {
     reader("items", (text, scope) => textLibraryItems(text, scope));
     reader("compiledItems", (text, scope) => textTriggerItems(text, scope));
     reader("keptItems", (text, compiled, scope) => textKeptItems(text, compiled, scope));
+    const scripts: { readonly now: unknown; readonly old: () => unknown }[] = [];
+    const script = <Name extends "splice" | "shared" | "block" | "recordedBlocks">(name: Name, written: (value: ReturnType<MapScriptElements[Name]>) => unknown, old: (text: string, ...args: Parameters<MapScriptElements[Name]>) => unknown): void => {
+      const original = MapScriptElements.prototype[name] as (...args: unknown[]) => ReturnType<MapScriptElements[Name]>;
+      vi.spyOn(MapScriptElements.prototype, name).mockImplementation(function (this: MapScriptElements, ...args: unknown[]) {
+        const text = this.write();
+        scripts.push({ now: outcome(() => written(original.apply(this, args))), old: () => outcome(() => old(text, ...(args as Parameters<MapScriptElements[Name]>))) });
+        return original.apply(this, args) as never;
+      });
+    };
+    script("splice", ({ elements, blocks }) => ({ content: elements.write(), blocks }), (text, generated, previous, skip, order) => textSpliceMapScript(text, generated?.write(), previous, skip, order));
+    script("shared", (shared) => shared, (text, generated) => textSharedBlocks(text, generated.write()));
+    script("block", (block) => block, (text, id) => textBlockText(text, id));
+    script("recordedBlocks", (blocks) => blocks, (text) => textScriptBlocks(text));
 
     await compile();
 
     expect(splices.length).toBeGreaterThan(0);
     expect(reads.length).toBeGreaterThan(0);
-    for (const each of [...splices, ...reads]) expect(each.now).toEqual(each.old());
+    expect(scripts.filter((each) => (each.now as { content?: string } | undefined)?.content !== undefined).length).toBeGreaterThan(0);
+    for (const each of [...splices, ...reads, ...scripts]) expect(each.now).toEqual(each.old());
   }, 180_000);
 });

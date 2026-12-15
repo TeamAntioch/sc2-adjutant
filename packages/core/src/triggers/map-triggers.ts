@@ -31,11 +31,13 @@ import { applyKeptHolds, type KeptHold, type KeptHoldEntry } from "./kept-holds.
 import { galaxyIdentifier, type TriggerDocument } from "./trigger-model.js";
 import { child, elementKey, elementOf, readTriggersFile, referenced, triggerStringNames, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
 import { triggerTreeScriptNames } from "./trigger-script-names.js";
+import { editorForm, type GalaxyBlock, MapScriptElements } from "./map-script-elements.js";
 import { compileFolderText, isSplicedKind, ITEM_LINE, itemKind, recordedItemKey, recordedItemKeys, type SplicedItem, TriggerElements, type TriggersScope } from "./trigger-elements.js";
 import { writeTriggersXml } from "./triggers-xml.js";
 import { writeMapScript } from "./write-map-script.js";
 import { triggerNameStrings } from "./write-trigger-strings.js";
 
+export { editorForm, type GalaxyBlock, MapScriptElements } from "./map-script-elements.js";
 export { compileFolderText, isSplicedEntry, isSplicedKind, ITEM_LINE, itemKind, recordedItemKey, recordedItemKeys, type SplicedItem, type SplicedKind, TriggerElements, type TriggersScope } from "./trigger-elements.js";
 
 /** The Kept items of `scope`'s list in `triggers` (TriggerElements.keptItems). */
@@ -46,6 +48,16 @@ export const triggerItemTexts = (triggers: string | TriggerElements, scope: Trig
 export const libraryItems = (triggers: string | TriggerElements, scope: TriggersScope = {}): ReturnType<TriggerElements["items"]> => TriggerElements.of(triggers).items(scope);
 /** Each Compiled item `triggers` holds, with its fingerprint (TriggerElements.compiledItems). */
 export const triggerItems = (triggers: string | TriggerElements, scope: TriggersScope = {}): SplicedItem[] => TriggerElements.of(triggers).compiledItems(scope);
+
+/** `existing` (the Editor's MapScript.galaxy) with the previous compile's blocks taken out and `generated`'s put in (MapScriptElements.splice). */
+export function spliceMapScript(existing: string, generated: string | undefined, previous: readonly string[], skip: ReadonlySet<string> = new Set(), order: readonly (readonly string[])[] = []): { readonly content: string; readonly blocks: GalaxyBlock[] } {
+  const { elements, blocks } = MapScriptElements.parse(existing).splice(generated === undefined ? undefined : MapScriptElements.parse(generated), previous, skip, order);
+  return { content: elements.write(), blocks };
+}
+/** The blocks of a whole script the compile wrote (MapScriptElements.recordedBlocks). */
+export const scriptBlocks = (script: string): GalaxyBlock[] => MapScriptElements.parse(script).recordedBlocks();
+/** Where a Kept trigger's or function's Galaxy is in `script` (MapScriptElements.keptSpan). */
+export const keptElementSpan = (script: string, name: string): { readonly start: number; readonly end: number } | undefined => MapScriptElements.parse(script).keptSpan(name);
 
 /** The package's files the model reads, by their paths in the package. */
 export const TRIGGERS = "Triggers";
@@ -208,11 +220,16 @@ export class MapTriggers {
 
 
   // Reading the Kept elements: each view parsed once, on first use.
-  private parsed: { file?: TriggersFile; nodes?: Map<string, XmlNode>; items?: ReturnType<typeof libraryItems> } = {};
+  private parsed: { script?: MapScriptElements; file?: TriggersFile; nodes?: Map<string, XmlNode>; items?: ReturnType<typeof libraryItems> } = {};
 
   /** The Triggers read into its elements by type and Id (triggers-file.ts). */
   file(): TriggersFile {
     return (this.parsed.file ??= readTriggersFile(this.files.triggers ?? ""));
+  }
+
+  /** The MapScript.galaxy read into its sections (map-script-elements.ts). */
+  private scriptElements(): MapScriptElements {
+    return (this.parsed.script ??= MapScriptElements.parse(this.files.script ?? ""));
   }
 
   /** The Triggers' elements as the library reader reads them (library-xml.ts), by `<type>/<id>`. */
@@ -232,14 +249,12 @@ export class MapTriggers {
 
   /** The map script's block `id`, as the MapScript splice names its blocks (`function:gf_<name>`, `variable:gv_<name>` …); undefined where the script has none. */
   scriptBlock(id: string): string | undefined {
-    return blockText(this.files.script ?? "", id);
+    return this.scriptElements().block(id);
   }
 
   /** The section the Editor writes for a Kept trigger or function (by its Galaxy name, gt_ or gf_) in the map script; undefined where it has none. */
   keptSection(name: string): string | undefined {
-    const script = this.files.script ?? "";
-    const span = keptElementSpan(script, name);
-    return span && script.slice(span.start, span.end);
+    return this.scriptElements().keptSection(name);
   }
 
   /** The Param, FunctionCall and Comment elements `element` holds, nested, in the order it reaches them. */
@@ -355,11 +370,9 @@ export class MapTriggers {
 
   /** The model with the map script's section for the Kept trigger or function `name` (keptSection) replaced by `text`, in the script's line endings. */
   withKeptSection(name: string, text: string): MapTriggers {
-    const script = this.files.script ?? "";
-    const span = keptElementSpan(script, name);
-    if (!span) throw new Error(`MapScript.galaxy has no ${name}`);
-    const eol = script.includes("\r\n") ? "\r\n" : "\n";
-    return this.withFiles({ script: script.slice(0, span.start) + text.replace(/\r?\n/g, eol) + script.slice(span.end) });
+    const edited = this.scriptElements().withKeptSection(name, text);
+    if (!edited) throw new Error(`MapScript.galaxy has no ${name}`);
+    return this.withFiles({ script: edited.write() });
   }
 
   private withFiles(files: MapTriggerFiles): MapTriggers {
@@ -607,11 +620,13 @@ export class MapTriggers {
     // A script the author kept (the Editor's change to the whole file) stays as the Editor saved it.
     if (ctx.keptFile(MAP_SCRIPT)) return { content: await ctx.existing(MAP_SCRIPT), entries: [] };
     if (await this.splicing(ctx)) {
-      const existing = withoutCustomScriptInMapScript((await ctx.existing(MAP_SCRIPT)) ?? "", PLAY_SCRIPT_ID);
-      if (!existing) throw new Error("The Map Package has Kept triggers but no MapScript.galaxy: save the map in the Editor so it writes one, then compile again");
+      const text = withoutCustomScriptInMapScript((await ctx.existing(MAP_SCRIPT)) ?? "", PLAY_SCRIPT_ID);
+      if (!text) throw new Error("The Map Package has Kept triggers but no MapScript.galaxy: save the map in the Editor so it writes one, then compile again");
       const previous = (ctx.previous?.entries ?? []).flatMap((entry) => (entry.kind === "galaxy-block" ? [entry.id] : []));
-      if (ctx.convert && content !== undefined) {
-        for (const block of sharedBlocks(existing, content)) {
+      const existing = MapScriptElements.parse(text);
+      const generated = content === undefined ? undefined : MapScriptElements.parse(content);
+      if (ctx.convert && generated !== undefined) {
+        for (const block of existing.shared(generated)) {
           const name = `galaxy:${MAP_SCRIPT}:${block.id}`;
           if (previous.includes(block.id) || !ctx.convertsKept(name)) continue;
           ctx.convert(name, block.kept, block.compiled);
@@ -619,12 +634,12 @@ export class MapTriggers {
         }
       }
       const order = this.splicedTriggers === undefined ? [] : triggerTreeScriptNames(this.splicedTriggers, await ctx.treeStrings());
-      const { content: spliced, blocks } = spliceMapScript(existing, content, previous, ctx.keptScript, order);
-      return { content: spliced, entries: blocks.map((block) => ({ kind: "galaxy-block", ...block })) };
+      const { elements, blocks } = existing.splice(generated, previous, ctx.keptScript, order);
+      return { content: elements.write(), entries: blocks.map((block) => ({ kind: "galaxy-block", ...block })) };
     }
     if (content === undefined) return { content: undefined, entries: [] };
     const whole = await ctx.whole(MAP_SCRIPT, content, this.splicedBefore(ctx, MAP_SCRIPT));
-    return { content: whole.content, entries: [...whole.entries, ...scriptBlocks(content).map((block) => ({ kind: "galaxy-block" as const, ...block }))] };
+    return { content: whole.content, entries: [...whole.entries, ...MapScriptElements.parse(content).recordedBlocks().map((block) => ({ kind: "galaxy-block" as const, ...block }))] };
   }
 
   /** The map script as saved, Kept parts and all, or as the package has it; undefined before saveMapScript, or with none. */
@@ -1046,8 +1061,6 @@ export function spliceTriggers(
 
 const RULE = "//--------------------------------------------------------------------------------------------------";
 
-/** A Compiled block of Galaxy as the record lists it. */
-export type GalaxyBlock = { readonly id: string; readonly fingerprint: string };
 
 type Piece = { readonly id: string; readonly text: string };
 
@@ -1064,8 +1077,6 @@ function globalPattern(name: string): string {
   return `gv_[${first.toUpperCase()}${first.toLowerCase()}]${escape(rest)}`;
 }
 
-/** A name with a global's first letter lower case, as the Editor and the compile write it, to compare a name in a record or package from before #902 (gv_Count) or a Kept Identifier with another. */
-export const editorForm = (name: string): string => (name.startsWith("gv_") ? `gv_${name.charAt(3).toLowerCase()}${name.slice(4)}` : name);
 
 /** The script's line ending: the Editor writes CRLF. */
 const eolOf = (script: string): string => (script.includes("\r\n") ? "\r\n" : "\n");
@@ -1144,7 +1155,7 @@ function namedBlockSpan(script: string, id: string): { start: number; end: numbe
     }
     case "function": {
       const section = sectionSpan(script, "Global Functions");
-      const span = section && keptElementSpan(script, name);
+      const span = section && textKeptElementSpan(script, name);
       return span && span.start >= section.start && span.start < section.end ? span : undefined;
     }
     case "structure": {
@@ -1200,7 +1211,7 @@ function customScriptSection(script: string): { header: number; start: number; e
 }
 
 /** The text of the block `id` (as the record names one: `function-declaration:gf_<name>`, `trigger:gt_<name>`, …) in `script`, or undefined where it has none. */
-export function blockText(script: string, id: string): string | undefined {
+export function textBlockText(script: string, id: string): string | undefined {
   const span = namedBlockSpan(script, id);
   return span && script.slice(span.start, span.end);
 }
@@ -1210,7 +1221,7 @@ export function blockText(script: string, id: string): string | undefined {
  * `existing` already has a block of the same id for, each with both texts: a Kept trigger's or
  * global's Galaxy the compile would write over (one converted from Kept, ADR-0026).
  */
-export function sharedBlocks(existing: string, generated: string): { readonly id: string; readonly kept: string; readonly compiled: string }[] {
+export function textSharedBlocks(existing: string, generated: string): { readonly id: string; readonly kept: string; readonly compiled: string }[] {
   return generatedPieces(generated, existing).flatMap((piece) => {
     const span = namedBlockSpan(existing, piece.id);
     return span ? [{ id: piece.id, kept: existing.slice(span.start, span.end), compiled: piece.text }] : [];
@@ -1346,7 +1357,7 @@ function generatedPieces(generated: string, kept: string): Piece[] {
     for (const match of declarations) pieces.push({ id: `function-declaration:${match[1]}`, text: match[0] });
     if (!sectionSpan(kept, "Global Functions")) pieces.push({ id: "functions", text: [RULE, "// Global Functions", RULE, ""].join(eol) });
     for (const match of declarations) {
-      const span = keptElementSpan(generated, match[1]!);
+      const span = textKeptElementSpan(generated, match[1]!);
       if (span) pieces.push({ id: `function:${match[1]}`, text: generated.slice(span.start, span.end) });
     }
   }
@@ -1557,7 +1568,7 @@ function declaredNames(script: string): Set<string> {
  * (`previous`, by id) taken out and the Compiled blocks of `generated` (a whole script as
  * writeMapScript writes it from the Compiled triggers, or none) put in.
  */
-export function spliceMapScript(
+export function textSpliceMapScript(
   existing: string,
   generated: string | undefined,
   previous: readonly string[],
@@ -1602,7 +1613,7 @@ const OWN_SECTIONS: Readonly<Record<string, string>> = {
  * global's, as a later splice would find them once the Editor has saved the script with Kept
  * triggers in it. Its includes and library inits stay, as the Kept script's own.
  */
-export function scriptBlocks(script: string): GalaxyBlock[] {
+export function textScriptBlocks(script: string): GalaxyBlock[] {
   const eol = eolOf(script);
   const pieces = generatedPieces(script, script);
   // The sections the compile writes only for a Blueprint's elements are its own (no Editor-saved script was there to hold them): recorded before
@@ -1632,7 +1643,7 @@ export function scriptBlocks(script: string): GalaxyBlock[] {
  * function that runs in its own thread, from its `auto_gf_<name>_Trigger` global to past the blank
  * line after its trigger's function.
  */
-export function keptElementSpan(script: string, name: string): { readonly start: number; readonly end: number } | undefined {
+export function textKeptElementSpan(script: string, name: string): { readonly start: number; readonly end: number } | undefined {
   if (name.startsWith("gt_")) return triggerSpan(script, name);
   // As a library's definition is found (a thread's globals and trigger function with it), then the blank line after it.
   const span = definitionSpan(script, name);
