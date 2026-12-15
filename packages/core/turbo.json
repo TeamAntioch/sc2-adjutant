@@ -5,7 +5,7 @@
     "build": { "dependsOn": [] },
     "lint": { "dependsOn": ["build"] },
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/cutscene/**"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/cutscene/**", "$TURBO_ROOT$/scripts/ci-jobs.ts", "$TURBO_ROOT$/packages/*/turbo.json", "$TURBO_ROOT$/site/turbo.json"],
       "dependsOn": ["@team-antioch/sc2-adjutant#build", "@team-antioch/sc2-adjutant-doodad-finder#build", "@team-antioch/sc2-adjutant-set-finder#build", "@team-antioch/sc2-adjutant-anim-testbed#build", "@team-antioch/sc2-adjutant-height-tuner#build", "@team-antioch/sc2-adjutant-host-macos#build", "@team-antioch/sc2-adjutant-host-windows#build", "@team-antioch/sc2-adjutant-style-antioch#build"]
     }
   }
