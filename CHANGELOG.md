@@ -2,6 +2,12 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.5.1 (2026-12-15)
+
+### Fixes
+
+- **Gallery pictures come from screference.antioch.games.** The Doodad Finder, the Set Finder and `find_doodads` now link doodad, texture, cliff and set pictures from the mapping reference site instead of GitHub, so they keep showing once the pictures leave the site's repository. Six doodads whose picture names hold an apostrophe or a comma, among them the Xel'Naga temples and Zhakul'Das Temple, now show their gallery picture. ([#282](https://github.com/TeamAntioch/sc2-adjutant/pull/282))
+
 ## 0.5.0 (2026-12-14)
 
 ### Features
