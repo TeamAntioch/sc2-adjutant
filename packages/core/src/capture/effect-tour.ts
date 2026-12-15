@@ -21,7 +21,7 @@ import { type M3Sequence, readM3Sequences } from "../catalog/m3-sequences.js";
 import { readM3TexturePaths } from "../catalog/m3-textures.js";
 import { formatRunLogReport } from "../host/game-run-report.js";
 import type { Host } from "../host/host.js";
-import { withCustomScript } from "../triggers/custom-script.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 import { PLAYER_CAMERA } from "./area-tour.js";
 import { galaxyString } from "./capture-copy.js";
 import { VIDEO_STOPS_FILE } from "./capture-tour.js";
@@ -717,7 +717,7 @@ export async function makeBatches({ models, folder, placements: placementsFile, 
     await mkdir(dir, { recursive: true });
     await cp(base, map, { recursive: true });
     await rm(path.join(map, "MapScript.galaxy"), { force: true });
-    await writeFile(path.join(map, "Triggers"), withCustomScript(undefined, EFFECT_TOUR_SCRIPT_ID, effectTourScript(batch), EFFECT_TOUR_INIT));
+    await MapTriggers.of({}).withCustomScript({ id: EFFECT_TOUR_SCRIPT_ID, script: effectTourScript(batch), init: EFFECT_TOUR_INIT }).saveTo(map);
     await mkdir(path.join(map, "Base.SC2Data", "GameData"), { recursive: true });
     await writeFile(path.join(map, "Base.SC2Data", "GameData", "ModelData.xml"), effectModelData(batch));
     if (folder) {
