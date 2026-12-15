@@ -31,9 +31,21 @@ import { applyKeptHolds, type KeptHold, type KeptHoldEntry } from "./kept-holds.
 import { galaxyIdentifier, type TriggerDocument } from "./trigger-model.js";
 import { child, elementKey, elementOf, readTriggersFile, referenced, triggerStringNames, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
 import { triggerTreeScriptNames } from "./trigger-script-names.js";
+import { compileFolderText, isSplicedKind, ITEM_LINE, itemKind, recordedItemKey, recordedItemKeys, type SplicedItem, TriggerElements, type TriggersScope } from "./trigger-elements.js";
 import { writeTriggersXml } from "./triggers-xml.js";
 import { writeMapScript } from "./write-map-script.js";
 import { triggerNameStrings } from "./write-trigger-strings.js";
+
+export { compileFolderText, isSplicedEntry, isSplicedKind, ITEM_LINE, itemKind, recordedItemKey, recordedItemKeys, type SplicedItem, type SplicedKind, TriggerElements, type TriggersScope } from "./trigger-elements.js";
+
+/** The Kept items of `scope`'s list in `triggers` (TriggerElements.keptItems). */
+export const keptItems = (triggers: string | TriggerElements, compiled: ReadonlySet<string>, scope: TriggersScope = {}): { readonly type: string; readonly id: string }[] => TriggerElements.of(triggers).keptItems(compiled, scope);
+/** Each item of `scope`'s list in `triggers` a splice writes, with its whole XML (TriggerElements.itemTexts). */
+export const triggerItemTexts = (triggers: string | TriggerElements, scope: TriggersScope = {}): Map<string, { readonly type: string; readonly id: string; readonly text: string }> => TriggerElements.of(triggers).itemTexts(scope);
+/** Each item `triggers` files in Root or a folder, with the elements it owns (TriggerElements.items). */
+export const libraryItems = (triggers: string | TriggerElements, scope: TriggersScope = {}): ReturnType<TriggerElements["items"]> => TriggerElements.of(triggers).items(scope);
+/** Each Compiled item `triggers` holds, with its fingerprint (TriggerElements.compiledItems). */
+export const triggerItems = (triggers: string | TriggerElements, scope: TriggersScope = {}): SplicedItem[] => TriggerElements.of(triggers).compiledItems(scope);
 
 /** The package's files the model reads, by their paths in the package. */
 export const TRIGGERS = "Triggers";
@@ -554,12 +566,13 @@ export class MapTriggers {
     if (await this.splicing(ctx)) {
       const previous = this.previousKeys(ctx);
       const skip = recordedItemKeys(ctx.kept);
-      const existing = (await ctx.existing(TRIGGERS))!;
-      if (ctx.convert && content !== undefined) {
-        const kept = triggerItemTexts(existing, this.scope);
+      const existing = TriggerElements.parse((await ctx.existing(TRIGGERS))!);
+      const generated = content === undefined ? undefined : TriggerElements.parse(content);
+      if (ctx.convert && generated !== undefined) {
+        const kept = existing.itemTexts(this.scope);
         // Only an item the compile writes: a category of the compile's may file a Kept one, by its line alone.
-        const written = new Set(triggerItems(content, this.scope).map(recordedItemKey));
-        for (const [key, item] of triggerItemTexts(content, this.scope)) {
+        const written = new Set(generated.compiledItems(this.scope).map(recordedItemKey));
+        for (const [key, item] of generated.itemTexts(this.scope)) {
           const was = kept.get(key);
           const name = `${itemKind(item.type)}:${item.id}`;
           if (!was || !written.has(key) || previous.has(key) || skip.has(key) || !ctx.convertsKept(name)) continue;
@@ -567,7 +580,8 @@ export class MapTriggers {
           previous.add(key);
         }
       }
-      const { content: spliced, items } = spliceTriggers(existing, content, previous, skip, this.scope, this.placedKeys());
+      const { elements, items } = existing.splice(generated, previous, skip, this.scope, this.placedKeys());
+      const spliced = elements.write();
       this.splicedTriggers = spliced;
       return { content: spliced, entries: items };
     }
@@ -656,43 +670,9 @@ function paramText(file: TriggersFile, param: TriggerXmlElement, value: KeptPara
 // Editor save numbers each type apart, so a Kept global and a Kept call can share an Id.
 
 type Span = { readonly start: number; readonly end: number };
+const compilesFolders = (scope: TriggersScope): boolean => scope.library === undefined;
 type XmlElement = Span & { readonly type: string; readonly id: string; readonly text: string };
 type RootItem = Span & { readonly type: string; readonly id: string };
-
-/** A Compiled trigger, variable or library function written by a splice, and the fingerprint of all its XML. */
-export type SplicedItem = { readonly kind: SplicedKind; readonly id: string; readonly fingerprint: string };
-export type SplicedKind = "trigger" | "variable" | "function" | "category" | "preset" | "structure" | "comment" | "custom-script";
-
-/**
- * The item types a splice writes, by the record kind each is: a mod's library's functions,
- * categories (trigger folders), preset types, structures, comments and custom script as well as
- * triggers and globals.
- */
-const ITEM_KINDS: Readonly<Record<string, SplicedKind>> = {
-  Trigger: "trigger",
-  Variable: "variable",
-  FunctionDef: "function",
-  Category: "category",
-  Preset: "preset",
-  Structure: "structure",
-  Comment: "comment",
-  CustomScript: "custom-script",
-};
-/** The record kind of an item type (Trigger, Variable, FunctionDef), or undefined for one a splice doesn't write. */
-export const itemKind = (type: string): SplicedKind | undefined => ITEM_KINDS[type];
-const ITEM_TYPES = Object.fromEntries(Object.entries(ITEM_KINDS).map(([type, kind]) => [kind, type])) as Readonly<Record<SplicedKind, string>>;
-/**
- * The element key (type and Id, as elementKey has it) of an item a record names by its kind and Id:
- * how a splice and the maps here know it, since an older save gives a Trigger and a Variable one Id.
- */
-export const recordedItemKey = (entry: { readonly kind: SplicedKind; readonly id: string }): string => elementKey(ITEM_TYPES[entry.kind], entry.id);
-/** The element keys (recordedItemKey) of the Triggers items `entries` name, a record's or its kept list's: of `kinds` only, when given. */
-export const recordedItemKeys = (entries: readonly (CompileRecordEntry | KeptEntry)[], kinds?: readonly SplicedKind[]): Set<string> =>
-  new Set(entries.flatMap((entry) => (isSplicedEntry(entry) && (kinds === undefined || kinds.includes(entry.kind)) ? [recordedItemKey(entry)] : [])));
-/** Whether a record kind is one a Triggers splice writes: a trigger, a global or a library function. */
-export const isSplicedKind = (kind: string): kind is SplicedKind => Object.values(ITEM_KINDS).includes(kind as SplicedKind);
-/** Whether a record entry is one a Triggers splice writes, by its kind. */
-export const isSplicedEntry = <Entry extends { readonly kind: string }>(entry: Entry): entry is Extract<Entry, { readonly kind: SplicedKind }> => isSplicedKind(entry.kind);
 
 /** The elements that belong to the item that references them: calls, comments and parameters, never another item. */
 const OWNED_TYPES = new Set(["FunctionCall", "Param", "Comment"]);
@@ -700,15 +680,6 @@ const OWNED_TYPES = new Set(["FunctionCall", "Param", "Comment"]);
 const FUNCTION_OWNED = new Set(["ParamDef", "SubFuncType", "Variable"]);
 /** What an item owns beside calls, comments and parameters, by its type: a trigger its local variables, a preset type its values, a structure its members. */
 const ITEM_OWNED: Readonly<Record<string, ReadonlySet<string>>> = { Trigger: new Set(["Variable"]), FunctionDef: FUNCTION_OWNED, Preset: new Set(["PresetValue"]), Structure: new Set(["Variable"]) };
-
-/** An item line, in Root or a folder; a library's names the library. */
-export const ITEM_LINE = (): RegExp => /^[ \t]*<Item Type="([^"]+)"(?: Library="[^"]*")? Id="([^"]+)"\/>/gm;
-
-/**
- * Which trigger list of a Triggers file a splice works on: a map's own (no library, the default),
- * outside every library the map embeds, or the custom library `library`, a mod's.
- */
-export type TriggersScope = { readonly library?: string | undefined };
 
 /** Each `<Library Id>` block of `xml`: from its opening line, past its opening tag (inner), to its closing line (a self-closing one is empty). */
 function libraryBlocks(xml: string): (Span & { readonly id: string; readonly inner: number })[] {
@@ -813,18 +784,8 @@ function itemText(item: RootItem, xml: string, all: ReadonlyMap<string, XmlEleme
  * filed in Root or a folder (the compile's own too); in a mod's library, filed in Root, as before
  * Trigger Folders (its categories are the Mod Blueprint's).
  */
-export function keptItems(xml: string, compiled: ReadonlySet<string>, scope: TriggersScope = {}): { readonly type: string; readonly id: string }[] {
+export function textKeptItems(xml: string, compiled: ReadonlySet<string>, scope: TriggersScope = {}): { readonly type: string; readonly id: string }[] {
   return itemLines(xml, scope).filter((item) => (compilesFolders(scope) || item.inRoot) && !compiled.has(elementKey(item.type, item.id))).map(({ type, id }) => ({ type, id }));
-}
-
-/**
- * A Mission's compile folder's text (its item text, as triggerItemTexts has it) as its record's
- * fingerprint covers it: without the Item lines of items the compile doesn't own there (`owns`, by element key), so the
- * author filing a Kept item in it, or a Compiled one out of it into their own folder, is no Editor
- * change. The author's filing wins (spliceTriggers).
- */
-export function compileFolderText(text: string, owns: (key: string) => boolean): string {
-  return text.replace(ITEM_LINE(), (line, type: string, id: string) => (owns(elementKey(type, id)) ? line : "\0")).replace(/^\0\r?\n/gm, "");
 }
 
 /**
@@ -832,7 +793,7 @@ export function compileFolderText(text: string, owns: (key: string) => boolean):
  * category, preset type, structure, comment or custom script), filed in Root or a folder, by
  * element key (type and Id): its type, Id and whole XML, as a record's fingerprint is taken of it.
  */
-export function triggerItemTexts(xml: string, scope: TriggersScope = {}): Map<string, { readonly type: string; readonly id: string; readonly text: string }> {
+export function textTriggerItemTexts(xml: string, scope: TriggersScope = {}): Map<string, { readonly type: string; readonly id: string; readonly text: string }> {
   const all = elements(xml, scope);
   const out = new Map<string, { type: string; id: string; text: string }>();
   for (const line of itemLines(xml, scope, all)) {
@@ -846,7 +807,7 @@ export function triggerItemTexts(xml: string, scope: TriggersScope = {}): Map<st
  * folder it's in (none for Root) and the elements it owns, in order, each with LF line ends and
  * none after it.
  */
-export function libraryItems(xml: string, scope: TriggersScope = {}): Map<string, { readonly type: string; readonly id: string; readonly folder?: string; readonly elements: readonly string[] }> {
+export function textLibraryItems(xml: string, scope: TriggersScope = {}): Map<string, { readonly type: string; readonly id: string; readonly folder?: string; readonly elements: readonly string[] }> {
   const all = elements(xml, scope);
   const out = new Map<string, { type: string; id: string; folder?: string; elements: string[] }>();
   for (const line of itemLines(xml, scope, all)) out.set(elementKey(line.type, line.id), { type: line.type, id: line.id, ...(line.folder ? { folder: line.folder } : {}), elements: owned(line, all, scope).map((element) => element.text.replace(/\r?\n$/, "").replace(/\r\n/g, "\n")) });
@@ -854,7 +815,7 @@ export function libraryItems(xml: string, scope: TriggersScope = {}): Map<string
 }
 
 /** Each Compiled item `generated` holds (one with its own elements there, not just a line filing a Kept one), with its fingerprint. */
-export function triggerItems(generated: string, scope: TriggersScope = {}): SplicedItem[] {
+export function textTriggerItems(generated: string, scope: TriggersScope = {}): SplicedItem[] {
   const all = elements(generated, scope);
   const seen = new Set<string>();
   return itemLines(generated, scope, all).flatMap((item) => {
@@ -882,13 +843,6 @@ function itemLines(xml: string, scope: TriggersScope, all: ReadonlyMap<string, X
     return [{ type: match[1]!, id: match[2]!, start: at, end: lineEnd(xml, at + match[0].length), inRoot, ...(folder ? { folder: folder.id } : {}) }];
   });
 }
-
-/**
- * Whether the compile works out the folders of `scope`'s list itself, filing only its own items in
- * them: a Mission's Trigger Folders. A mod's library is filed by its Mod Blueprint's categories,
- * which file Kept items too.
- */
-const compilesFolders = (scope: TriggersScope): boolean => scope.library === undefined;
 
 /**
  * A folder's element `text` without the item lines of `drop`, and with the Kept lines `add` (whole
@@ -1024,10 +978,10 @@ export function spliceTriggers(
   const dataClose = elementsEnd(kept, scope);
   if (dataClose < 0) throw new Error(`Triggers has no ${scope.library === undefined ? "</TriggerData>" : `</Library> for ${scope.library}`} to add the compile's triggers before`);
   kept = kept.slice(0, dataClose) + blocks.map(asLines).join("") + kept.slice(dataClose);
-  const spliced = triggerItems(generated, scope).filter((item) => !skip.has(recordedItemKey(item)));
+  const spliced = textTriggerItems(generated, scope).filter((item) => !skip.has(recordedItemKey(item)));
   if (!compileFiles) return { content: kept, items: spliced };
   // A Mission's folder is recorded as the package has it, without those the author filed elsewhere, and without the Item lines it doesn't own (compileFolderText).
-  const inPackage = triggerItemTexts(kept, scope);
+  const inPackage = textTriggerItemTexts(kept, scope);
   const own = new Set(spliced.map(recordedItemKey));
   return {
     content: kept,
