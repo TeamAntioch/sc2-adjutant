@@ -23,13 +23,13 @@ import path from "node:path";
 import type { CompileRecord, CompileRecordEntry, KeptEntry } from "../domain/compile-record.js";
 import type { LibraryCustomScript } from "../domain/library-interface.js";
 import { declarationSpan, definitionSpan, type GameLibrary } from "../mods/library-galaxy.js";
-import { mapElements, stringTable } from "../mods/library-xml.js";
+import { stringTable } from "../mods/library-xml.js";
 import type { XmlNode } from "../util/xml.js";
 import { type AuthoredTriggers, blueprintTriggerLibraries, compileBlueprintTriggers, type CompiledBlueprintTriggers, type KeptTriggers } from "./blueprint-triggers.js";
 import { PLAY_SCRIPT_ID, withCustomScript, withCustomScriptInMapScript, withoutCustomScriptInMapScript } from "./custom-script.js";
 import { applyKeptHolds, type KeptHold, type KeptHoldEntry } from "./kept-holds.js";
 import { galaxyIdentifier, type TriggerDocument } from "./trigger-model.js";
-import { child, elementKey, elementOf, readTriggersFile, referenced, triggerStringNames, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
+import { child, elementKey, elementOf, referenced, triggerStringNames, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
 import { triggerTreeScriptNames } from "./trigger-script-names.js";
 import { type GalaxyBlock, MapScriptElements } from "./map-script-elements.js";
 import { isSplicedKind, itemKind, recordedItemKey, recordedItemKeys, type SplicedItem, TriggerElements, type TriggersScope } from "./trigger-elements.js";
@@ -162,9 +162,10 @@ export class MapTriggers {
   private splicedTriggers: string | undefined;
   private savedScript: string | undefined;
 
-  private constructor(files: MapTriggerFiles, scope: TriggersScope) {
+  private constructor(files: MapTriggerFiles, scope: TriggersScope, parsed: { readonly triggers?: TriggerElements; readonly script?: MapScriptElements } = {}) {
     this.files = files;
     this.scope = scope;
+    this.parsed = { ...parsed };
   }
 
   /** The model of trigger files already read. */
@@ -227,32 +228,48 @@ export class MapTriggers {
   keptNamesSound(record: CompileRecord | undefined): (sound: string) => boolean {
     if (!this.files.triggers) return () => false;
     const compiled = recordedItemKeys(record?.entries ?? []);
-    const kept = [...triggerItemTexts(this.files.triggers, this.scope)].flatMap(([key, item]) => (compiled.has(key) ? [] : [item.text])).join("\n");
+    const kept = [...this.triggerElements().itemTexts(this.scope)].flatMap(([key, item]) => (compiled.has(key) ? [] : [item.text])).join("\n");
     return (sound) => kept.includes(`"${sound}"`) || kept.includes(`>${sound}<`);
   }
 
 
-  // Reading the Kept elements: each view parsed once, on first use.
-  private parsed: { script?: MapScriptElements; file?: TriggersFile; nodes?: Map<string, XmlNode>; items?: ReturnType<typeof libraryItems> } = {};
+  // The package's files read into their elements once, on first use, and each view of them made once.
+  private readonly parsed: { triggers?: TriggerElements; script?: MapScriptElements; nodes?: Map<string, XmlNode>; items?: ReturnType<typeof libraryItems> };
 
-  /** The Triggers read into its elements by type and Id (triggers-file.ts). */
+  /** The Triggers read into its elements (trigger-elements.ts). */
+  triggerElements(): TriggerElements {
+    return (this.parsed.triggers ??= TriggerElements.parse(this.files.triggers ?? ""));
+  }
+
+  /** Each other Triggers the model reads (the compile's, the package's as a save finds it), read into its elements once. */
+  private readonly read = new Map<string, TriggerElements>();
+
+  /** `text`, a whole Triggers file, read into its elements once: the package's, as opened, is triggerElements. */
+  private elementsOf(text: string): TriggerElements {
+    if (text === this.files.triggers) return this.triggerElements();
+    const parsed = this.read.get(text) ?? TriggerElements.parse(text);
+    this.read.set(text, parsed);
+    return parsed;
+  }
+
+  /** The Triggers' map elements read into their tags, by type and Id (triggers-file.ts). */
   file(): TriggersFile {
-    return (this.parsed.file ??= readTriggersFile(this.files.triggers ?? ""));
+    return this.triggerElements().file();
   }
 
   /** The MapScript.galaxy read into its sections (map-script-elements.ts). */
-  private scriptElements(): MapScriptElements {
+  scriptElements(): MapScriptElements {
     return (this.parsed.script ??= MapScriptElements.parse(this.files.script ?? ""));
   }
 
   /** The Triggers' elements as the library reader reads them (library-xml.ts), by `<type>/<id>`. */
   nodes(): Map<string, XmlNode> {
-    return (this.parsed.nodes ??= mapElements(this.files.triggers ?? ""));
+    return (this.parsed.nodes ??= this.triggerElements().xmlElements());
   }
 
   /** The items filed in Root or a folder of the model's scope, by element key, each with its folder and the elements it owns. */
   items(): ReturnType<typeof libraryItems> {
-    return (this.parsed.items ??= libraryItems(this.files.triggers ?? "", this.scope));
+    return (this.parsed.items ??= this.triggerElements().items(this.scope));
   }
 
   /** The package's TriggerStrings by key (`Trigger/Name/<id>` …). */
@@ -337,17 +354,14 @@ export class MapTriggers {
 
   /** The model with the Param `param`'s value set to `value`, in the form it has (paramForm); every other line as it was. */
   withParam(param: TriggerXmlElement, value: KeptParamValue): MapTriggers {
-    const text = this.file().text;
-    return this.withFiles({ triggers: text.slice(0, param.start) + paramText(this.file(), param, value) + text.slice(param.end) });
+    return this.withTriggers(this.triggerElements().edited(new Map([[param, paramText(this.file(), param, value)]])));
   }
 
   /** The model without the call or comment `line` names: its line, and its element with every element it holds, which are returned. */
   withoutCall(line: CallLine): { readonly model: MapTriggers; readonly elements: readonly TriggerXmlElement[] } {
     const elements = [line.element, ...this.heldBy(line.element)];
-    const spans = [{ start: line.start, end: line.end }, ...elements].sort((a, b) => b.start - a.start);
-    let text = this.file().text;
-    for (const span of spans) text = text.slice(0, span.start) + text.slice(span.end);
-    return { model: this.withFiles({ triggers: text }), elements };
+    const edits = new Map<TriggerXmlElement, string | undefined>([[line.holder, cut(this.file(), line.holder, line, "")], ...elements.map((element) => [element, undefined] as const)]);
+    return { model: this.withTriggers(this.triggerElements().edited(edits)), elements };
   }
 
   /**
@@ -368,28 +382,29 @@ export class MapTriggers {
       });
       const value = element.type === "Param" ? values.get(element.id) : undefined;
       if (value !== undefined) {
-        const renamed = readTriggersFile(body);
+        const renamed = TriggerElements.parse(body).file();
         body = paramText(renamed, elementOf(renamed, "Param", ids.get(elementKey("Param", element.id))!)!, value);
       }
       blocks += body;
     }
-    const end = Math.max(...copied.map((element) => element.end));
+    const last = copied.reduce((latest, element) => (element.end > latest.end ? element : latest));
     const fresh = ids.get(elementKey(source.type, source.id))!;
     const reference = file.text.slice(line.start, line.end).replace(source.id, () => fresh);
-    // The reference after `after`, the elements after the copied ones; the later one first, so each index holds.
-    const inserts = [{ at: after.end, text: reference }, { at: end, text: blocks }].sort((a, b) => b.at - a.at);
-    return this.withFiles({ triggers: inserts.reduce((text, insert) => text.slice(0, insert.at) + insert.text + text.slice(insert.at), file.text) });
+    // The reference after `after`, in its holder; the elements after the last of the copied ones.
+    const holder = cut(file, after.holder, { start: after.end, end: after.end }, reference);
+    return this.withTriggers(this.triggerElements().edited(new Map([[after.holder, holder]]), new Map([[last, blocks]])));
   }
 
   /** The model with the map script's section for the Kept trigger or function `name` (keptSection) replaced by `text`, in the script's line endings. */
   withKeptSection(name: string, text: string): MapTriggers {
     const edited = this.scriptElements().withKeptSection(name, text);
     if (!edited) throw new Error(`MapScript.galaxy has no ${name}`);
-    return this.withFiles({ script: edited.write() });
+    return new MapTriggers({ ...this.files, script: edited.write() }, this.scope, { ...(this.parsed.triggers ? { triggers: this.parsed.triggers } : {}), script: edited });
   }
 
-  private withFiles(files: MapTriggerFiles): MapTriggers {
-    return new MapTriggers({ ...this.files, ...files }, this.scope);
+  /** The model with `triggers` as its Triggers, its MapScript as it is. */
+  private withTriggers(triggers: TriggerElements): MapTriggers {
+    return new MapTriggers({ ...this.files, triggers: triggers.write() }, this.scope, { triggers, ...(this.parsed.script ? { script: this.parsed.script } : {}) });
   }
 
 
@@ -400,7 +415,7 @@ export class MapTriggers {
    */
   private keptTriggers(record: CompileRecord | undefined): KeptTriggers | undefined {
     if (!record || this.files.triggers === undefined) return undefined;
-    if (this.keptOf?.record !== record) this.keptOf = { record, kept: { triggers: this.files.triggers, names: this.names(), compiled: recordedItemKeys(record.entries) } };
+    if (this.keptOf?.record !== record) this.keptOf = { record, kept: { triggers: this.triggerElements(), names: this.names(), compiled: recordedItemKeys(record.entries) } };
     return this.keptOf.kept;
   }
 
@@ -446,8 +461,10 @@ export class MapTriggers {
   ): { readonly entries: readonly KeptHoldEntry[]; readonly notes: readonly string[] } {
     const { triggers, script } = this.files;
     if (triggers === undefined || script === undefined) throw new Error(`The Map Package has no ${triggers === undefined ? "Triggers" : "MapScript.galaxy"} to hold Kept triggers in: save the map in the Editor so it writes one, then compile again`);
-    const held = applyKeptHolds(triggers, script, this.names(), holds, previous, compiled, blueprint);
+    const held = applyKeptHolds(this.triggerElements(), this.scriptElements(), this.names(), holds, previous, compiled, blueprint);
     this.held = held;
+    // The package as the save finds it is the held one, its elements read already.
+    this.read.set(held.triggers, held.elements.triggers);
     return held;
   }
 
@@ -493,11 +510,11 @@ export class MapTriggers {
     const compiled = recordedItemKeys(record?.entries ?? []);
     const heldTriggers = new Set((this.held?.entries ?? []).map((entry) => `Trigger/${entry.trigger}`));
     const out: MapTriggerElement[] = [];
-    for (const [key, item] of libraryItems(this.files.triggers ?? "", this.scope)) {
+    for (const [key, item] of this.items()) {
       if (compiled.has(key) || converted.has(key) || placed.has(key) || !itemKind(item.type)) continue;
       out.push({ type: item.type, id: item.id, owner: heldTriggers.has(key) ? "held" : "kept" });
     }
-    for (const item of triggerItems(this.concepts?.triggers ?? "", this.scope)) {
+    for (const item of this.elementsOf(this.concepts?.triggers ?? "").compiledItems(this.scope)) {
       const key = recordedItemKey(item);
       if (!placed.has(key)) out.push({ type: key.split("/")[0]!, id: item.id, owner: "concept" });
     }
@@ -567,7 +584,7 @@ export class MapTriggers {
       if (this.scope.library !== undefined && !ctx.recordedFile(TRIGGERS)) return true;
       // A kept trigger or global stays as the Editor has it, even one the author deleted there.
       if (ctx.kept.some((entry) => isSplicedKind(entry.kind))) return true;
-      return keptItems(existing, this.previousKeys(ctx), this.scope).length > 0;
+      return this.elementsOf(existing).keptItems(this.previousKeys(ctx), this.scope).length > 0;
     })();
     return this.splicingTriggers;
   }
@@ -592,8 +609,8 @@ export class MapTriggers {
     if (await this.splicing(ctx)) {
       const previous = this.previousKeys(ctx);
       const skip = recordedItemKeys(ctx.kept);
-      const existing = TriggerElements.parse((await ctx.existing(TRIGGERS))!);
-      const generated = content === undefined ? undefined : TriggerElements.parse(content);
+      const existing = this.elementsOf((await ctx.existing(TRIGGERS))!);
+      const generated = content === undefined ? undefined : this.elementsOf(content);
       if (ctx.convert && generated !== undefined) {
         const kept = existing.itemTexts(this.scope);
         // Only an item the compile writes: a category of the compile's may file a Kept one, by its line alone.
@@ -614,7 +631,7 @@ export class MapTriggers {
     if (content === undefined) return { content: undefined, entries: [] };
     // Written whole over a file the last compile spliced, now that no Kept trigger is left in it.
     const whole = await ctx.whole(TRIGGERS, content, this.splicedBefore(ctx, TRIGGERS));
-    return { content: whole.content, entries: [...whole.entries, ...triggerItems(content, this.scope)] };
+    return { content: whole.content, entries: [...whole.entries, ...this.elementsOf(content).compiledItems(this.scope)] };
   }
 
   /**
@@ -659,6 +676,11 @@ export class MapTriggers {
   savedMapScript(): string | undefined {
     return this.savedScript;
   }
+}
+
+/** `element` of `file` as text with `span` (of the file, inside it) replaced by `text`. */
+function cut(file: TriggersFile, element: TriggerXmlElement, span: { readonly start: number; readonly end: number }, text: string): string {
+  return file.text.slice(element.start, span.start) + text + file.text.slice(span.end, element.end);
 }
 
 /** The Param `param` of `file` as text with its value set to `value`, in the form it has. */

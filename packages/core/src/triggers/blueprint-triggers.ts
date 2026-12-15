@@ -23,9 +23,9 @@ import type { Strings } from "../domain/entry-strings.js";
 import { type GameLibrary, gameTriggerLibraries, type LibraryVariable } from "../mods/library-galaxy.js";
 import { ElementWriter, escapeXml, functionStrings, functionXml, mapLabelLine, type MapTrigger, scriptCodeLines } from "../mods/library-xml.js";
 import { KeptGalaxyRenderer, type KeptCatalog, type UnknownPart } from "./kept-trigger-galaxy.js";
-import { itemKind, libraryItems } from "./map-triggers.js";
+import { itemKind, TriggerElements } from "./trigger-elements.js";
 import { CORE_PRIMITIVES } from "./trigger-catalog.js";
-import { elementKey, readTriggersFile, type TriggersFile } from "./triggers-file.js";
+import { elementKey, type TriggersFile } from "./triggers-file.js";
 
 /** A Blueprint trigger element, with the file it was read from (relative to the Blueprint), for a refusal to name. */
 export type AuthoredTrigger = { readonly file: string; readonly trigger: BlueprintTrigger };
@@ -97,8 +97,8 @@ export function blueprintFunctionIds(fn: BlueprintFunction): string[] {
 /** A global's Galaxy, as the Editor writes it: its declaration, and its initialization unless it starts at Galaxy's default. */
 type GlobalGalaxy = { readonly declaration: string; readonly initial?: string };
 
-/** The Kept Triggers the Blueprint's elements are compiled beside: the package's file, its names, and the previous compile's items in it (by element key), which aren't Kept. */
-export type KeptTriggers = { readonly triggers: string; readonly names: ReadonlyMap<string, string>; readonly compiled: ReadonlySet<string> };
+/** The Kept Triggers the Blueprint's elements are compiled beside: the package's file (as the map triggers model read it), its names, and the previous compile's items in it (by element key), which aren't Kept. */
+export type KeptTriggers = { readonly triggers: string | TriggerElements; readonly names: ReadonlyMap<string, string>; readonly compiled: ReadonlySet<string> };
 
 /** The compile's own Triggers and MapScript.galaxy, each written whole, and the names it gives its elements (TriggerStrings keys). */
 export type GeneratedTriggers = { readonly triggers: string; readonly script: string; readonly names: Readonly<Record<string, string>> };
@@ -302,19 +302,21 @@ function walk(parts: Parts, visit: { readonly call?: (call: GuiCall) => void; re
   parts.statements.forEach(statement);
 }
 
-/** Each package's Triggers parsed once, by the KeptTriggers that holds it (the map triggers model makes one per compile). */
-const parsedKept = new WeakMap<KeptTriggers, { file?: TriggersFile; items?: ReturnType<typeof libraryItems> }>();
+/** The package's Triggers' items, by the KeptTriggers that holds it, read once (the map triggers model makes one per compile, its file already read into elements). */
+const parsedKept = new WeakMap<KeptTriggers, { elements: TriggerElements; items?: ReturnType<TriggerElements["items"]> }>();
 
-/** The package's Triggers as elements, parsed once. */
-function keptFile(kept: KeptTriggers): TriggersFile {
-  const parsed = parsedKept.get(kept) ?? parsedKept.set(kept, {}).get(kept)!;
-  return (parsed.file ??= readTriggersFile(kept.triggers));
+/** The package's Triggers as elements. */
+function keptTriggerElements(kept: KeptTriggers): { elements: TriggerElements; items?: ReturnType<TriggerElements["items"]> } {
+  return parsedKept.get(kept) ?? parsedKept.set(kept, { elements: TriggerElements.of(kept.triggers) }).get(kept)!;
 }
 
-/** The package's Triggers items, by element key, parsed once. */
-function keptItems(kept: KeptTriggers): ReturnType<typeof libraryItems> {
-  const parsed = parsedKept.get(kept) ?? parsedKept.set(kept, {}).get(kept)!;
-  return (parsed.items ??= libraryItems(kept.triggers));
+/** The package's Triggers' map elements, by type and Id. */
+const keptFile = (kept: KeptTriggers): TriggersFile => keptTriggerElements(kept).elements.file();
+
+/** The package's Triggers items, by element key. */
+function keptItems(kept: KeptTriggers): ReturnType<TriggerElements["items"]> {
+  const parsed = keptTriggerElements(kept);
+  return (parsed.items ??= parsed.elements.items());
 }
 
 /** The Kept Triggers' own elements: every element of the package's file but those the previous compile's items own. */
@@ -758,7 +760,8 @@ export function compileBlueprintTriggers(
   if (!hasAuthoredTriggers(authored)) return { triggers: generated.triggers, script: generated.script, triggerStrings: {}, gameStrings: {}, converted: [] };
   const problems: string[] = [];
   const keptOwn = keptElements(kept);
-  const generatedFile = readTriggersFile(generated.triggers);
+  const generatedElements = TriggerElements.parse(generated.triggers);
+  const generatedFile = generatedElements.file();
   const tree = folderTree(
     authored,
     problems,
@@ -842,12 +845,9 @@ export function compileBlueprintTriggers(
   tree.root.forEach(visit);
   const crlf = (text: string): string => text.replace(/\r?\n/g, "\r\n");
   const rootLines = tree.root.map((item) => `${CHILD}${itemLine(item)}\r\n`).join("");
-  let triggers = generated.triggers;
   // Before the compile's own, which a splice moves to the end each compile while the Blueprint's stay in place.
-  const rootOpen = find(triggers, /^    <Root>\r?\n/m, "Triggers' Root");
-  triggers = insertAt(triggers, rootOpen.index + rootOpen[0].length, rootLines);
-  const rootClose = find(triggers, /^    <\/Root>\r?\n/m, "Triggers' Root");
-  triggers = insertAt(triggers, rootClose.index + rootClose[0].length, elements.map((element) => `${crlf(element)}\r\n`).join(""));
+  const writtenElements = generatedElements.inserted("root", rootLines).inserted("elements", elements.map((element) => `${crlf(element)}\r\n`).join(""));
+  const triggers = writtenElements.write();
 
   // Names, and the text values' words.
   const triggerStrings: Record<string, string> = {};
@@ -876,9 +876,9 @@ export function compileBlueprintTriggers(
   }
 
   // Galaxy, by the Kept renderer, from the Triggers with the Kept elements in reach.
-  const writtenFile = readTriggersFile(triggers);
+  const writtenFile = writtenElements.file();
   const keptText = [...keptOwn].filter(([key]) => !writtenFile.elements.has(key) && !replaced.has(key)).map(([, text]) => crlf(text).replace(/(\r\n)?$/, "\r\n")).join("");
-  const combined = readTriggersFile(insertAt(triggers, triggers.search(/^<\/TriggerData>/m), keptText));
+  const combined = writtenElements.inserted("end", keptText).file();
   const names = new Map<string, string>([...(kept?.names ?? []), ...Object.entries(generated.names).map(([key, name]) => [key.replace("/Name/", "/"), name] as const), ...Object.entries(triggerStrings).map(([key, name]) => [key.replace("/Name/", "/"), name] as const)]);
   const texts = new Map<string, string>();
   for (const strings of Object.values(gameStrings)) for (const [key, words] of Object.entries(strings)) if (words !== "") texts.set(key, words);

@@ -25,7 +25,7 @@ import { LIBRARY_ITEM_TYPES } from "../domain/library-interface.js";
 import { libraryStringKey } from "../mods/library-xml.js";
 import { editorGlobalName, editorTriggerName, galaxyIdentifier } from "../triggers/trigger-model.js";
 import { packageModes } from "../util/package-file-mode.js";
-import { editorForm, isSplicedKind, MapTriggers, type SaveContext, triggerItems, type TriggersScope } from "../triggers/map-triggers.js";
+import { editorForm, isSplicedKind, MapTriggers, type SaveContext, TriggerElements, type TriggersScope } from "../triggers/map-triggers.js";
 import { DERIVED_TERRAIN_FILES, type EditorChange, type EditorDecisions, EditorChangesError, editorChanges, editorDecision, keptEntryOf, TRIGGER_STRINGS, triggerStringName } from "./editor-changes.js";
 import { catalogEntries } from "./catalog-entries.js";
 import { withPackageLock } from "./package-lock.js";
@@ -459,7 +459,7 @@ export class PackageOutput {
       if (kind === "objects") for (const element of objectElements(content)) names.add(`object:${element.key}`);
       else if (kind === "regions") for (const element of regionElements(content)) names.add(`region:${element.key}`);
       else if (kind === "strings") for (const line of stringLines(content).lines) names.add(`string:${file}:${line.key}`);
-      else if (kind === "triggers") for (const item of triggerItems(content, this.triggersScope)) names.add(`${item.kind}:${item.id}`);
+      else if (kind === "triggers") for (const item of TriggerElements.parse(content).compiledItems(this.triggersScope)) names.add(`${item.kind}:${item.id}`);
       else if (kind === "catalog") for (const entry of catalogEntries(content)) names.add(`catalog-entry:${file}:${entry.key}`);
       else names.add(`file:${file}`);
     }
