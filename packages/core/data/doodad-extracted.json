@@ -3785,7 +3785,7 @@
     "kind": "other",
     "package": "mods/liberty.sc2mod",
     "name": "Colonist Ship (Abandoned, Angled)",
-    "rendered": true
+    "image": "Colonist_Ship_(Abandoned,_Angled).jpg"
   },
   "ColonistShipWrecked": {
     "kind": "other",
@@ -6162,7 +6162,7 @@
     "kind": "other",
     "package": "mods/liberty.sc2mod",
     "name": "Holo Xel'naga",
-    "rendered": true
+    "image": "Void_-_Holo_Xel'naga.jpg"
   },
   "HomeLargeDoodad": {
     "kind": "other",
@@ -11113,7 +11113,7 @@
     "kind": "other",
     "package": "mods/liberty.sc2mod",
     "name": "Purifier Screens",
-    "rendered": true
+    "image": "Void_-_Purifier_Screens.jpg"
   },
   "Purifier_StasisPods": {
     "kind": "other",
@@ -19067,14 +19067,14 @@
     "package": "mods/liberty.sc2mod",
     "categories": "DoodadType:Structures",
     "name": "Xel'Naga Temple Small",
-    "rendered": true
+    "image": "Void_-_Xel'naga_Temple_Small.jpg"
   },
   "XelNaga_Temple_Small_Destroyed": {
     "kind": "ruin",
     "package": "mods/liberty.sc2mod",
     "categories": "DoodadType:Structures",
     "name": "Xel'Naga Temple Small Destroyed",
-    "rendered": true
+    "image": "Void_-_Xel'naga_Temple_Small_Destroyed.jpg"
   },
   "XelNaga_Trim_Curb": {
     "kind": "other",
@@ -20050,7 +20050,7 @@
       "ZhakulDas"
     ],
     "name": "Zhakul'Das Temple",
-    "rendered": true
+    "image": "Zhakul'Das_Temple.jpg"
   },
   "ZhakulDasTree": {
     "kind": "tree",
