@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { mapPlayers, readCombatManifest } from "../../src/capture/combat-tests.js";
+import { mapPlayers, readCombatManifest } from "../../src/map/combat-tests.js";
 import { lockFileFor, withPackageLock } from "../../src/map/package-lock.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";

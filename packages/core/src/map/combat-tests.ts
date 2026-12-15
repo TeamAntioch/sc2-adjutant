@@ -12,16 +12,16 @@ import path from "node:path";
 import type { CombatTest, MissionBlueprint } from "../domain/mission-blueprint.js";
 import { hasKeptTerrain, isPlaced } from "../domain/mission-blueprint.js";
 import { buildLayoutModel, zonePoint } from "../layout/layout-model.js";
-import { assumedPlayableBounds, playableBounds, type Rect } from "../map/map-bounds.js";
-import { mapInfoBounds } from "../map/patch-map-info.js";
-import { type MapInfoPlayerEntry, readMapInfoLayout } from "../map/read-map-info-layout.js";
+import { assumedPlayableBounds, playableBounds, type Rect } from "./map-bounds.js";
+import { mapInfoBounds } from "./patch-map-info.js";
+import { type MapInfoPlayerEntry, readMapInfoLayout } from "./read-map-info-layout.js";
 import type { MapInfoFog } from "../domain/unexplored-areas.js";
 import { type MapInfoPlayer, writeMapInfo } from "../terrain/write-map-info.js";
 import { COMBAT_BANK, COMBAT_KEYS, combatTestTriggers, type PlacedCombat } from "../triggers/combat-test-triggers.js";
 import { writeMapScript } from "../triggers/write-map-script.js";
 import { triggerNameStrings, writeStringsFile } from "../triggers/write-trigger-strings.js";
 import { writeTriggersXml } from "../triggers/triggers-xml.js";
-import { parseBank } from "./bank-snapshots.js";
+import { parseBank } from "../capture/bank-snapshots.js";
 
 /** The copy's folder in a Mission's folder, and its manifest's name there. */
 export const COMBAT_TESTS_FOLDER = path.join("output", "combat-tests");

@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { diffBanks, fixtureBanks } from "../../src/capture/bank-snapshots.js";
-import { type CombatManifest, formatCombatResults, judgeCombats, makeCombatTestCopy, mapPlayers, outcomeOf, placeCombats, readCombatBank, readCombatManifest } from "../../src/capture/combat-tests.js";
+import { type CombatManifest, formatCombatResults, judgeCombats, makeCombatTestCopy, mapPlayers, outcomeOf, placeCombats, readCombatBank, readCombatManifest } from "../../src/map/combat-tests.js";
 import { readMapInfoLayout } from "../../src/map/read-map-info-layout.js";
 import { CombatTestSchema, MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
 import { writeMapInfo } from "../../src/terrain/write-map-info.js";

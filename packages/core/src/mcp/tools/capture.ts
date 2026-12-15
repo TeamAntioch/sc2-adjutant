@@ -23,7 +23,8 @@ import { hostContext } from "../../host/machine-config.js";
 import { captureJobs, type JobHooks, type JobState, placeOf, waitLength as waitLengthOf } from "../capture-jobs.js";
 import { MissionSchema, IssueSchema, MapSchema } from "./schemas.js";
 import { stageHint, insideWorkspace, existingMapPackage, oneAtATime, readingMapToEdit } from "./mission-files.js";
-import { describeHandoff, editorHasOpen, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
+import { describeHandoff, editorHasOpen } from "./editor-handoff.js";
+import { secondsLeft, testInGame } from "../../map/test-in-game.js";
 import { type CallContext } from "../call-context.js";
 import { registerClipReviewTools } from "./clip-review.js";
 import { registerStillTools } from "./stills.js";
@@ -385,7 +386,7 @@ export function registerCaptureTools(server: McpServer, ctx: CallContext, { capt
           : compileCinematicCutscene(workspace, blueprintPath, cinematic!.id, mapPath, { play: play ?? false, ...(name && !cinematic!.listed ? { name } : {}) }),
       );
       // With play, the test run it is for: Test Document by the Host Adapter, or the steps for the author.
-      const handoff = play ? await testInGame(ctx.host, mapPath, Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000))) : undefined;
+      const handoff = play ? await testInGame(ctx.host, mapPath, secondsLeft(started)) : undefined;
       const lines = [
         `${result.shots} shots written to ${result.file}`,
         ...(cinematic?.listed && name ? [`A Cinematic is written under its id, ${cinematic.id}, not ${name}`] : []),

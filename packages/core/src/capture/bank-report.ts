@@ -1,8 +1,8 @@
 // What a test game changed in the game's Banks folder (#54): the report test_mission and bank_changes give, and the author's keep or roll-back choices.
 
-import { type BankRun, describeBankRun, finishBankRun, pendingBankRun, resolveBanks } from "../../capture/bank-snapshots.js";
-import { type Host } from "../../host/host.js";
-import { hostContext } from "../../host/machine-config.js";
+import { type BankRun, describeBankRun, finishBankRun, pendingBankRun, resolveBanks } from "./bank-snapshots.js";
+import { type Host } from "../host/host.js";
+import { hostContext } from "../host/machine-config.js";
 
 export type BankChoices = {
   readonly keep?: readonly string[] | undefined;
