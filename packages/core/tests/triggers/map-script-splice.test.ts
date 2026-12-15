@@ -1,7 +1,8 @@
 // Splicing Compiled Galaxy into an Editor-saved MapScript.galaxy (ADR-0010), on synthetic scripts.
 import { describe, expect, it } from "vitest";
 
-import { scriptBlocks, spliceMapScript } from "../../src/triggers/map-triggers.js";
+import { customScriptGalaxy } from "../../src/triggers/blueprint-triggers.js";
+import { keptElementSpan, scriptBlocks, spliceMapScript } from "../../src/triggers/map-triggers.js";
 import { NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
 import type { TriggerDocument, TriggerFiling, TriggerFolder } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
@@ -160,5 +161,42 @@ describe("spliceMapScript", () => {
 
       expect(titles(spliceMapScript(editorSaved, generated, previous).content)).toEqual(["Folder Check", "Mission Start", "Objective Done"]);
     });
+  });
+});
+
+describe("a ruled comment in code", () => {
+  const rule = "//--------------------------------------------------------------------------------------------------";
+  const heading = (title: string): string => `${rule}\r\n// ${title}\r\n${rule}\r\n`;
+  /** `script` with a ruled comment of its own at the start of trigger `name`'s Func body. */
+  const ruledIn = (script: string, name: string): string => script.replace(new RegExp(`(bool ${name}_Func \\([^\\r\\n]*\\{\\r\\n)`), `$1${heading("Phase two")}`);
+
+  it("is part of the trigger it's in: the Kept one stays whole, and the Compiled one comes out whole", () => {
+    const kept = ruledIn(keptScript, "gt_KeptStart");
+    const generated = ruledIn(writeMapScript({ mapName: "x", triggers: compiled }), "gt_CountUp");
+    expect(kept).toContain("// Phase two");
+    expect(generated).toContain("// Phase two");
+
+    const { content, blocks } = spliceMapScript(kept, generated, []);
+
+    expect(keptElementSpan(content, "gt_KeptStart")).toBeDefined();
+    expect(content.match(/\/\/ Phase two/g)).toHaveLength(2);
+    expect(spliceMapScript(content, undefined, blocks.map((block) => block.id)).content).toBe(kept);
+  });
+
+  it("is part of the Custom Script block it's in", () => {
+    const code = `int x = 1;\r\n${heading("Constants")}int y = 2;\r\nvoid Helpers_Init () {\r\n}\r\n`;
+    // As the compile writes a Blueprint custom script: its block in a Custom Script section, which InitMap calls.
+    const section = `${heading("Custom Script")}${customScriptGalaxy({ name: "Helpers", script: code })}void InitCustomScript () {\r\n    Helpers_Init();\r\n}\r\n\r\n`;
+    const generated = writeMapScript({ mapName: "x", triggers: compiled })
+      .replace(heading("Trigger: Count Up"), () => section + heading("Trigger: Count Up"))
+      .replace(/^(void InitMap \(\) \{\r\n {4}InitLibs\(\);\r\n(?: {4}InitGlobals\(\);\r\n)?)/m, "$1    InitCustomScript();\r\n");
+    expect(generated).toContain(section);
+    expect(generated).toContain("    InitCustomScript();\r\n");
+
+    const { content, blocks } = spliceMapScript(keptScript, generated, []);
+
+    expect(content).toContain(`int x = 1;\r\n${heading("Constants")}int y = 2;\r\n`);
+    expect(content.match(/^void InitCustomScript \(\) \{/gm)).toHaveLength(1);
+    expect(spliceMapScript(content, undefined, blocks.map((block) => block.id)).content).toBe(keptScript);
   });
 });
