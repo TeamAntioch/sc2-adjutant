@@ -2,7 +2,7 @@
 // script's heading and init function), from their names in TriggerStrings or their Identifier, and
 // the order its folder tree writes them in MapScript.galaxy.
 
-import { ITEM_LINE } from "./splice-triggers.js";
+import { ITEM_LINE } from "./map-triggers.js";
 import { editorGlobalName, editorTriggerName, galaxyIdentifier } from "./trigger-model.js";
 
 /**

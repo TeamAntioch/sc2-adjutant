@@ -1,7 +1,7 @@
 // Trigger Folders in the trigger document, written as the Editor saves them, on synthetic triggers.
 import { describe, expect, it } from "vitest";
 
-import { libraryItems } from "../../src/triggers/splice-triggers.js";
+import { libraryItems } from "../../src/triggers/map-triggers.js";
 import { NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
 import type { Trigger, TriggerDocument, TriggerVariable } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";

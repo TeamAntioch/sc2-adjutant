@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { applyKeptHolds, type KeptHoldEntry } from "../../src/triggers/kept-holds.js";
 import { KeptGalaxyRenderer } from "../../src/triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import { call, debugMessage, runTrigger } from "../../src/triggers/trigger-builders.js";
 import { CORE_PRIMITIVES, NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
 import type { Trigger, TriggerDocument } from "../../src/triggers/trigger-model.js";

@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { definitionIn, functionGalaxy, type LibraryScope } from "../../src/mods/library-galaxy.js";
 import { functionXml, libraryElements, readLibraryFunction, stringTable } from "../../src/mods/library-xml.js";
 import { KeptGalaxyRenderer, textValueKeys } from "../../src/triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import { CORE_PRIMITIVES } from "../../src/triggers/trigger-catalog.js";
 import { readTriggersFile, triggerStringNames } from "../../src/triggers/triggers-file.js";
 

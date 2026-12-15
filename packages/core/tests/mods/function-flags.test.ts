@@ -16,7 +16,7 @@ import type { GuiCall, GuiStatement } from "../../src/domain/library-interface.j
 import { callGalaxy, definitionIn, functionGalaxy, type LibraryScope, libraryTemplateScope } from "../../src/mods/library-galaxy.js";
 import { functionXml, libraryElements, readLibraryFunction, stringTable } from "../../src/mods/library-xml.js";
 import { KeptGalaxyRenderer } from "../../src/triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import { CORE_PRIMITIVES } from "../../src/triggers/trigger-catalog.js";
 import { readTriggersFile, triggerStringNames } from "../../src/triggers/triggers-file.js";
 

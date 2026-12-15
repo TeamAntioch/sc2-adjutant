@@ -9,7 +9,7 @@ import {
   VCMI_PRESETS as VP,
 } from "../../src/triggers/trigger-catalog.js";
 import { stableObjectId } from "../../src/map/stable-object-id.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import type { TriggerDocument, TriggerRef, TriggerVariable } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 import { triggerNameStrings, triggerTextStrings, writeStringsFile } from "../../src/triggers/write-trigger-strings.js";

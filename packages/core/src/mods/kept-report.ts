@@ -14,7 +14,7 @@ import { LOCALIZED_STRINGS_FILE } from "../domain/entry-strings.js";
 import { catalogEntries } from "../map/catalog-entries.js";
 import { readCompileRecord } from "../map/mission-package.js";
 import { stringLines } from "../map/package-elements.js";
-import { itemKind, libraryItems as filedItems } from "../triggers/splice-triggers.js";
+import { itemKind, libraryItems as filedItems } from "../triggers/map-triggers.js";
 import { rootChildren } from "../util/xml.js";
 import { libraryStringKey, packageLibraryId } from "./library-xml.js";
 import { generatesDescIndex, isDescIndex, packageFiles } from "./mod-package-files.js";

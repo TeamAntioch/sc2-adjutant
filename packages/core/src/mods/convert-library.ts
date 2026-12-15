@@ -32,7 +32,7 @@ import { fileSource } from "./convert-files.js";
 import { declarationIn, definesFunction, definitionIn, functionGalaxy, libraryFunctionName, UnrenderableGalaxyError } from "./library-galaxy.js";
 import { elementIdOf, functionXml, keysWithText, type LibraryItem, libraryElements, libraryStringKey, packageLibraryId, readLibraryFunction, readLibraryItem, stringTable, structureKind, UnconvertibleFunctionError } from "./library-xml.js";
 import { elementTextKeys, heldStrings, keptStrings, takeStrings, withRawStrings } from "./owned-strings.js";
-import { libraryItems } from "../triggers/splice-triggers.js";
+import { libraryItems } from "../triggers/map-triggers.js";
 import { xmlAttribute } from "../util/xml.js";
 import { libraryScriptFiles } from "./library.js";
 import { packageFiles } from "./mod-package-files.js";

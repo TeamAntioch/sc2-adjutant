@@ -16,7 +16,7 @@
 // is compared by aspect instead (byAspect): each aspect that differs is named on its own, as
 // `<item>#<aspect>`, so a difference the Blueprint accepts in one aspect hides none in another.
 
-import { isSplicedKind } from "../triggers/splice-triggers.js";
+import { isSplicedKind } from "../triggers/map-triggers.js";
 import { canonicalXml } from "../util/xml.js";
 
 /** A difference the Mod Blueprint means to make: the entry it is in, and why. */

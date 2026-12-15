@@ -16,15 +16,14 @@ import type { BlueprintFunction, BlueprintPreset, BlueprintRecord, BlueprintTrig
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { heldIds, type GuiVariable, type LibraryFunction, type TypeSpec } from "../domain/library-interface.js";
 import type { GameLibrary } from "../mods/library-galaxy.js";
-import { ElementWriter, functionStrings, mapElements, readMapFunction, stringTable, UnconvertibleFunctionError } from "../mods/library-xml.js";
+import { ElementWriter, functionStrings, readMapFunction, stringTable, UnconvertibleFunctionError } from "../mods/library-xml.js";
 import { parseMissionBlueprint, type Workspace } from "../plugins/workspace.js";
 import { type AuthoringTrigger, AuthoringError, AuthoringTriggerSchema, authorTrigger, type MapPreset, type MapReach } from "../triggers/author-trigger.js";
 import { type AuthoredTrigger, type AuthoredTriggers, blueprintFunctionIds, blueprintFunctionXml, blueprintPresetIds, blueprintRecordIds, blueprintReferenceProblems, blueprintTriggerFile, blueprintTriggerIds, blueprintTriggerXml, libraryForm, readAuthoredTriggers, unknownParts } from "../triggers/blueprint-triggers.js";
 import { KeptGalaxyRenderer, textValueKeys } from "../triggers/kept-trigger-galaxy.js";
-import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
+import { EMPTY_TRIGGERS, MapTriggers, recordedItemKeys } from "../triggers/map-triggers.js";
 import { CORE_PRIMITIVES } from "../triggers/trigger-catalog.js";
-import { EMPTY_TRIGGERS } from "../triggers/map-triggers.js";
-import { readTriggersFile, triggerStringNames, withElements } from "../triggers/triggers-file.js";
+import { withElements } from "../triggers/triggers-file.js";
 import { xmlAttribute, type XmlNode } from "../util/xml.js";
 import { missionLibraries } from "../mods/library-reach.js";
 import { enUSFirst, fileSlug, gameStringsFiles } from "./convert-mission-triggers.js";
@@ -100,7 +99,7 @@ export function authoringMapReach(
   blueprint: { readonly triggers: readonly AuthoredTrigger[]; readonly variables: readonly GuiVariable[]; readonly functions?: readonly BlueprintFunction[]; readonly presets?: readonly BlueprintPreset[]; readonly records?: readonly BlueprintRecord[] },
 ): MapReach {
   const strings = stringTable(files.triggerStrings);
-  const elements = mapElements(files.triggers);
+  const elements = MapTriggers.of({ triggers: files.triggers }).nodes();
   // The Blueprint's own functions, as a Kept one's interface is read.
   const functions: LibraryFunction[] = (blueprint.functions ?? []).map((fn) => libraryForm(fn).fn);
   for (const item of kept.filter((each) => each.type === "FunctionDef")) {
@@ -167,6 +166,8 @@ export type MissionTriggerReach = {
   readonly authored: AuthoredTriggers;
   readonly libraries: Readonly<Record<string, GameLibrary>>;
   readonly files: PackageTriggerFiles;
+  /** The package's Triggers and TriggerStrings (`files`'), read through the map triggers model; it has no MapScript. */
+  readonly triggers: MapTriggers;
   /** Each locale's GameStrings, by its path in the package. */
   readonly gameStrings: ReadonlyMap<string, string>;
   readonly record: Awaited<ReturnType<typeof readCompileRecord>>;
@@ -193,8 +194,9 @@ export async function missionTriggerReach(workspace: Workspace, blueprintPath: s
     ...(authored.records ?? []).map(({ item }) => `Structure/${item.id}`),
     ...(authored.customScripts ?? []).map(({ item }) => `CustomScript/${item.id}`),
   ]);
-  const kept = [...libraryItems(files.triggers)].filter(([key]) => !compiled.has(key) && !owned.has(key)).map(([, item]) => item);
-  return { blueprint, authored, libraries: await missionLibraries(workspace, blueprint), files, gameStrings, record, compiled, kept };
+  const triggers = MapTriggers.of({ triggers: files.triggers, strings: files.triggerStrings });
+  const kept = [...triggers.items()].filter(([key]) => !compiled.has(key) && !owned.has(key)).map(([, item]) => item);
+  return { blueprint, authored, libraries: await missionLibraries(workspace, blueprint), files, triggers, gameStrings, record, compiled, kept };
 }
 
 /**
@@ -222,9 +224,9 @@ export async function writeBlueprintTrigger(workspace: Workspace, blueprintPath:
   if (!parsed.success) throw new Error(`The trigger isn't one the tool takes: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(trigger)"}: ${issue.message}`).join("; ")}`);
   const input = parsed.data;
   const reach = await missionTriggerReach(workspace, blueprintPath);
-  const { blueprint, authored, libraries, files, record, compiled, kept } = reach;
-  const strings = stringTable(files.triggerStrings);
-  const names = triggerStringNames(files.triggerStrings);
+  const { blueprint, authored, libraries, files, triggers, record, compiled, kept } = reach;
+  const strings = triggers.stringTable();
+  const names = triggers.names();
 
   // The trigger rewritten: by its Id when given (a rename), else by its name.
   const previous = authored.triggers.find(({ trigger }) => (input.id !== undefined ? trigger.id === input.id : trigger.name === input.name));
@@ -238,7 +240,7 @@ export async function writeBlueprintTrigger(workspace: Workspace, blueprintPath:
 
   // Every Id in reach: the package's, the compile record's and the Blueprint's.
   const taken = new Set<string>([
-    ...readTriggersFile(files.triggers).ids,
+    ...triggers.file().ids,
     ...(record?.entries ?? []).flatMap((entry) => ("id" in entry && typeof entry.id === "string" && /^[0-9A-F]{8}$/.test(entry.id) ? [entry.id] : [])),
     ...others.flatMap(({ trigger }) => blueprintTriggerIds(trigger)),
     ...(authored.variables ?? []).flatMap((variable) => [variable.id, ...(variable.value ? heldIds(variable.value) : [])]),
@@ -296,7 +298,7 @@ export function authoredTriggerGalaxy(
   const writer = new ElementWriter(undefined, "    ");
   for (const variable of globals) writer.variable(variable);
   // Later elements stand over the package's of the same key: a converted trigger's Kept copy, a compiled global.
-  const combined = readTriggersFile(withElements(files.triggers, [...writer.elements, ...functions.flatMap(blueprintFunctionXml), ...others.flatMap(({ trigger: other }) => blueprintTriggerXml(other)), ...blueprintTriggerXml(trigger)]));
+  const combined = MapTriggers.of({ triggers: withElements(files.triggers, [...writer.elements, ...functions.flatMap(blueprintFunctionXml), ...others.flatMap(({ trigger: other }) => blueprintTriggerXml(other)), ...blueprintTriggerXml(trigger)]) }).file();
   const names = new Map(keptNames);
   for (const variable of globals) names.set(`Variable/${variable.id}`, variable.name);
   for (const fn of functions) {

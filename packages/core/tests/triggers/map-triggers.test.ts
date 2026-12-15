@@ -130,3 +130,80 @@ describe("a compile beside Kept triggers", () => {
     expect(await readPackage(mission.mapDir)).toEqual(first);
   }, 60_000);
 });
+
+describe("a Kept element edited in place", () => {
+  const BASIC = path.join(import.meta.dirname, "..", "fixtures", "editor-triggers", "basic");
+  const basic = async (): Promise<MapTriggers> =>
+    MapTriggers.of({ triggers: await readFile(path.join(BASIC, "Triggers"), "utf8"), script: await readFile(path.join(BASIC, "MapScript.galaxy"), "utf8"), strings: await readFile(path.join(BASIC, "TriggerStrings.txt"), "utf8") });
+  /** The text of the element of `type` and `id` in `triggers`, to its closing line. */
+  const element = (triggers: string, type: string, id: string): string => new RegExp(`^ *<Element Type="${type}" Id="${id}">[\\s\\S]*?</Element>\\r\\n`, "m").exec(triggers)?.[0] ?? "";
+
+  it("reads a trigger's body: the calls and parameters it holds, in the order it reaches them", async () => {
+    const model = await basic();
+    expect(model.keptBody("Trigger", "40E4B031").inside.map((each) => `${each.type}/${each.id}`)).toEqual([
+      "FunctionCall/AA2F608B",
+      "FunctionCall/F2B482DD",
+      "Param/A17EA09E",
+      "Param/B80C142C",
+      "Param/B24240A4",
+      "FunctionCall/D94030F2",
+      "Param/D4945B67",
+      "Param/A56453FF",
+      "Param/1FC157E1",
+      "Param/1062A74A",
+    ]);
+  });
+
+  it("sets a parameter's preset in the form it has, every other line as it was", async () => {
+    const model = await basic();
+    const param = model.file().elements.get("Param/A17EA09E")!;
+    expect(model.paramForm(param)).toEqual({ form: "preset" });
+
+    const set = model.withParam(param, { preset: { library: "Ntve", id: "00000001" } });
+
+    expect(element(set.triggers!, "Param", "A17EA09E")).toBe('    <Element Type="Param" Id="A17EA09E">\r\n        <ParameterDef Type="ParamDef" Library="Ntve" Id="C3CF50B0"/>\r\n        <Preset Type="PresetValue" Library="Ntve" Id="00000001"/>\r\n    </Element>\r\n');
+    expect(set.triggers!.replace(element(set.triggers!, "Param", "A17EA09E"), "")).toBe(model.triggers!.replace(element(model.triggers!, "Param", "A17EA09E"), ""));
+  });
+
+  it("removes a call with the parameters it holds, and its line in the trigger", async () => {
+    const model = await basic();
+    const { root, inside } = model.keptBody("Trigger", "40E4B031");
+    const line = model.callLine([root, ...inside], "F2B482DD", ["FunctionCall"])!;
+
+    const { model: removed, elements } = model.withoutCall(line);
+
+    expect(elements.map((each) => each.id)).toEqual(["F2B482DD", "A17EA09E", "B80C142C", "B24240A4"]);
+    for (const id of ["F2B482DD", "A17EA09E", "B80C142C", "B24240A4"]) expect(removed.triggers).not.toContain(`Id="${id}"`);
+    expect(removed.triggers).toContain('<Action Type="FunctionCall" Id="D94030F2"/>');
+  });
+
+  it("copies a call after itself, each copied element under its new Id, a parameter set in the copy", async () => {
+    const model = await basic();
+    const { root, inside } = model.keptBody("Trigger", "40E4B031");
+    const line = model.callLine([root, ...inside], "F2B482DD", ["FunctionCall"])!;
+    const ids = new Map([
+      ["FunctionCall/F2B482DD", "C0000001"],
+      ["Param/A17EA09E", "C0000002"],
+      ["Param/B80C142C", "C0000003"],
+      ["Param/B24240A4", "C0000004"],
+    ]);
+
+    const copied = model.withCallCopied(line, line, ids, new Map([["A17EA09E", { preset: { library: "Ntve", id: "00000001" } }]]));
+
+    expect(copied.triggers).toContain('<Action Type="FunctionCall" Id="F2B482DD"/>\r\n        <Action Type="FunctionCall" Id="C0000001"/>\r\n');
+    expect(element(copied.triggers!, "FunctionCall", "C0000001")).toContain('<Parameter Type="Param" Id="C0000002"/>');
+    expect(element(copied.triggers!, "Param", "C0000002")).toContain('<Preset Type="PresetValue" Library="Ntve" Id="00000001"/>');
+    expect(element(copied.triggers!, "Param", "A17EA09E")).toContain('<Preset Type="PresetValue" Library="Ntve" Id="AEB4446D"/>');
+  });
+
+  it("replaces a Kept element's Galaxy section, in the script's line endings", async () => {
+    const model = await basic();
+    const section = model.keptSection("gt_MeleeInitialization")!;
+    expect(section).toContain("// Trigger: Melee Initialization\r\n");
+
+    const replaced = model.withKeptSection("gt_MeleeInitialization", section.replace("TriggerDebugOutput(1,", "TriggerDebugOutput(2,").replace(/\r\n/g, "\n"));
+
+    expect(replaced.keptSection("gt_MeleeInitialization")).toBe(section.replace("TriggerDebugOutput(1,", "TriggerDebugOutput(2,"));
+    expect(replaced.script).toBe(model.script!.replace("TriggerDebugOutput(1,", "TriggerDebugOutput(2,"));
+  });
+});

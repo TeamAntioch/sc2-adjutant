@@ -11,7 +11,7 @@ import { BlueprintTriggerSchema, type BlueprintTrigger } from "../../src/domain/
 import { type GameLibrary, gameTriggerLibraries } from "../../src/mods/library-galaxy.js";
 import { convertKeptTriggers } from "../../src/map/convert-mission-triggers.js";
 import { type AuthoredTriggers, compileBlueprintTriggers, type KeptTriggers } from "../../src/triggers/blueprint-triggers.js";
-import { scriptBlocks, spliceMapScript } from "../../src/triggers/splice-map-script.js";
+import { scriptBlocks, spliceMapScript } from "../../src/triggers/map-triggers.js";
 import { triggerStringNames } from "../../src/triggers/triggers-file.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";

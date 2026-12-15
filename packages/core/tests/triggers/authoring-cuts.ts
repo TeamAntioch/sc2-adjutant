@@ -13,7 +13,7 @@ import { authoringMapReach } from "../../src/map/write-blueprint-trigger.js";
 import { type GameLibrary, gameTriggerLibraries } from "../../src/mods/library-galaxy.js";
 import { packageLibraries } from "../../src/mods/library-reach.js";
 import type { MapReach } from "../../src/triggers/author-trigger.js";
-import { libraryItems } from "../../src/triggers/splice-triggers.js";
+import { libraryItems } from "../../src/triggers/map-triggers.js";
 
 export const CUTS = fileURLToPath(new URL("../fixtures/editor-triggers/", import.meta.url));
 export const GAME_STRINGS = "enUS.SC2Data/LocalizedData/GameStrings.txt";
