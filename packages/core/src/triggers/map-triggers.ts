@@ -173,6 +173,15 @@ export class MapTriggers {
     return new MapTriggers(files, scope);
   }
 
+  /** The model of a package whose triggers are the concepts' trigger `document` alone (addConcepts), its Triggers and MapScript written whole, the map script named for `mapName`. */
+  static ofConcepts(document: TriggerDocument, mapName: string): MapTriggers {
+    const written = new MapTriggers({}, {});
+    written.addConcepts(document, { mapName });
+    const model = new MapTriggers({ triggers: written.concepts!.triggers, script: written.concepts!.script }, {});
+    model.concepts = written.concepts;
+    return model;
+  }
+
   /** The model of a package's trigger files, each read once through `read` (a path in the package, forward slashes). */
   static async open(read: (file: string) => Promise<string | undefined>, scope: TriggersScope = {}): Promise<MapTriggers> {
     const [triggers, script, strings] = await Promise.all([read(TRIGGERS), read(MAP_SCRIPT), read(TRIGGER_STRINGS)]);

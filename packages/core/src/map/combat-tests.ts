@@ -18,9 +18,8 @@ import { type MapInfoPlayerEntry, readMapInfoLayout } from "./read-map-info-layo
 import type { MapInfoFog } from "../domain/unexplored-areas.js";
 import { type MapInfoPlayer, writeMapInfo } from "../terrain/write-map-info.js";
 import { COMBAT_BANK, COMBAT_KEYS, combatTestTriggers, type PlacedCombat } from "../triggers/combat-test-triggers.js";
-import { writeMapScript } from "../triggers/write-map-script.js";
-import { triggerNameStrings, writeStringsFile } from "../triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../triggers/triggers-xml.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
+import { writeStringsFile } from "../triggers/write-trigger-strings.js";
 import { parseBank } from "../capture/bank-snapshots.js";
 
 /** The copy's folder in a Mission's folder, and its manifest's name there. */
@@ -164,11 +163,11 @@ export async function makeCombatTestCopy(
   await cp(source, copy, { recursive: true });
   if (mapInfo) await writeFile(path.join(copy, "MapInfo"), mapInfo);
   const doc = combatTestTriggers(placed, token);
-  await writeFile(path.join(copy, "Triggers"), writeTriggersXml(doc));
-  await writeFile(path.join(copy, "MapScript.galaxy"), writeMapScript({ mapName: path.basename(copy, ".SC2Map"), triggers: doc }));
+  const triggers = MapTriggers.ofConcepts(doc, path.basename(copy, ".SC2Map"));
+  await triggers.saveTo(copy);
   const localized = path.join(copy, "enUS.SC2Data", "LocalizedData");
   await mkdir(localized, { recursive: true });
-  await writeFile(path.join(localized, "TriggerStrings.txt"), writeStringsFile(triggerNameStrings(doc)));
+  await writeFile(path.join(localized, "TriggerStrings.txt"), writeStringsFile(triggers.conceptNames()));
   await rm(path.join(copy, "Base.SC2Data", "TriggerLibs"), { recursive: true, force: true });
   const manifest: CombatManifest = { token, createdAt: now.toISOString(), copy, combats: combats.filter((combat) => placed.some((each) => each.id === combat.id)) };
   await writeFile(path.join(folder, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);

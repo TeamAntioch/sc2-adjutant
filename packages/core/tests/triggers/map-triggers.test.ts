@@ -8,6 +8,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { compileMission } from "../../src/map/compile-mission.js";
 import { convertMissionTriggers } from "../../src/map/convert-mission-triggers.js";
 import { MapTriggers } from "../../src/triggers/map-triggers.js";
+import { NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
+import { writeMapScript } from "../../src/triggers/write-map-script.js";
+import { triggerNameStrings } from "../../src/triggers/write-trigger-strings.js";
 import { harbourWith, readPackage, savedAt } from "../map/harbour-cuts.js";
 
 afterEach(() => {
@@ -67,6 +71,16 @@ describe("a copy of a map's triggers", () => {
     expect(kept.script).toContain("libABCD1234_InitLib();");
     expect(bare.script).not.toContain("libABCD1234_InitLib();");
     expect(bare.script).toContain("void InitMap ()");
+  });
+
+  it("is the concepts' triggers alone, Triggers and MapScript written whole with their names", () => {
+    const doc = { variables: [], triggers: [{ id: "0000BBBB", name: "Count Up", events: [{ id: "0000BBBC", def: F.mapInit, params: {} }], actions: [] }] };
+
+    const model = MapTriggers.ofConcepts(doc, "Combat");
+
+    expect(model.triggers).toBe(writeTriggersXml(doc));
+    expect(model.script).toBe(writeMapScript({ mapName: "Combat", triggers: doc }));
+    expect(model.conceptNames()).toEqual(triggerNameStrings(doc));
   });
 });
 
