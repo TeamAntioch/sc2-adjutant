@@ -53,15 +53,15 @@ function globPattern(glob: string): RegExp {
 
 /**
  * Whether `file` is one of `task`'s inputs: a file its hash covers now, or, for a file the change
- * deleted, which no input list holds any more, a file in its package's folder (when its inputs
- * include `$TURBO_DEFAULT$`, as every task's do when it names none) or a match for a glob it names.
+ * deleted, which no input list holds any more, a file in its package's folder or a match for a glob
+ * it names. The dry run lists the globs without `$TURBO_DEFAULT$`, so whether a task reads its
+ * whole folder can't be told: every task here does, and counting it runs more, never less.
  */
 function readBy(task: Task, file: string): boolean {
   if (Object.keys(task.inputs).some((input) => fromRoot(task.directory, input) === file)) return true;
-  const declared = task.resolvedTaskDefinition.inputs;
   const directory = fromRoot(task.directory, ".");
-  if ((declared.length === 0 || declared.includes("$TURBO_DEFAULT$")) && (directory === "." || file.startsWith(`${directory}/`))) return true;
-  return declared.some((glob) => !glob.startsWith("$") && !glob.startsWith("!") && globPattern(fromRoot(task.directory, glob)).test(file));
+  if (directory === "." || file.startsWith(`${directory}/`)) return true;
+  return task.resolvedTaskDefinition.inputs.some((glob) => !glob.startsWith("$") && !glob.startsWith("!") && globPattern(fromRoot(task.directory, glob)).test(file));
 }
 
 /** The tasks a change affects: those it changes an input of, and every task that waits on one. */

@@ -64,9 +64,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      core: ${{ steps.decide.outputs.core }}
-      rest: ${{ steps.decide.outputs.rest }}
-      macos: ${{ steps.decide.outputs.macos }}
+      core: ${{ steps.tree.outputs.core }}
+      rest: ${{ steps.tree.outputs.rest }}
+      macos: ${{ steps.tree.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -92,10 +92,16 @@ jobs:
             jq -rs 'add | .[] | select(.status != "removed") | .filename' "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/changed.txt"
             jq -rs 'add | .[] | if .status == "removed" then .filename else (.previous_filename // empty) end' "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/gone.txt"
           fi
-          node scripts/ci-jobs.ts "$EVENT" "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/gone.txt" | tee -a "$GITHUB_OUTPUT"
-      - name: Check the repo's tree (core's test:tree), which the rest jobs would have
-        if: steps.decide.outputs.tree == 'true'
-        run: pnpm --filter @team-antioch/sc2-adjutant run test:tree
+          node scripts/ci-jobs.ts "$EVENT" "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/gone.txt" | tee "$RUNNER_TEMP/jobs.txt"
+          grep -q '^tree=' "$RUNNER_TEMP/jobs.txt"
+      # Core's test:tree, which the rest jobs would have run. The jobs are only decided once it has
+      # passed: this job isn't a required check, so a failure here must leave the outputs unset,
+      # which runs every job, the rest jobs' tree test among them.
+      - id: tree
+        name: Check the repo's tree
+        run: |
+          if grep -qx tree=true "$RUNNER_TEMP/jobs.txt"; then pnpm --filter @team-antioch/sc2-adjutant run test:tree; fi
+          cat "$RUNNER_TEMP/jobs.txt" >> "$GITHUB_OUTPUT"
 
   test:
     name: ${{ matrix.os }} (${{ matrix.part }})

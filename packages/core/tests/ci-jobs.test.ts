@@ -22,11 +22,11 @@ const GRAPH = {
     task("@team-antioch/sc2-adjutant#build", "packages/core", ["src/index.ts", "README.md"]),
     task("@team-antioch/sc2-adjutant#test", "packages/core", ["src/index.ts", "tests/a.test.ts", "../../tools/cutscene/analyze.py"], {
       dependencies: ["@team-antioch/sc2-adjutant#build", "@team-antioch/sc2-adjutant-style-antioch#build"],
-      declared: ["$TURBO_DEFAULT$", "../../tools/cutscene/**"],
+      declared: ["../../tools/cutscene/**"],
     }),
     task("@team-antioch/sc2-adjutant-style-antioch#build", "packages/plugin-style-antioch", ["rules.ts"]),
-    task("sc2-adjutant-claude-plugin#test", "packages/claude-plugin", ["skills/debug-menu/SKILL.md"], { dependencies: ["@team-antioch/sc2-adjutant#build"] }),
-    task("sc2-adjutant-site#build", "site", ["tutorials/01-first-mission.mdx", "../CHANGELOG.md"], { declared: ["$TURBO_DEFAULT$", "../CHANGELOG.md", "../packages/claude-plugin/**"] }),
+    task("sc2-adjutant-claude-plugin#test", "packages/claude-plugin", ["skills/debug-menu/SKILL.md"], { dependencies: ["@team-antioch/sc2-adjutant#build"], declared: ["../../docs/reference/**"] }),
+    task("sc2-adjutant-site#build", "site", ["tutorials/01-first-mission.mdx", "../CHANGELOG.md"], { declared: ["../CHANGELOG.md", "../packages/claude-plugin/**"] }),
     task("sc2-adjutant-site#test", "site", ["tests/tutorials.test.ts"], { dependencies: ["sc2-adjutant-site#build"] }),
   ],
 };
@@ -61,6 +61,11 @@ describe("jobsFor", () => {
     expect(pr("packages/core/tests/gone.test.ts")).toMatchObject({ core: true });
     expect(pr("tools/cutscene/gone.py")).toMatchObject({ core: true });
     expect(pr("packages/claude-plugin/skills/gone/SKILL.md")).toMatchObject({ core: false, rest: true });
+  });
+
+  it("counts a deleted file in the folder of a task that names inputs of its own, which the dry run lists without $TURBO_DEFAULT$", () => {
+    const graph = { tasks: [task("sc2-adjutant-claude-plugin#test", "packages/claude-plugin", ["tests/plugin.test.ts"], { declared: ["../../docs/reference/**"] })] };
+    expect(jobsFor({ event: "pull_request", changed: ["packages/claude-plugin/tests/gone.test.ts"], graph })).toMatchObject({ rest: true });
   });
 
   it("runs every Linux and Windows job for a change to CI, the root's config or scripts, or a file Turborepo hashes into every task", () => {
