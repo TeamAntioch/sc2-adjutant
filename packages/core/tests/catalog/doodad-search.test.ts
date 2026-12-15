@@ -240,7 +240,7 @@ describe("searchDoodads", () => {
     const pictures = () => Object.fromEntries(searchDoodads({ words: ["press"] }, from).results.map(({ id, picture, hasRenders }) => [id, [picture, hasRenders]]));
     // No sheet built here: the stamper head falls back to its gallery picture; the frame and tank have none.
     expect(pictures()).toMatchObject({
-      FoundryStamperHead: [{ kind: "image", url: "https://raw.githubusercontent.com/TeamAntioch/sc2-mapping-reference/main/public/doodads/Foundry_Stamper_Head.jpg" }, false],
+      FoundryStamperHead: [{ kind: "image", url: "https://screference.antioch.games/media/doodads/Foundry_Stamper_Head.jpg" }, false],
       FoundryPressFrame: [{ kind: "none" }, false],
       StoryPressTank: [{ kind: "none" }, false],
     });

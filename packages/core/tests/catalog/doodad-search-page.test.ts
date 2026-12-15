@@ -171,7 +171,7 @@ describe("buildDoodadSearchPage", () => {
     const sheet = pathToFileURL(path.join(from.root, "catalog-sheets/doodads/FoundryStamperHead.jpg")).href;
     // The sheet by its file URL, the gallery picture by its URL: neither is copied.
     expect(html).toContain(`<img src="${sheet}"`);
-    expect(html).toContain('<img src="https://raw.githubusercontent.com/TeamAntioch/sc2-mapping-reference/main/public/doodads/Mossy%20Boulder.jpg"');
+    expect(html).toContain('<img src="https://screference.antioch.games/media/doodads/Mossy%20Boulder.jpg"');
 
     const page = textOf(html);
     expect(page).toContain("Doodad Search: Crushing press over a conveyor");
