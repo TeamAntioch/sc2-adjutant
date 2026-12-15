@@ -365,6 +365,12 @@ export class MapScriptElements {
     return span && this.edited(span.section, span.start, span.end, text.replace(/\r?\n/g, this.eol));
   }
 
+  /** The script with the Galaxy of the Kept trigger or function `name` (keptSection) as `edit` gives it from what it is, every character as `edit` leaves it; undefined where the script has none. */
+  withKeptEdit(name: string, edit: (text: string) => string): MapScriptElements | undefined {
+    const span = this.keptElement(name);
+    return span && this.edited(span.section, span.start, span.end, edit(this.textOf(span)));
+  }
+
   /** Where the span of the Kept trigger or function `name` (keptSection) is in the script's text, or undefined. */
   keptSpan(name: string): Span | undefined {
     const span = this.keptElement(name);

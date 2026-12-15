@@ -83,29 +83,46 @@ function parseNodes(body: string): TriggerXmlNode[] {
   return root.children;
 }
 
+/** A map's own element's opening line, as the Editor writes it: four spaces in, its Type first. */
+const OPEN = (): RegExp => /^    <Element Type="(\w+)"((?: \w+="[^"]*")*)( ?\/?)>\r?$/gm;
+
+/** The element whose opening line starts `text` at `start` of `whole`, or undefined where none does (or it has no Id). */
+function elementAt(whole: string, start: number, match: RegExpExecArray, eol: string): TriggerXmlElement | undefined {
+  const id = attrsOf(match[2] ?? "").Id;
+  if (!id) return undefined;
+  const type = match[1]!;
+  const newline = whole.indexOf("\n", start);
+  const lineEnd = newline < 0 ? whole.length : newline + 1;
+  if (match[3]!.includes("/")) return { type, id, children: [], start, end: lineEnd };
+  const close = whole.indexOf(`${eol}    </Element>`, lineEnd - eol.length);
+  if (close < 0) throw new Error(`Triggers: ${type} ${id} has no closing tag`);
+  const closeEnd = whole.indexOf("\n", close + eol.length);
+  const end = closeEnd < 0 ? whole.length : closeEnd + 1;
+  return { type, id, children: parseNodes(whole.slice(lineEnd, close)), start, end };
+}
+
+/**
+ * The element `text` (one element's XML, from its opening line to past its closing one) holds, as
+ * readTriggersFile reads it, placed at `start` of the file; undefined where its opening line isn't a
+ * map's own element's.
+ */
+export function readTriggerElement(text: string, start: number, eol: string): TriggerXmlElement | undefined {
+  const match = OPEN().exec(text);
+  if (!match || match.index !== 0) return undefined;
+  const element = elementAt(text, 0, match, eol);
+  return element && { ...element, start: start + element.start, end: start + element.end };
+}
+
 /** Reads `text`, a whole Triggers file. */
 export function readTriggersFile(text: string): TriggersFile {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const elements = new Map<string, TriggerXmlElement>();
   const ids = new Set<string>();
-  const open = /^    <Element Type="(\w+)"((?: \w+="[^"]*")*)( ?\/?)>\r?$/gm;
-  for (const match of text.matchAll(open)) {
-    const attrs = attrsOf(match[2] ?? "");
-    const id = attrs.Id;
-    if (!id) continue;
-    const type = match[1]!;
-    ids.add(id);
-    const start = match.index;
-    const lineEnd = text.indexOf("\n", start) + 1;
-    if (match[3]!.includes("/")) {
-      elements.set(elementKey(type, id), { type, id, children: [], start, end: lineEnd });
-      continue;
-    }
-    const close = text.indexOf(`${eol}    </Element>`, lineEnd - eol.length);
-    if (close < 0) throw new Error(`Triggers: ${type} ${id} has no closing tag`);
-    const closeEnd = text.indexOf("\n", close + eol.length);
-    const end = closeEnd < 0 ? text.length : closeEnd + 1;
-    elements.set(elementKey(type, id), { type, id, children: parseNodes(text.slice(lineEnd, close)), start, end });
+  for (const match of text.matchAll(OPEN())) {
+    const element = elementAt(text, match.index, match, eol);
+    if (!element) continue;
+    ids.add(element.id);
+    elements.set(elementKey(element.type, element.id), element);
   }
   return { text, eol, elements, ids };
 }

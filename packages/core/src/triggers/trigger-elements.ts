@@ -16,7 +16,8 @@
 // save numbers each type apart, so a Kept global and a Kept call can share an Id.
 
 import { type CompileRecordEntry, fingerprint, type KeptEntry } from "../domain/compile-record.js";
-import { elementKey } from "./triggers-file.js";
+import { xmlAttribute as attr, type XmlNode, xmlTree } from "../util/xml.js";
+import { elementKey, readTriggerElement, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
 
 /** A line of the file outside every element: the XML declaration, Root and its item lines, a library's opening and closing. */
 export type TriggersLine = { readonly kind: "line"; readonly scope: string | undefined; readonly text: string };
@@ -159,6 +160,75 @@ export class TriggerElements {
   /** These elements with `nodes` in their place, in the same line ending. */
   private with(nodes: readonly TriggersNode[]): TriggerElements {
     return new TriggerElements(nodes, this.eol);
+  }
+
+  /** The map's own elements read into their tags (triggers-file.ts), each placed in the written file, with the node each is: made once, from these elements. */
+  private derived: { readonly file: TriggersFile; readonly nodes: ReadonlyMap<TriggerXmlElement, TriggersElement> } | undefined;
+
+  /** The map's own elements read into their tags, by type and Id, as readTriggersFile reads them. */
+  file(): TriggersFile {
+    if (!this.derived) {
+      const elements = new Map<string, TriggerXmlElement>();
+      const ids = new Set<string>();
+      const nodes = new Map<TriggerXmlElement, TriggersElement>();
+      let at = 0;
+      for (const node of this.nodes) {
+        const element = node.kind === "element" ? readTriggerElement(node.text, at, this.eol) : undefined;
+        if (element) {
+          ids.add(element.id);
+          elements.set(keyOf(element), element);
+          nodes.set(element, node as TriggersElement);
+        }
+        at += node.text.length;
+      }
+      this.derived = { file: { text: this.write(), eol: this.eol, elements, ids }, nodes };
+    }
+    return this.derived.file;
+  }
+
+  /** The map's own elements (outside every library) as XML trees, by type and Id, as the library reader reads them (library-xml.ts). */
+  xmlElements(): Map<string, XmlNode> {
+    const out = new Map<string, XmlNode>();
+    for (const node of this.nodes) {
+      if (node.kind !== "element" || node.scope !== undefined) continue;
+      const element = xmlTree(node.text).find((each) => each.name === "Element");
+      if (element) out.set(elementKey(attr(element, "Type") ?? "", attr(element, "Id") ?? ""), element);
+    }
+    return out;
+  }
+
+  /** The node `element` (of file()) is. */
+  private nodeOf(element: TriggerXmlElement): TriggersElement {
+    this.file();
+    const node = this.derived!.nodes.get(element);
+    if (!node) throw new Error(`Triggers has no ${element.type} ${element.id} of these elements`);
+    return node;
+  }
+
+  /**
+   * These elements with each of `edits`' elements (of file()) written as its text gives it: an
+   * element's whole XML, in its place, or none to take it out; and each text of `after` (whole
+   * elements) put after its element, in order.
+   */
+  edited(edits: ReadonlyMap<TriggerXmlElement, string | undefined>, after: ReadonlyMap<TriggerXmlElement, string> = new Map()): TriggerElements {
+    const replace = new Map<TriggersNode, string | undefined>([...edits].map(([element, text]) => [this.nodeOf(element), text]));
+    const insert = new Map<TriggersNode, string>([...after].map(([element, text]) => [this.nodeOf(element), text]));
+    const out: TriggersNode[] = [];
+    for (const node of this.nodes) {
+      const text = replace.has(node) ? replace.get(node) : node.text;
+      if (text !== undefined) out.push(...(text === node.text ? [node] : TriggerElements.parse(text).nodes.map((each) => ({ ...each, scope: node.scope }))));
+      const added = insert.get(node);
+      if (added !== undefined) out.push(...TriggerElements.parse(added).nodes.map((each) => ({ ...each, scope: node.scope })));
+    }
+    return this.with(out);
+  }
+
+  /** These elements with `text` (whole lines) put in at the start of `scope`'s Root (`at: "root"`) or after its closing line (`at: "elements"`), or before the file's `</TriggerData>` line (`at: "end"`). */
+  inserted(at: "root" | "elements" | "end", text: string, scope: TriggersScope = {}): TriggerElements {
+    const { open, close } = this.rootSpan(scope);
+    const index = at === "root" ? open + 1 : at === "elements" ? close + 1 : this.elementsEnd({});
+    if ((at === "end" ? index : open) < 0 || (at === "elements" && close < 0)) throw new Error(`Triggers has no ${at === "end" ? "</TriggerData>" : "Root"} to add elements at`);
+    return this.with([...this.nodes.slice(0, index), ...TriggerElements.parse(text).nodes.map((node) => ({ ...node, scope: scope.library })), ...this.nodes.slice(index)]);
   }
 
   /** Whether the file has a `<Library Id>` block for `library` (an empty one too). */
