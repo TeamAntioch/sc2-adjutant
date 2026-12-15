@@ -16,8 +16,9 @@
 // save numbers each type apart, so a Kept global and a Kept call can share an Id.
 
 import { type CompileRecordEntry, fingerprint, type KeptEntry } from "../domain/compile-record.js";
-import { xmlAttribute as attr, type XmlNode, xmlTree } from "../util/xml.js";
-import { elementKey, readTriggerElement, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
+import { mapElements } from "../mods/library-xml.js";
+import type { XmlNode } from "../util/xml.js";
+import { elementKey, readTriggersFile, type TriggersFile, type TriggerXmlElement } from "./triggers-file.js";
 
 /** A line of the file outside every element: the XML declaration, Root and its item lines, a library's opening and closing. */
 export type TriggersLine = { readonly kind: "line"; readonly scope: string | undefined; readonly text: string };
@@ -162,47 +163,30 @@ export class TriggerElements {
     return new TriggerElements(nodes, this.eol);
   }
 
-  /** The map's own elements read into their tags (triggers-file.ts), each placed in the written file, with the node each is: made once, from these elements. */
-  private derived: { readonly file: TriggersFile; readonly nodes: ReadonlyMap<TriggerXmlElement, TriggersElement> } | undefined;
+  /** The map's own elements read into their tags (triggers-file.ts), from the written file: made once. */
+  private derived: TriggersFile | undefined;
 
-  /** The map's own elements read into their tags, by type and Id, as readTriggersFile reads them. */
+  /** The map's own elements read into their tags, by type and Id: readTriggersFile's reading of the file these elements write. */
   file(): TriggersFile {
-    if (!this.derived) {
-      const elements = new Map<string, TriggerXmlElement>();
-      const ids = new Set<string>();
-      const nodes = new Map<TriggerXmlElement, TriggersElement>();
-      let at = 0;
-      for (const node of this.nodes) {
-        const element = node.kind === "element" ? readTriggerElement(node.text, at, this.eol) : undefined;
-        if (element) {
-          ids.add(element.id);
-          elements.set(keyOf(element), element);
-          nodes.set(element, node as TriggersElement);
-        }
-        at += node.text.length;
-      }
-      this.derived = { file: { text: this.write(), eol: this.eol, elements, ids }, nodes };
-    }
-    return this.derived.file;
+    return (this.derived ??= readTriggersFile(this.write()));
   }
 
   /** The map's own elements (outside every library) as XML trees, by type and Id, as the library reader reads them (library-xml.ts). */
   xmlElements(): Map<string, XmlNode> {
-    const out = new Map<string, XmlNode>();
-    for (const node of this.nodes) {
-      if (node.kind !== "element" || node.scope !== undefined) continue;
-      const element = xmlTree(node.text).find((each) => each.name === "Element");
-      if (element) out.set(elementKey(attr(element, "Type") ?? "", attr(element, "Id") ?? ""), element);
-    }
-    return out;
+    return mapElements(this.write());
   }
 
-  /** The node `element` (of file()) is. */
-  private nodeOf(element: TriggerXmlElement): TriggersElement {
-    this.file();
-    const node = this.derived!.nodes.get(element);
-    if (!node) throw new Error(`Triggers has no ${element.type} ${element.id} of these elements`);
-    return node;
+  /** The nodes `element` (of file()) is written as, first and last by index: an element the splice reads (most), or lines it doesn't (an opening tag it doesn't read). */
+  private nodesOf(element: TriggerXmlElement): { readonly first: number; readonly last: number } {
+    let at = 0;
+    let first = -1;
+    for (let index = 0; index < this.nodes.length; index++) {
+      if (at === element.start) first = index;
+      at += this.nodes[index]!.text.length;
+      if (first >= 0 && at === element.end) return { first, last: index };
+      if (at >= element.end) break;
+    }
+    throw new Error(`Triggers has no ${element.type} ${element.id} of these elements`);
   }
 
   /**
@@ -211,15 +195,22 @@ export class TriggerElements {
    * elements) put after its element, in order.
    */
   edited(edits: ReadonlyMap<TriggerXmlElement, string | undefined>, after: ReadonlyMap<TriggerXmlElement, string> = new Map()): TriggerElements {
-    const replace = new Map<TriggersNode, string | undefined>([...edits].map(([element, text]) => [this.nodeOf(element), text]));
-    const insert = new Map<TriggersNode, string>([...after].map(([element, text]) => [this.nodeOf(element), text]));
+    const runs = [...new Set([...edits.keys(), ...after.keys()])].map((element) => ({ element, ...this.nodesOf(element) })).sort((a, b) => a.first - b.first);
     const out: TriggersNode[] = [];
-    for (const node of this.nodes) {
-      const text = replace.has(node) ? replace.get(node) : node.text;
-      if (text !== undefined) out.push(...(text === node.text ? [node] : TriggerElements.parse(text).nodes.map((each) => ({ ...each, scope: node.scope }))));
-      const added = insert.get(node);
-      if (added !== undefined) out.push(...TriggerElements.parse(added).nodes.map((each) => ({ ...each, scope: node.scope })));
+    let next = 0;
+    const read = (text: string, scope: string | undefined): TriggersNode[] => TriggerElements.parse(text).nodes.map((each) => ({ ...each, scope }));
+    for (const { element, first, last } of runs) {
+      if (first < next) throw new Error(`Triggers' ${element.type} ${element.id} is edited twice`);
+      out.push(...this.nodes.slice(next, first));
+      const scope = this.nodes[first]!.scope;
+      const text = edits.has(element) ? edits.get(element) : undefined;
+      if (!edits.has(element)) out.push(...this.nodes.slice(first, last + 1));
+      else if (text !== undefined) out.push(...read(text, scope));
+      const added = after.get(element);
+      if (added !== undefined) out.push(...read(added, scope));
+      next = last + 1;
     }
+    out.push(...this.nodes.slice(next));
     return this.with(out);
   }
 

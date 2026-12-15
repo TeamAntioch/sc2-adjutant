@@ -45,6 +45,18 @@ describe("a Triggers file read into elements", () => {
     expect([...edited.file().elements.keys()]).toEqual(["Trigger/00000001", "Comment/00000003"]);
   });
 
+  it("reads and edits an element whose opening tag the splice doesn't read, as readTriggersFile does", () => {
+    const text = ['<?xml version="1.0" encoding="utf-8"?>', "<TriggerData>", "    <Root>", "    </Root>", '    <Element Type="Param" Id="0000ABCD" />', '    <Element Type="Trigger" Id="00000001" Extra="x">', "    </Element>", "</TriggerData>", ""].join("\r\n");
+    const elements = TriggerElements.parse(text);
+    const file = elements.file();
+    expect(file.ids).toEqual(new Set(["0000ABCD", "00000001"]));
+
+    const edited = elements.edited(new Map([[file.elements.get("Param/0000ABCD")!, undefined]]));
+
+    expect(edited.write()).toBe(text.replace('    <Element Type="Param" Id="0000ABCD" />\r\n', ""));
+    expect([...edited.file().elements.keys()]).toEqual(["Trigger/00000001"]);
+  });
+
   it("knows a mod library's elements apart from the map's own", () => {
     const text = ['<?xml version="1.0" encoding="utf-8"?>', "<TriggerData>", "    <Root>", '        <Item Type="Trigger" Id="00000001"/>', "    </Root>", '    <Library Id="Abcd">', "        <Root>", '            <Item Type="Trigger" Library="Abcd" Id="00000002"/>', "        </Root>", '        <Element Type="Trigger" Id="00000002">', "        </Element>", "    </Library>", '    <Element Type="Trigger" Id="00000001">', "    </Element>", "</TriggerData>", ""].join("\r\n");
     const elements = TriggerElements.parse(text);
