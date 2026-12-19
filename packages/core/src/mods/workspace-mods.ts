@@ -209,9 +209,12 @@ export async function campaignModPackages(workspace: Pick<Workspace, "root" | "m
   return top ? modPackagesUnder(workspace, top) : [];
 }
 
-/** The Workspace's mod packages the game loads under the mod `top`, in load order, as campaignModPackages gives them for the Campaign Mod. */
+/**
+ * The Workspace's mod packages the game loads under the mod `top`, in load order, as campaignModPackages gives them for the Campaign Mod.
+ * Throws when one of them is a Workspace mod whose Blueprint can't be read (UnreadableModError), rather than leave its files out.
+ */
 export async function modPackagesUnder(workspace: Pick<Workspace, "root" | "mods">, top: WorkspaceMod): Promise<string[]> {
-  return loadOrder(await modsByName(workspace), [top]).map((mod) => mod.modPackage);
+  return loadOrder(await modsByName(workspace), [top], { strict: true }).map((mod) => mod.modPackage);
 }
 
 /**
@@ -225,37 +228,76 @@ export async function mapModPackages(workspace: Pick<Workspace, "root" | "mods">
 
 /**
  * The Workspace's mods a package with the dependencies `dependencies` loads (a map's, or a mod's),
- * in load order, as mapModPackages gives their packages.
+ * in load order, as mapModPackages gives their packages. One whose Blueprint can't be read is left
+ * out: a Mission compile or the Workspace check reports it.
  */
 export async function dependencyMods(workspace: Pick<Workspace, "root" | "mods">, dependencies: readonly string[]): Promise<WorkspaceMod[]> {
-  const byName = await modsByName(workspace);
-  return loadOrder(byName, fileDependencyNames(dependencies).flatMap((name) => byName.get(name.toLowerCase()) ?? []));
+  const mods = await modsByName(workspace);
+  return loadOrder(mods, fileDependencyNames(dependencies).flatMap((name) => mods.readable.get(name.toLowerCase()) ?? []));
 }
 
-/** The Workspace's readable mods by their lower-case name. */
-async function modsByName(workspace: Pick<Workspace, "root" | "mods">): Promise<Map<string, WorkspaceMod>> {
-  const byName = new Map<string, WorkspaceMod>();
+/**
+ * A Workspace mod a package depends on whose Mod Blueprint can't be read, so the packages it loads
+ * can't be listed: without it, a file it holds would be reported missing.
+ */
+export class UnreadableModError extends Error {
+  /** The mod or map that depends on it, by name. */
+  readonly dependent: string;
+  /** Its package's name, as the dependency names it. */
+  readonly modName: string;
+  /** Its id, its folder in mods/. */
+  readonly id: string;
+  /** Why its Blueprint can't be read. */
+  readonly reason: string;
+
+  constructor(dependent: string, modName: string, id: string, reason: string) {
+    super(
+      `${dependent} depends on ${modName}, the Workspace mod ${id}, whose Mod Blueprint can't be read, so its package's files can't be looked for: ${reason}. A Blueprint the CLI reads but an MCP server refuses means the server is older than the Blueprint: restart it after an update`,
+    );
+    this.name = "UnreadableModError";
+    this.dependent = dependent;
+    this.modName = modName;
+    this.id = id;
+    this.reason = reason;
+  }
+}
+
+/** The Workspace's mods by their lower-case package name: those it can read, and why each other can't be (by its package's name, else its id). */
+type ModsByName = { readonly readable: ReadonlyMap<string, WorkspaceMod>; readonly unreadable: ReadonlyMap<string, { readonly id: string; readonly reason: string }> };
+
+async function modsByName(workspace: Pick<Workspace, "root" | "mods">): Promise<ModsByName> {
+  const readable = new Map<string, WorkspaceMod>();
+  const unreadable = new Map<string, { id: string; reason: string }>();
   for (const id of workspace.mods) {
     try {
       const mod = await readWorkspaceMod(workspace, id);
-      byName.set(mod.name.toLowerCase(), mod);
-    } catch {
-      // Unreadable mods are skipped, as campaignMod skips them; the Workspace check reports them.
+      readable.set(mod.name.toLowerCase(), mod);
+    } catch (error) {
+      // Left out, as campaignMod leaves it out, unless a caller asks for it (strict); the Workspace check reports it.
+      const name = await modPackage(path.join(modDir(workspace, id), BLUEPRINT_FILE)).then(
+        (pkg) => modPackageName(path.basename(pkg)),
+        () => id,
+      );
+      unreadable.set(name.toLowerCase(), { id, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  return byName;
+  return { readable, unreadable };
 }
 
-/** `tops` and the Workspace mods they depend on, dependencies first, each once. */
-function loadOrder(byName: ReadonlyMap<string, WorkspaceMod>, tops: readonly WorkspaceMod[]): WorkspaceMod[] {
+/** `tops` and the Workspace mods they depend on, dependencies first, each once; with `strict`, refusing a dependency the Workspace holds but can't read. */
+function loadOrder(mods: ModsByName, tops: readonly WorkspaceMod[], { strict = false }: { readonly strict?: boolean } = {}): WorkspaceMod[] {
   const order: WorkspaceMod[] = [];
   const seen = new Set<string>();
   const visit = (mod: WorkspaceMod): void => {
     if (seen.has(mod.name.toLowerCase())) return;
     seen.add(mod.name.toLowerCase());
     for (const name of fileDependencyNames(mod.dependencies)) {
-      const dependency = byName.get(name.toLowerCase());
+      const dependency = mods.readable.get(name.toLowerCase());
       if (dependency) visit(dependency);
+      else if (strict) {
+        const unreadable = mods.unreadable.get(name.toLowerCase());
+        if (unreadable) throw new UnreadableModError(mod.name, name, unreadable.id, unreadable.reason);
+      }
     }
     order.push(mod);
   };

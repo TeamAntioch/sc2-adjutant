@@ -1,6 +1,7 @@
 import type { MissionBlueprint, RegionShape } from "../domain/mission-blueprint.js";
 import type { PlacedSetPiece } from "../dressing/expand-dressing.js";
 import { boxOf } from "./map-bounds.js";
+import { encodeXmlText } from "./xml-elements.js";
 import type { RegionSource, WrittenRegion } from "./region-ids.js";
 
 export type WriteRegionsOptions = {
@@ -77,8 +78,8 @@ export function writeRegionsXml(options: WriteRegionsOptions): string {
 
   options.regions.forEach((region, index) => {
     lines.push(`  <region id="${options.ids?.[index] ?? index + 1}">`);
-    lines.push(`    <name value="${region.name}"/>`);
-    if (region.color) lines.push(`    <color value="${region.color}"/>`);
+    lines.push(`    <name value="${encodeXmlText(region.name)}"/>`);
+    if (region.color) lines.push(`    <color value="${encodeXmlText(region.color)}"/>`);
     if (region.invisible) lines.push(`    <invisible/>`);
     for (const shape of region.shapes) lines.push(...shapeLines(shape));
     lines.push(`  </region>`);

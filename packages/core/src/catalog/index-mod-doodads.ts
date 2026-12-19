@@ -34,6 +34,7 @@ import {
   modelHash,
   packageModelFile,
   readModDoodadIndex,
+  storagePath,
 } from "./mod-doodad-index.js";
 import { type ManifestEntry, renderThumbnails } from "@team-antioch/sc2-asset-catalog/catalog/render-thumbnails.js";
 import { buildSheet, hostModelRenderer } from "./host-model-renderer.js";
@@ -141,7 +142,9 @@ export async function indexModDoodads(workspace: Workspace, host: Host, options:
         rendered.push(id);
       } else if (outcome?.notFound && packageModelFile(packages, entry.model!, catalog.doodads.get(id)?.variations ?? 1) === undefined) {
         // Only a game model can truly be missing: a Workspace package holds this one, so the renderer failed to open it.
-        next[id] = { ...entry, unpictured: `no model file to draw: ${outcome.model ?? entry.model}` };
+        // Every file tried is named: the last alone (the numbered one, for a model with no variations) reads as if the model's own file wasn't tried.
+        const tried = modelPathCandidates(storagePath(entry.model!), 0, catalog.doodads.get(id)?.variations ?? 1);
+        next[id] = { ...entry, unpictured: `no model file to draw: ${tried.join(" or ")}, in the Workspace's mod packages (${packages.length > 0 ? packages.map((pkg) => path.basename(pkg)).join(", ") : "none"}) or the game` };
         unpictured.push(id);
       } else {
         const error = outcome?.error ?? "not rendered";

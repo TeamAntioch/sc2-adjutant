@@ -1,7 +1,18 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
+import { PackageOutput } from "../../src/map/package-output.js";
+import { readObjectsXml } from "../../src/map/read-objects-xml.js";
 import { writeObjectsXml, type WriteObjectsOptions } from "../../src/map/write-objects-xml.js";
 import { boundsShape, writeRegionsXml, type WriteRegionsOptions } from "../../src/map/write-regions-xml.js";
+import { xmlElements } from "../../src/map/xml-elements.js";
+import { xmlWellFormedError } from "../../src/util/xml.js";
+
+// A name with every character an attribute must escape, and an apostrophe, which it needn't.
+const AWKWARD = `Bar fight: backs to the window, at "Drop 'em" & <run>`;
 
 describe("writeObjectsXml", () => {
   it("emits ObjectUnit, ObjectPoint, and ObjectCamera entries with stable ids", () => {
@@ -100,7 +111,29 @@ describe("writeObjectsXml", () => {
   });
 });
 
+describe("writeObjectsXml escaping", () => {
+  it("escapes a point's and a camera's name, so the file still parses and reads back the same", () => {
+    const xml = writeObjectsXml({
+      anchors: [
+        { id: 1, name: AWKWARD, zoneId: "bar", kind: "point", position: { x: 10, y: 10 } },
+        { id: 2, name: AWKWARD, zoneId: "bar", kind: "camera", position: { x: 10, y: 10 }, cameraTarget: { x: 12, y: 12 } },
+      ],
+    });
+    expect(xmlWellFormedError(xml)).toBeUndefined();
+    expect(xml).toContain(`Name="Bar fight: backs to the window, at &quot;Drop 'em&quot; &amp; &lt;run&gt;"`);
+    const read = readObjectsXml(xml);
+    expect(read.points[0]!.name).toBe(AWKWARD);
+    expect(read.cameras[0]!.name).toBe(AWKWARD);
+  });
+});
+
 describe("writeRegionsXml", () => {
+  it("escapes a region's name, so the file still parses", () => {
+    const xml = writeRegionsXml({ regions: [{ name: AWKWARD, shapes: [{ type: "rect", quad: [0, 0, 4, 4] }] }] });
+    expect(xmlWellFormedError(xml)).toBeUndefined();
+    expect(xmlElements(xml, "name")[0]!.attrs.value).toBe(AWKWARD);
+  });
+
   it("emits region entries with rect shapes from zone bounds", () => {
     const options: WriteRegionsOptions = {
       regions: [
@@ -124,5 +157,22 @@ describe("writeRegionsXml", () => {
     expect(xml).toContain('<shape type="rect">');
     expect(xml).toContain('<quad value="10,10,30,30"/>');
     expect(xml).toContain("</Regions>");
+  });
+});
+
+describe("PackageOutput's XML check", () => {
+  it("refuses to write an Objects file that doesn't parse, writing nothing, as the game would drop every object in it", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-objects-check-"));
+    try {
+      await writeFile(path.join(root, "Objects"), "before");
+      const output = new PackageOutput(root);
+      output.write("Objects", `<PlacedObjects Version="27">\n  <ObjectPoint Id="1" Name="at "Drop 'em"" Color="0,0,0,0"/>\n</PlacedObjects>`, "objects");
+      output.write("Regions", writeRegionsXml({ regions: [{ name: "Bar", shapes: [{ type: "rect", quad: [0, 0, 4, 4] }] }] }), "regions");
+      await expect(output.finish()).rejects.toThrow(/would write Objects as XML that doesn't parse \(line 2: <ObjectPoint>/);
+      expect(await readFile(path.join(root, "Objects"), "utf8")).toBe("before");
+      await expect(readFile(path.join(root, "Regions"), "utf8")).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

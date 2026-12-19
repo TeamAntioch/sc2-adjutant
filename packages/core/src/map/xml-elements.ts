@@ -14,6 +14,14 @@ export function decodeXmlText(value: string): string {
   return value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => ENTITIES[name]!);
 }
 
+/**
+ * Text made safe for a double-quoted attribute or element text: `&`, `<`, `>` and `"` as entities.
+ * An apostrophe stays as it is, which a double-quoted value may hold (and the Editor writes so).
+ */
+export function encodeXmlText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 function parseAttrs(source: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const match of source.matchAll(/([A-Za-z_][\w.:-]*)="([^"]*)"/g)) attrs[match[1]!] = decodeXmlText(match[2]!);
