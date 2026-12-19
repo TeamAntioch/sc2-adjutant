@@ -2,6 +2,16 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.5.1 (2026-12-19)
+
+### Fixes
+
+- An Anchor, Zone or region name with a double quote, `&`, `<` or `>` in it no longer breaks the Map Package's `Objects` or `Regions` file ([#231](https://github.com/TeamAntioch/sc2-adjutant/pull/231)). The compile wrote such a name as it was, and the game, unable to read the file, dropped every placed object or region without a word. A compile now also refuses to write an `Objects` or `Regions` file that doesn't parse, saying where, and writes nothing.
+- **Gallery pictures come from screference.antioch.games.** The Doodad Finder, the Set Finder and `find_doodads` now link doodad, texture, cliff and set pictures from the mapping reference site instead of GitHub, so they keep showing once the pictures leave the site's repository. Six doodads whose picture names hold an apostrophe or a comma, among them the Xel'Naga temples and Zhakul'Das Temple, now show their gallery picture. ([#282](https://github.com/TeamAntioch/sc2-adjutant/pull/282))
+- The Style Pack now says to hang a doodad Anchor at an absolute `position.z`, the floor's height plus the rise, with the flags `HeightOffset` and `HeightAbsolute` ([#231](https://github.com/TeamAntioch/sc2-adjutant/pull/231)). It used to say `HeightOffset` alone made z a height above the ground, but the game reads z as absolute either way, so a sign hung at z 2.2 that way ended up under the floor.
+- `index_mod_doodads` now stops with the reason when a mod the Campaign Mod loads has a Mod Blueprint it can't read, as an MCP server older than the Blueprint couldn't ([#231](https://github.com/TeamAntioch/sc2-adjutant/pull/231)). It used to index without that mod, so a doodad whose model is in the Asset Mod was recorded as a game model with no file to draw. An unpictured doodad's note now names every file tried (`Microphone_Stand.m3 or Microphone_Stand_00.m3`) and the packages searched, not just the numbered file tried last.
+- `compile_mod`, `index_mod_doodads` and the other tools that look for a file in the mod packages a mod loads now stop and say why when one of those packages is a Workspace mod whose Mod Blueprint they can't read ([#231](https://github.com/TeamAntioch/sc2-adjutant/pull/231)). They used to leave that mod out without a word, so a model in the Asset Mod was reported missing from a list of packages that didn't include the Asset Mod. That happened when an MCP server started before an update read a Blueprint that used something new in the update; the message now says to restart the server.
+
 ## 0.5.0 (2026-12-14)
 
 ### Features
