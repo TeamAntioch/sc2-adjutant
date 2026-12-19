@@ -9,6 +9,7 @@
 
 import { blueprintCatalog, layerSource } from "../catalog/catalog-layer.js";
 import { getTilesetCliffSets, isKnownCliffSet } from "../catalog/tileset-cliff-sets.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import { listedZoneIds, MAX_MAP_CLIFF_SETS, type MissionBlueprint } from "../domain/mission-blueprint.js";
 import { type CornerGrid, cornerLevel } from "./cliffs.js";
 import type { Ramp } from "./ramps.js";
@@ -24,7 +25,7 @@ export type CliffSetPlan = {
 };
 
 /** `owners`: the zone index owning each corner as the levels were drawn (ragged natural outlines); by default, the straight polygons'. */
-export function cliffSetPlan(blueprint: MissionBlueprint, corners: CornerGrid, mainLevel: number, owners?: Int16Array): CliffSetPlan {
+export function cliffSetPlan(blueprint: GroundBlueprint, corners: CornerGrid, mainLevel: number, owners?: Int16Array): CliffSetPlan {
   const palette = blueprint.cliffPalette;
   const tilesetId = blueprint.tilesetId ?? "KorhalCityEx2";
   const catalog = blueprintCatalog(blueprint);

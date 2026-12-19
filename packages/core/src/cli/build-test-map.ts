@@ -5,7 +5,7 @@
 
 import path from "node:path";
 
-import { buildTestMap, readTestMapSpec } from "../map/build-test-map.js";
+import { buildTestMap, describeClipMap, readTestMapSpec } from "../map/build-test-map.js";
 
 async function main(): Promise<void> {
   const [spec, ...rest] = process.argv.slice(2);
@@ -14,9 +14,11 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  const { map, buttons, warnings } = await buildTestMap(await readTestMapSpec(path.resolve(process.env.INIT_CWD ?? process.cwd(), spec)));
+  const result = await buildTestMap(await readTestMapSpec(path.resolve(process.env.INIT_CWD ?? process.cwd(), spec)));
+  const { map, buttons, warnings } = result;
   for (const warning of warnings) console.warn(`Warning: ${warning}`);
   console.log(`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`);
+  for (const line of describeClipMap(result)) console.log(line);
 }
 
 main().catch((error: unknown) => {

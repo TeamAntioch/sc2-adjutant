@@ -16,8 +16,8 @@ import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { bindLikeOriginal } from "../plugins/plugin-api.js";
 import { parseMissionBlueprint, type Workspace } from "../plugins/workspace.js";
 import { readMissionScript } from "../script/name-script.js";
-import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
-import { writeMapScript } from "../triggers/write-map-script.js";
+import { PLAY_SCRIPT_ID } from "../triggers/custom-script.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 import { formatIssues } from "../util/format-issues.js";
 import { packageModes } from "../util/package-file-mode.js";
 import { cinematicPath, compileCinematics, compileTestCinematic, formatCinematicProblem, loadCinematic } from "./cinematic.js";
@@ -26,9 +26,7 @@ import { missionFeedChannelProblems } from "./feed-channels.js";
 import { INDEX_VERSION, playCinematicScript, playShotCutsceneScript, shotCutscene, type ShotCutscene } from "./write-shot-cutscene.js";
 
 export { INDEX_VERSION } from "./write-shot-cutscene.js";
-/** The custom script's element id in the Triggers file. */
-/** The custom script that plays a shot list from map start: a test loop, which the next compile_map drops. */
-export const PLAY_SCRIPT_ID = "C5500002";
+export { PLAY_SCRIPT_ID };
 
 export type CompiledCutscene = {
   /** Where the .SC2Cutscene file was written. */
@@ -193,10 +191,7 @@ export async function cinematicIdOf(workspace: Workspace, blueprintPath: string,
  * may have none, and the map is what would be written over.
  */
 async function cutscenesPlayedBy(map: string): Promise<string[]> {
-  const triggers = path.join(map, "Triggers");
-  if (!existsSync(triggers)) return [];
-  const xml = await readFile(triggers, "utf8");
-  return [...xml.matchAll(/<Value>Cutscenes[\\/]([^<\\/]+)\.SC2Cutscene<\/Value>/gi)].map((match) => match[1]!);
+  return (await MapTriggers.openPackage(map)).cutscenesPlayed();
 }
 
 /**
@@ -241,13 +236,9 @@ async function writeIntoMap(map: string, file: string, xml: string, shots: numbe
   const written = { file: path.join(folder, file), shots };
   if (!play) return written;
 
-  const triggers = path.join(map, "Triggers");
-  const current = existsSync(triggers) ? await readFile(triggers, "utf8") : undefined;
-  await write(triggers, withCustomScript(current, PLAY_SCRIPT_ID, play.script, play.init));
   // Test Document runs MapScript.galaxy as it stands (only an Editor save rebuilds it from
   // Triggers), so the script goes into it too; a map without one gets an empty generated one.
-  const mapScript = path.join(map, "MapScript.galaxy");
-  const generated = existsSync(mapScript) ? await readFile(mapScript, "utf8") : writeMapScript({ mapName: path.basename(map, ".SC2Map"), triggers: { variables: [], triggers: [] } });
-  await write(mapScript, withCustomScriptInMapScript(generated, PLAY_SCRIPT_ID, play.script, play.init));
+  const triggers = (await MapTriggers.openPackage(map)).withScript(path.basename(map, ".SC2Map"));
+  await triggers.withCustomScript({ id: PLAY_SCRIPT_ID, script: play.script, init: play.init }).saveTo(map, write);
   return written;
 }

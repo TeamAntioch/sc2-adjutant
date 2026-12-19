@@ -10,7 +10,8 @@ import { defineMechanic, type Mechanic, type PluginRegistry } from "../../src/pl
 import { blueprintCatalog } from "../../src/catalog/catalog-layer.js";
 import { mechanicContext } from "../../src/plugins/mechanic-context.js";
 import { loadWorkspace } from "../../src/plugins/workspace.js";
-import { buildMechanicWarnings, buildMissionGameData, buildMissionGameHotkeys, buildMissionGameStrings, buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
+import { addMechanicData, GAME_HOTKEYS, GAME_STRINGS, MapCatalogs, missionGameData } from "../../src/map/map-catalogs.js";
+import { buildMechanicGameData, buildMechanicWarnings, buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { NTVE_FUNCTIONS } from "../../src/triggers/trigger-catalog.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 
@@ -32,6 +33,13 @@ const blueprint = (mechanics: object[]) => ({
 });
 
 const lava = { id: "lava", type: "hazard", params: { affectedZoneIds: ["field"], safeZoneIds: ["cave"], firstSeconds: 0, deadlySeconds: 5, warningSeconds: 5 } };
+
+/** The map catalogs with the Blueprint's Mechanics' data in them. */
+const mechanicCatalogs = (parsed: Parameters<typeof buildMechanicGameData>[0]) => {
+  const catalogs = new MapCatalogs();
+  addMechanicData(catalogs, buildMechanicGameData(parsed));
+  return catalogs;
+};
 
 describe("Mechanics from Plugins", () => {
   it("fails a Blueprint whose Mechanic type no loaded Plugin provides", () => {
@@ -169,20 +177,20 @@ describe("Mechanics from Plugins", () => {
       );
     });
 
-    it("adds a Plugin Mechanic's catalog entries, strings and hotkeys, and refuses two Mechanics setting one string", () => {
+    it("adds a Plugin Mechanic's catalog entries, strings and hotkeys, and refuses two Mechanics writing one entry, naming both", () => {
       const parsed = twoBeats([{ id: "light", type: "beacon", params: { zoneId: "field", withData: true } }]);
-      expect(buildMissionGameData(parsed)["BehaviorData.xml"]).toBe(
+      expect(missionGameData(parsed)["BehaviorData.xml"]).toBe(
         '<?xml version="1.0" encoding="utf-8"?>\r\n<Catalog>\r\n    <CBehaviorBuff id="BeaconGlow"/>\r\n</Catalog>\r\n',
       );
-      expect(buildMissionGameStrings(parsed)).toEqual({ "Behavior/Name/BeaconGlow": "Beacon Glow" });
-      expect(buildMissionGameHotkeys(parsed)).toEqual({ "Button/Hotkey/BeaconGlow": "B" });
+      expect(mechanicCatalogs(parsed).strings(GAME_STRINGS)).toEqual({ "Behavior/Name/BeaconGlow": "Beacon Glow" });
+      expect(mechanicCatalogs(parsed).strings(GAME_HOTKEYS)).toEqual({ "Button/Hotkey/BeaconGlow": "B" });
 
       const twice = twoBeats([
         { id: "light", type: "beacon", params: { zoneId: "field", withData: true } },
         { id: "light2", type: "beacon", params: { zoneId: "cave", withData: true } },
       ]);
-      expect(() => buildMissionGameStrings(twice)).toThrow(
-        "Two Mechanics set the game string Behavior/Name/BeaconGlow: Mechanic mechanics.0 (light, type beacon from Plugin beacon) and Mechanic mechanics.1 (light2, type beacon from Plugin beacon)",
+      expect(() => mechanicCatalogs(twice)).toThrow(
+        "CBehaviorBuff:BeaconGlow in Base.SC2Data/GameData/BehaviorData.xml is written by Mechanic mechanics.0 (light, type beacon from Plugin beacon) and by Mechanic mechanics.1 (light2, type beacon from Plugin beacon): an entry has one writer",
       );
     });
   });
@@ -201,7 +209,7 @@ describe("Mechanics from Plugins", () => {
     };
     const parsed = missionBlueprintSchema(plugins).parse(blueprint([{ id: "o", type: "odd", params: {} }]));
     expect(() => buildMissionTriggers(parsed)).toThrow("Mechanic mechanics.0 (o, type odd from Plugin oddity): its buildTriggers hook returned");
-    expect(() => buildMissionGameStrings(parsed)).toThrow("Mechanic mechanics.0 (o, type odd from Plugin oddity): its buildGameData hook returned strings.Button/Name/Odd");
+    expect(() => buildMechanicGameData(parsed)).toThrow("Mechanic mechanics.0 (o, type odd from Plugin oddity): its buildGameData hook returned strings.Button/Name/Odd");
   });
 
   it("compiles a primitive the Mechanic contributes, and refuses one it doesn't, naming both", () => {

@@ -15,7 +15,8 @@
 
 import { Buffer } from "node:buffer";
 
-import { type MissionBlueprint, textureSetMapSizeMessage, textureSetOfZone } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { textureSetMapSizeMessage, textureSetOfZone } from "../domain/mission-blueprint.js";
 import { type KeptTextures, SYNC_HEADER } from "../kept-terrain/paint-brushes.js";
 import { blockLabel, blockOrigin, blockSet, CELLS_PER_BLOCK, LAYERS, SETS, TEXELS_PER_CELL } from "./texture-grid.js";
 import { planTextureSets, type TextureSetPlan } from "../kept-terrain/texture-sets.js";
@@ -68,7 +69,7 @@ export function freshTextures(tilesetId: string, width: number, height: number, 
  * The Blueprint's texture sets on a fresh generated map, as above; undefined when it has none.
  * `owner` is each cell's Zone (paint-textures.ts's zoneOwners).
  */
-export function generatedTextureSets(blueprint: MissionBlueprint, textures: readonly string[], owner: Int16Array): GeneratedTextureSets | undefined {
+export function generatedTextureSets(blueprint: GroundBlueprint, textures: readonly string[], owner: Int16Array): GeneratedTextureSets | undefined {
   const sets = blueprint.textureSets ?? [];
   if (sets.length === 0) return undefined;
   const { width, height } = blueprint.mapSize;

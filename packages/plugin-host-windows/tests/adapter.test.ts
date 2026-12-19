@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { HostContext } from "@team-antioch/sc2-adjutant/plugin-sdk";
 import { loadHost } from "@team-antioch/sc2-adjutant/src/host/host.js";
 import { loadMachineConfig } from "@team-antioch/sc2-adjutant/src/host/machine-config.js";
+import { BUNDLED_ADAPTERS_WITH } from "@team-antioch/sc2-adjutant/src/mcp/tools/tool-group.js";
 import { afterEach, assert, describe, expect, it } from "vitest";
 
 import { helper, helperCacheDir, runHelper } from "../helpers.ts";
@@ -65,6 +66,14 @@ describe("the Windows Host Adapter", () => {
       contributions: { capabilities: CAPABILITIES },
     });
     for (const capability of CAPABILITIES) expect(host.has(capability as "editor.open")).toBe(true);
+  });
+
+  it("can't record a tour (no editor.recordTour), and core's refusals name it for each refused capability it has", async () => {
+    const host = await loadHost(await loadMachineConfig({ file: await machineConfig({ hostAdapter: "bundled:host-windows" }), env: {} }));
+    expect(host.has("editor.recordTour")).toBe(false);
+    for (const [capability, adapters] of Object.entries(BUNDLED_ADAPTERS_WITH)) {
+      expect([capability, (adapters as readonly string[]).includes("bundled:host-windows")]).toEqual([capability, host.has(capability as keyof typeof BUNDLED_ADAPTERS_WITH)]);
+    }
   });
 
   it("doesn't load on Windows when the machine config names no Host Adapter", async () => {

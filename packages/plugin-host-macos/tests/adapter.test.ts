@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadHost } from "@team-antioch/sc2-adjutant/src/host/host.js";
 import { loadMachineConfig } from "@team-antioch/sc2-adjutant/src/host/machine-config.js";
+import { BUNDLED_ADAPTERS_WITH } from "@team-antioch/sc2-adjutant/src/mcp/tools/tool-group.js";
 import { afterEach, describe, expect, it } from "vitest";
 
 const folders: string[] = [];
@@ -34,8 +35,16 @@ describe("the macOS Host Adapter", () => {
       name: "host-macos",
       source: "bundled:host-macos",
       roles: ["host-adapter"],
-      contributions: { capabilities: ["editor.open", "editor.checkClosed", "editor.refresh","editor.testDocument", "editor.save", "editor.captureTour", "editor.closeCaptureCopies", "game.running", "game.banksDir", "game.list", "game.quit", "game.logsFolder", "screen.capture", "tts.speak", "model.render", "model.rendererKey", "model.export", "model.exportGltf"] },
+      contributions: { capabilities: ["editor.open", "editor.checkClosed", "editor.refresh","editor.testDocument", "editor.save", "editor.captureTour", "editor.recordTour", "editor.closeCaptureCopies", "game.running", "game.banksDir", "game.list", "game.quit", "game.logsFolder", "screen.capture", "tts.speak", "model.render", "model.rendererKey", "model.export", "model.exportGltf"] },
     });
+  });
+
+  it("records a tour with its sound (editor.recordTour), and core's refusals name it for each refused capability it has", async () => {
+    const host = await loadHost(await loadMachineConfig({ file: await machineConfig({ hostAdapter: "bundled:host-macos" }), env: {} }));
+    expect(await host.run("editor.recordTour", {})).toEqual({ audio: true });
+    for (const [capability, adapters] of Object.entries(BUNDLED_ADAPTERS_WITH)) {
+      expect([capability, (adapters as readonly string[]).includes("bundled:host-macos")]).toEqual([capability, host.has(capability as keyof typeof BUNDLED_ADAPTERS_WITH)]);
+    }
   });
 
   it("doesn't load on a Mac when the machine config names no Host Adapter", async () => {

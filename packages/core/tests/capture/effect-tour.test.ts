@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { readFileSync } from "node:fs";
 
-import { attachSite, batchRange, effectModelData, effectTourScript, FAST_SPEED, planEffect, planEffectBatch, type EffectPlacement, type HostSites, type TourEffect } from "../../src/capture/effect-tour.js";
+import { attachSite, batchRange, batchSeconds, effectModelData, effectTourScript, FAST_SPEED, planEffect, planEffectBatch, type EffectPlacement, type HostSites, type TourEffect } from "../../src/capture/effect-tour.js";
 
 const seq = (name: string, seconds: number, looping = true) => ({ name, durationMs: seconds * 1000, moveSpeed: 0, looping });
 const effect = (file: string, sequences: TourEffect["sequences"], size = 2): TourEffect => ({ file, sequences, min: [-size / 2, -size / 2, 0], max: [size / 2, size / 2, size] });
@@ -153,6 +153,22 @@ describe("planEffectBatch", () => {
     expect(batch.ids).toEqual(["FxTour0001", "FxTour0002"]);
   });
 
+  it("numbers each event's Cue on from the effects' reset Cues: attach, move start and end, destroy, death", () => {
+    // Two effects, so Cues 1 and 2 are their resets; the second neither moves nor has Death.
+    const batch = planEffectBatch([effect("Assets/Effects/A/A.m3", [seq("Birth", 1), seq("Stand", 2), seq("Death", 1, false)]), effect("Assets/Effects/B/B.m3", [seq("Stand", 1, false)])]);
+    expect(batch.cues.map((cue) => `${cue.cue} ${cue.effect} ${cue.event}`)).toEqual(["3 0 attach", "4 0 move-start", "5 0 move-end", "6 0 destroy", "7 0 death", "8 1 attach", "9 1 destroy"]);
+  });
+
+  it("reckons how long a batch takes from the script's own waits, longer when it's recorded", () => {
+    // Birth 0.5 s twice, the stand frame 1 s in, a 1 s move, five frames each 0.25 s and a 1.5 s
+    // hold, the Destroy's 0.5 s, and the death copy's Birth, 0.75 s and half its Death.
+    const batch = planEffectBatch([effect("Assets/Effects/A/A.m3", [seq("Birth", 1), seq("Stand", 2), seq("Death", 1, false)])]);
+    // 3 s to start, the pad's 0.5 s twice.
+    expect(batchSeconds(batch)).toBe(19);
+    // 12 s to start, the pad's 1 s twice.
+    expect(batchSeconds(batch, { video: true })).toBe(29);
+  });
+
   it("writes one CModel per effect with its file", () => {
     const batch = planEffectBatch([effect("Assets/Effects/Terran/A/A.m3", [])]);
     expect(effectModelData(batch)).toContain('<CModel id="FxTour0001" parent="FX">\n        <Model value="Assets\\Effects\\Terran\\A\\A.m3"/>');
@@ -198,6 +214,21 @@ describe("effectTourScript", () => {
     }
   });
 
+  it("never joins a const bool to another test with || or &&, which the Editor refuses (Expected a boolean expression)", () => {
+    // Tried in the Editor on 2026-12-14: with const bool fxVideo, `fxVideo || (c <= 0)` and
+    // `!v || (c <= 0)` for a local v compile, but `!fxVideo || cue <= 0`, `(!fxVideo) || (c <= 0)`
+    // and `(fxVideo == false) || (c <= 0)` don't.
+    for (const options of [{}, { video: true }, { freeze: true }]) {
+      const script = effectTourScript(batch, options);
+      const consts = [...script.matchAll(/^const bool (\w+)/gm)].map((match) => match[1]!);
+      expect(consts).toContain("fxVideo");
+      const conditions = [...script.matchAll(/^\s*(?:if|while) \((.*)\) \{$/gm)].map((match) => match[1]!);
+      for (const condition of conditions.filter((each) => /\|\||&&/.test(each))) {
+        for (const name of consts) expect(condition).not.toMatch(new RegExp(`\\b${name}\\b`));
+      }
+    }
+  });
+
   it("waits longer before the first effect when recording, for the recording to start", () => {
     expect(effectTourScript(batch, { video: true })).toContain("if (fxVideo) {\n        Wait(12.0, c_timeReal);\n    } else {\n        Wait(3.0, c_timeReal);\n    }");
   });
@@ -211,13 +242,52 @@ describe("effectTourScript", () => {
     expect(script).toContain("CameraPan(1, PointWithOffset(fxPad, moved - fxLead[i], 0.0), 0.0625, -1, 10.0, false);");
   });
 
-  it("saves a mark once the pad is reset, a second before the attach, when the capture records video", () => {
+  it("saves a Cue once the pad is reset, a second before the attach, when the capture records video", () => {
     expect(effectTourScript(batch)).toContain("const bool fxVideo = false;");
     const script = effectTourScript(batch, { video: true });
     expect(script).toContain("const bool fxVideo = true;");
-    const reset = script.slice(script.indexOf("void FxTour_Reset(int i) {"), script.indexOf("void FxTour_Film(int i) {"));
-    expect(reset).toContain('BankValueSetFromInt(fxBank, "tour", "mark", i + 1);\n        BankSave(fxBank);\n        Wait(1.0, c_timeReal);');
-    expect(reset.indexOf('"mark"')).toBeGreaterThan(reset.indexOf("CameraPan("));
+    const reset = script.slice(script.indexOf("void FxTour_Reset(int i, bool cue) {"), script.indexOf("void FxTour_Film(int i) {"));
+    expect(reset).toContain("if (cue) {\n            FxTour_Cue(i + 1);\n        }\n        Wait(1.0, c_timeReal);");
+    expect(reset.indexOf("FxTour_Cue(i + 1)")).toBeGreaterThan(reset.indexOf("CameraPan("));
+  });
+});
+
+describe("effectTourScript's Cues", () => {
+  const batch = planEffectBatch([effect("Assets/Effects/A/A.m3", [seq("Birth", 1), seq("Stand", 2), seq("Death", 1, false)])]);
+  const film = (script: string) => script.slice(script.indexOf("void FxTour_Film(int i) {"), script.indexOf("bool FxTour_Run("));
+  /** The Cue `cue` of the effect's comes just before `event`, with no wait between. */
+  const before = (code: string, cue: number, event: string) => {
+    const at = code.indexOf(`FxTour_Cue(fxCue[i][${cue}]);`);
+    expect(at, String(cue)).toBeGreaterThan(-1);
+    expect(code.indexOf(event, at), event).toBeGreaterThan(at);
+    expect(code.slice(at, code.indexOf(event, at))).not.toContain("Wait(");
+  };
+
+  it("saves each event's Cue just before it: attach, move start, move end, destroy and death", () => {
+    const script = effectTourScript(batch, { video: true });
+    expect(script).toContain("fxCue[0][0] = 2; fxCue[0][1] = 3; fxCue[0][2] = 4; fxCue[0][3] = 5; fxCue[0][4] = 6;");
+    const code = film(script);
+    before(code, 0, "fx = libNtve_gf_AttachModelToUnit(");
+    before(code, 1, "while (moved < fxMoveCells[i])");
+    before(code, 3, 'ActorSend(fx, "Destroy");');
+    before(code, 4, 'ActorSend(fx, "AnimPlay FxTour Death");');
+    // The move's end: after its last step, before its frame.
+    const end = code.indexOf("FxTour_Cue(fxCue[i][2]);");
+    expect(end).toBeGreaterThan(code.indexOf("Wait(0.0625, c_timeGame);"));
+    expect(end).toBeLessThan(code.indexOf("FxTour_Shot(fxShot[i][2]);"));
+  });
+
+  it("saves a Cue in bank FxTour's key cue only when the capture records video, and none numbered 0", () => {
+    const script = effectTourScript(batch, { video: true });
+    const cue = script.slice(script.indexOf("void FxTour_Cue(int cue) {"), script.indexOf("void FxTour_Shot("));
+    expect(cue).toContain("if (!fxVideo) {\n        return;\n    }\n    if (cue <= 0) {\n        return;\n    }");
+    expect(cue).toContain('BankValueSetFromInt(fxBank, "tour", "cue", cue);\n    BankSave(fxBank);');
+  });
+
+  it("Cues the pad's reset for the effect, not again for its death copy", () => {
+    const code = film(effectTourScript(batch, { video: true }));
+    expect(code).toContain("FxTour_Reset(i, true);");
+    expect(code.indexOf("FxTour_Reset(i, false);")).toBeGreaterThan(code.indexOf('ActorSend(fx, "Destroy");'));
   });
 });
 

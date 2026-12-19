@@ -2,6 +2,9 @@
 // compiles it into MapScript.galaxy and calls its init function at map initialization. This is how
 // a map reaches natives the trigger catalog doesn't list, such as the cutscene natives.
 
+/** The Custom Script element's Id of compile_cutscene's play-from-start script: a test loop, which the next compile_map drops. */
+export const PLAY_SCRIPT_ID = "C5500002";
+
 const EMPTY = '<?xml version="1.0" encoding="utf-8"?>\n<TriggerData>\n    <Root>\n    </Root>\n</TriggerData>\n';
 
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

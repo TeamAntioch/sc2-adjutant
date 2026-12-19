@@ -22,10 +22,11 @@ import { missionMapPackage } from "../map/mission-package.js";
 import { coverageOf, FIRST_PACKAGE_STAGE } from "../session/evidence-coverage.js";
 import { readMapInfo } from "../map/read-map-info.js";
 import { readObjectsXml } from "../map/read-objects-xml.js";
+import type { RunLogReport } from "../host/game-run-report.js";
 import type { CaptureTourResult } from "../plugins/plugin-api.js";
 import { parseMissionBlueprint, type Workspace } from "../plugins/workspace.js";
 import { planAreaTour, type TourView } from "./area-tour.js";
-import { checkCaptureName, defaultName, nameFrames, refuseUsedFolder, runStopTour, tourSummary } from "./stop-tour.js";
+import { checkCaptureName, defaultName, nameFrames, refuseUsedFolder, runCaptureTour, tourSummary } from "./capture-tour-run.js";
 
 /** The most areas one capture tours: frames are numbered in two digits. */
 const MAX_AREAS = 24;
@@ -67,6 +68,8 @@ export type CaptureKeptAreasResult = {
   readonly outputDir: string;
   /** The capture copy the tour ran on. */
   readonly copy: string;
+  /** The game's logs for this capture, read after it quit, against the Workspace's and the Mission's known errors. */
+  readonly logs: RunLogReport;
 };
 
 /** What one area of a capture is: a bare area, or an edit as `edit-terrain` takes it, whose brush shapes it. */
@@ -131,15 +134,17 @@ export async function captureKeptAreas(workspace: Workspace, blueprintPath: stri
 
   // Through the Editor Broker, which names the copy for the job and removes it once the tour is
   // done; one that stopped early stays, to open and debug.
-  const result = await runStopTour(options.host, {
+  const result = await runCaptureTour(options.host, {
     source: mapPackage,
     label: name,
     copy: {
+      script: "generated",
       stops: planned.map((view) => view.target),
       cameras: planned.map(({ distance, pitch, yawOffset }) => ({ distance, pitch, yawOffset })),
       ...(options.lighting ? { lighting: options.lighting } : {}),
     },
     outputDir,
+    knownErrors: { workspaceRoot: workspace.root, missionDir: path.dirname(blueprintPath) },
     log,
   });
   const { copy } = result;
@@ -160,7 +165,7 @@ export async function captureKeptAreas(workspace: Workspace, blueprintPath: stri
   const what = masks.length > 1 ? `${masks.length} areas` : masks[0]!.label;
   const summary = tourSummary(`Captured ${frames.length} view${frames.length === 1 ? "" : "s"} of ${what} in ${outputDir}`, result.end, missing, partial, { its: "ground", why: "too big for the views, or at the map's edge" }, { names: late, noun: "view" });
   log(summary);
-  return { summary, end: result.end, views, frames, missing, late, partial, outputDir, copy };
+  return { summary, end: result.end, views, frames, missing, late, partial, outputDir, copy, logs: result.logs };
 }
 
 /** The bounding rectangle of the cells inside the area. */

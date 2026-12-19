@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import { MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
 import { expandDressing } from "../../src/dressing/expand-dressing.js";
-import { poolWaterId, t3WaterBuffer, waterDataXml, waterWarnings } from "../../src/map/write-water.js";
+import { t3WaterBuffer, waterDataXml, waterWarnings } from "../../src/map/write-water.js";
+import { poolWaterId } from "../../src/map/water-ids.js";
 import { rasterizeTerrain, terrainHeightAt } from "../../src/terrain/rasterize.js";
 import { writeCellAttribute } from "../../src/terrain/write-cell-attribute.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 // terrain-test: a level-0 pit (`pit`, cells 20-36 × 56-72) below ground at 8.
 const raw = JSON.parse(await readFile(new URL("../fixtures/terrain-test/blueprint.json", import.meta.url), "utf8")) as Record<string, unknown>;

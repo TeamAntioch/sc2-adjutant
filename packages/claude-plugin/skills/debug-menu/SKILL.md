@@ -41,6 +41,26 @@ If `build_test_map` isn't among the sc2-adjutant server's tools, the Workspace's
 - **`base` left out**: adds the menu to a test map another script has just built, such as one with data overrides. Run that script, then `build_test_map`. That map's `MapScript.galaxy` needs its Map Initialization section.
 - **`side`**: `left` or `right` (the default). The panel's Hide button folds it away.
 
+## Clips
+
+A test whose steps are "set this off and watch" gets clips as well as buttons: the author judges the clips on a page, side by side across versions, and still has the buttons to try things by hand. Run the filming, the page and the feedback as the `clip-review` skill says, which also says how to write clips that each show one thing. Add `clips` to the spec: each is one thing to set off, in order, with what to expect.
+
+```json
+"clips": [
+  { "label": "3 Zerglings", "description": "3 Zerglings run at the Marine. Expect him to win.",
+    "setup": "Rush_Clear()", "button": "3 Zerglings", "seconds": 8,
+    "camera": { "unit": "Marine", "distance": 18 } }
+]
+```
+
+- **`setup`** runs before the clip starts and isn't filmed: reset what the clip needs, such as clearing the last clip's units.
+- **`button`** runs what that Debug Menu button runs, by its label, or **`run`** gives Galaxy statements of its own. One of them.
+- **`seconds`** is how long the clip runs once it starts, in real time. Leave room for the whole thing to play out: a `run` still waiting when it ends is stopped.
+- **`camera`** is optional: `point` (`[x, y]` in cells) or `unit` (a unit type's id, whose first unit on the map the camera follows), with `distance`, `pitch` and `yaw`. Left out, the camera stays where the last clip left it.
+- A clip's `label` and `description` follow the same rules as a button's.
+
+`build_test_map` then also writes a **clip copy**, `<Name>-clips.SC2Map`, beside the test map, and the clip list, `<Name>-clips.json`. The clip copy's Clip Run hides the Debug Menu and plays each clip in turn, for a capture to film. The test map the author plays has no Clip Run: its Debug Menu works as usual, so they can still try anything by hand. Never open the clip copy for the author.
+
 ## Descriptions
 
 Say what the button does and what to expect if it works, such as `Sets the upgrade to 1. Expect 10 damage a hit.` A label is a word or two, up to 24 characters. A description is one line, up to 400. Neither may hold `<` or `>`. Group buttons by what they act on once there are more than about five. The screen has room for 4 columns of 15 rows, headings counted.

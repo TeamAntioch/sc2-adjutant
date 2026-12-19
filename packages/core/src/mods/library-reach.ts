@@ -25,13 +25,17 @@ import path from "node:path";
 
 import { pathInAnyCase } from "../catalog/package-files.js";
 import { type ArrayBound, LIBRARY_ITEM_TYPES, type LibraryCategory, type LibraryFunction, type LibraryInterface, type LibraryPreset, type TypeSpec } from "../domain/library-interface.js";
+import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { readDependencies } from "../map/read-dependencies.js";
+import { DEFAULT_DEPENDENCIES } from "../map/write-document-info-xml.js";
+import type { CampaignLibrary } from "../plugins/plugin-api.js";
 import type { Workspace } from "../plugins/workspace.js";
 import { galaxyIdentifier } from "../triggers/trigger-model.js";
 import { xmlAttribute, type XmlNode } from "../util/xml.js";
 import { type GameLibrary, gameTriggerLibraries, type LibraryVariable, type Unreached } from "./library-galaxy.js";
 import { arrayBoundOf, elementIdOf, type LibraryElements, libraryElementOf, libraryElements, libraryStringKey, packageLibraryId, readLibraryFunction, stringTable, UnconvertibleFunctionError } from "./library-xml.js";
-import { dependencyMods, fileDependencyNames, fileDependencyPaths, modPackageName, readModBlueprint } from "./workspace-mods.js";
+import { workspaceLibrary } from "./library.js";
+import { campaignMod, dependencyMods, fileDependencyNames, fileDependencyPaths, MOD_PACKAGE_EXTENSION, modPackageName, readModBlueprint } from "./workspace-mods.js";
 
 /** The game data's kind flag of each function kind. */
 export const KIND_FLAGS: Readonly<Record<LibraryFunction["kind"], string>> = { action: "action", function: "call", condition: "condition", event: "event" };
@@ -375,6 +379,24 @@ export async function modLibraries(workspace: Pick<Workspace, "root" | "mods">, 
 /** Every library a package with the dependencies `dependencies` can call: the game's, then its Workspace mods' (modLibraries). */
 export async function librariesInReach(workspace: Pick<Workspace, "root" | "mods">, dependencies: readonly string[]): Promise<Readonly<Record<string, GameLibrary>>> {
   return { ...gameTriggerLibraries(), ...(await modLibraries(workspace, dependencies)) };
+}
+
+/**
+ * The libraries in reach of a Mission's map, the one scope every path keyed by its Blueprint reads
+ * (the compile, check, search_trigger_functions, writing and converting its triggers): the game's
+ * and those of the Workspace mods its dependencies name (DEFAULT_DEPENDENCIES when it names none),
+ * which its triggers' calls are written from, as the Kept renderer's are (ADR-0025). A call into the
+ * Campaign Mod's library from a map that doesn't load the mod is refused, saying to add it. `library`
+ * is the Campaign Mod's (workspaceLibrary), when the caller has read it already.
+ */
+export async function missionLibraries(workspace: Workspace, blueprint: Pick<MissionBlueprint, "dependencies">, library?: CampaignLibrary): Promise<Record<string, GameLibrary>> {
+  const libraries = { ...(await librariesInReach(workspace, blueprint.dependencies ?? DEFAULT_DEPENDENCIES)) };
+  const top = await campaignMod(workspace);
+  const id = (library ?? (await workspaceLibrary(workspace))).id;
+  if (top && id !== undefined && !(id in libraries)) {
+    libraries[id] = refusedLibrary(`the map doesn't load the Campaign Mod ${top.name}, whose library ${id} is: add file:Mods\\${top.name}${MOD_PACKAGE_EXTENSION} to the Blueprint's dependencies`);
+  }
+  return libraries;
 }
 
 /** What a mod's dependencies put in reach (#942): every library its Galaxy can call, and each mod it depends on that wasn't found, by name. */

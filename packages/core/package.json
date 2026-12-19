@@ -1,6 +1,6 @@
 {
   "name": "@team-antioch/sc2-adjutant",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Co-design and compile StarCraft II campaign missions from narrative inputs into unpacked map packages.",
   "license": "MIT",
   "repository": {
@@ -41,13 +41,13 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
-    "@team-antioch/sc2-asset-catalog": "0.6.1",
+    "@team-antioch/sc2-asset-catalog": "0.7.0",
     "sharp": "^0.35.5",
     "zod": "^4.0.0"
   },
   "optionalDependencies": {
-    "@team-antioch/sc2-adjutant-doodad-finder": "0.4.0",
-    "@team-antioch/sc2-adjutant-set-finder": "0.4.0"
+    "@team-antioch/sc2-adjutant-doodad-finder": "0.5.0",
+    "@team-antioch/sc2-adjutant-set-finder": "0.5.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

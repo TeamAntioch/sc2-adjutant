@@ -1,7 +1,9 @@
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { hidesLowestLevel } from "../catalog/tileset-sky.js";
 import { isBuiltTexture, missionTextures } from "../catalog/tileset-textures.js";
-import { hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 
 import {
   CELL_FLAG_CLIFF,
@@ -109,7 +111,7 @@ export { containsPoint, type Point };
 const LEVEL_BEYOND_CURBS = 1;
 
 /** The zone index owning each corner of the 2-cell grid (later zones win where they overlap), or -1. */
-function cornerOwners(blueprint: MissionBlueprint, warp: OutlineWarp): Int16Array {
+function cornerOwners(blueprint: GroundBlueprint, warp: OutlineWarp): Int16Array {
   const columns = blueprint.mapSize.width / 2 + 1;
   const rows = blueprint.mapSize.height / 2 + 1;
   const owners = new Int16Array(columns * rows);
@@ -118,7 +120,7 @@ function cornerOwners(blueprint: MissionBlueprint, warp: OutlineWarp): Int16Arra
 }
 
 /** Corner levels from zone elevations, given each corner's owner. */
-function levelsOf(blueprint: MissionBlueprint, owners: Int16Array): CornerGrid {
+function levelsOf(blueprint: GroundBlueprint, owners: Int16Array): CornerGrid {
   const columns = blueprint.mapSize.width / 2 + 1;
   const rows = blueprint.mapSize.height / 2 + 1;
   const levels = Uint8Array.from(owners, (owner) => (owner < 0 ? GROUND_LEVEL : blueprint.zones[owner]!.elevation));
@@ -126,7 +128,7 @@ function levelsOf(blueprint: MissionBlueprint, owners: Int16Array): CornerGrid {
 }
 
 /** Corner levels from zone elevations, straight along the polygons; later zones win where they overlap. */
-function zoneCornerGrid(blueprint: MissionBlueprint): CornerGrid {
+function zoneCornerGrid(blueprint: GroundBlueprint): CornerGrid {
   return levelsOf(blueprint, cornerOwners(blueprint, (point) => point));
 }
 
@@ -304,7 +306,7 @@ function facingEdge(high: Zone, low: Zone): { edge: Edge; offset: number } {
  * turned 180°, not placed again: rounding to the grid and breaking ties would put it elsewhere.
  * A ramp connection up onto a zone in `diagonalOnto` (a melee main, #215) is always the narrow diagonal ramp, the ladder main ramp.
  */
-function blueprintRamps(blueprint: MissionBlueprint, corners: CornerGrid, unplaced?: string[], symmetry?: Rot180, diagonalOnto?: ReadonlySet<string>): Ramp[] {
+function blueprintRamps(blueprint: GroundBlueprint, corners: CornerGrid, unplaced?: string[], symmetry?: Rot180, diagonalOnto?: ReadonlySet<string>): Ramp[] {
   const zoneById = new Map(blueprint.zones.map((zone) => [zone.id, zone]));
   const locked = new Set<number>();
   const ramps: Ramp[] = [];
@@ -356,7 +358,7 @@ function blueprintRamps(blueprint: MissionBlueprint, corners: CornerGrid, unplac
 }
 
 /** The ramps the compiler would stamp, for the preview: ramp connections that don't fit are listed, not thrown. */
-export function previewRamps(blueprint: MissionBlueprint): { readonly ramps: readonly Ramp[]; readonly unplaced: readonly string[] } {
+export function previewRamps(blueprint: GroundBlueprint): { readonly ramps: readonly Ramp[]; readonly unplaced: readonly string[] } {
   const unplaced: string[] = [];
   const ramps = blueprintRamps(blueprint, zoneCornerGrid(blueprint), unplaced);
   return { ramps, unplaced };
@@ -408,7 +410,7 @@ export type CliffLayout = {
  * The corners terraces may not move: a corner a Zone that isn't a backdrop owns at its elevation
  * (a floor), a corner a ramp or bridge set, and, where the lowest level is hidden, the open sky.
  */
-function terraceFixed(blueprint: MissionBlueprint, corners: CornerGrid, owners: Int16Array, set: readonly Point[], hiddenSky: boolean): Uint8Array {
+function terraceFixed(blueprint: GroundBlueprint, corners: CornerGrid, owners: Int16Array, set: readonly Point[], hiddenSky: boolean): Uint8Array {
   const fixed = new Uint8Array(corners.levels.length);
   corners.levels.forEach((level, index) => {
     const zone = blueprint.zones[owners[index]!];
@@ -428,7 +430,7 @@ function terraceFixed(blueprint: MissionBlueprint, corners: CornerGrid, owners: 
  * on the ground it would have without the wobble. `lenient` (for the checker and preview) skips a
  * ramp, bridge or terrain object that doesn't fit instead of throwing.
  */
-export function cliffLayout(blueprint: MissionBlueprint, lenient = false, symmetry?: Rot180, diagonalOnto?: ReadonlySet<string>): CliffLayout {
+export function cliffLayout(blueprint: GroundBlueprint, lenient = false, symmetry?: Rot180, diagonalOnto?: ReadonlySet<string>): CliffLayout {
   const straightOwners = cornerOwners(blueprint, (point) => point);
   const straight = levelsOf(blueprint, straightOwners);
   const before = straight.levels.slice();
@@ -465,7 +467,7 @@ export function cliffLayout(blueprint: MissionBlueprint, lenient = false, symmet
   });
   // A generated map's rock steps a level at a time between storeys (terraces.ts); Kept ground and
   // the Zones generating beside it are left as drawn.
-  if (hasKeptTerrain(blueprint)) return { corners, owners, straightOwners, ramps, terrainObjects, warp, drawn: corners };
+  if (missionPackageMode(blueprint).terrain === "beside-kept") return { corners, owners, straightOwners, ramps, terrainObjects, warp, drawn: corners };
   const drawn = { ...corners, levels: corners.levels.slice() };
   const hiddenSky = hidesLowestLevel(blueprintCatalog(blueprint), blueprint);
   terraceCorners(corners, terraceFixed(blueprint, corners, owners, pins.slice(ats.length), hiddenSky));
@@ -478,7 +480,7 @@ export function cliffLayout(blueprint: MissionBlueprint, lenient = false, symmet
  * another zone. There the polygons' owner keeps the cell if its level is one of the corners',
  * else the cell goes to its nearest corner's owner.
  */
-export function cellOwners(blueprint: MissionBlueprint): Int32Array {
+export function cellOwners(blueprint: GroundBlueprint): Int32Array {
   const { width, height } = blueprint.mapSize;
   const { corners, owners, straightOwners } = cliffLayout(blueprint, true);
   const cells = new Int32Array(width * height);
@@ -509,7 +511,7 @@ export type RasterizeOptions = {
   readonly limitCliffSets?: boolean | undefined;
 };
 
-export function rasterizeTerrain(blueprint: MissionBlueprint, options: RasterizeOptions = {}): TerrainRasterizationResult {
+export function rasterizeTerrain(blueprint: GroundBlueprint, options: RasterizeOptions = {}): TerrainRasterizationResult {
   const { symmetry, diagonalRampsOnto, limitCliffSets } = options;
   const { width, height } = blueprint.mapSize;
   if (width % 2 !== 0 || height % 2 !== 0) {
@@ -581,7 +583,7 @@ export function rasterizeTerrain(blueprint: MissionBlueprint, options: Rasterize
   const textures = missionTextures(catalog, blueprint);
   // Each cell's Zone, which both the sets and the paint read.
   const owner = zoneOwners(blueprint);
-  const textureSets = hasKeptTerrain(blueprint) ? undefined : generatedTextureSets(blueprint, textures, owner);
+  const textureSets = missionPackageMode(blueprint).terrain === "beside-kept" ? undefined : generatedTextureSets(blueprint, textures, owner);
   const plan = texturePlan(blueprint, textures, syncCliff, owner, textureSets && { ...textureSets.plan.textures, setOfZone: textureSets.plan.setOfZone, indexOf: textureSets.plan.indexOf });
   const { textureWeights, texelWeights, warnings: textureWarnings } = paintTextures(blueprint, plan, syncCliff, owner, symmetry);
 

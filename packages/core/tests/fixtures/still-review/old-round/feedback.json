@@ -1,0 +1,30 @@
+{
+  "round": "r1",
+  "done": true,
+  "overall": "TODO(author) the round's overall note",
+  "shots": [
+    {
+      "shot": 1,
+      "label": "yard",
+      "best": "no-change",
+      "tags": ["good"],
+      "note": ""
+    },
+    {
+      "shot": 2,
+      "label": "gate",
+      "best": "washes",
+      "tags": ["seams"],
+      "note": "TODO(author) a note on the gate",
+      "marks": [
+        {
+          "mark": 1,
+          "box": [0.45, 0.45, 0.55, 0.55],
+          "note": "TODO(author) a note on the middle",
+          "version": "washes",
+          "groundProblem": "the fixture keeps no ground"
+        }
+      ]
+    }
+  ]
+}

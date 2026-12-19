@@ -13,10 +13,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { MissionBlueprint, WaterPool } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import type { WaterPool } from "../domain/mission-blueprint.js";
 import { type TerrainRasterizationResult, terrainHeightAt } from "../terrain/rasterize.js";
 import { canonicalXml } from "../util/xml.js";
 import { catalogEntries } from "./catalog-entries.js";
+import { poolWaterId, WATER_NAME_BYTES } from "./water-ids.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CATALOG_PATH = path.resolve(__dirname, "../../data/water-types.json");
@@ -33,34 +35,17 @@ export function getStockWater(id: string): StockWater | undefined {
 /** The Mission's water types, which the Editor also saves once the author draws water. */
 export const WATER_DATA = "Base.SC2Data/GameData/WaterData.xml";
 
-const NAME_BYTES = 40;
-const ENTRY_BYTES = NAME_BYTES + 16;
-
-/** The pool's own CWater id: its type plus the pool id in TitleCase ("Agria_TemplePit"). */
-export function poolWaterId(pool: WaterPool): string {
-  const suffix = pool.id
-    .split(/[-_]/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("");
-  const id = `${pool.type}_${suffix}`;
-  if (id.length >= NAME_BYTES) throw new Error(`Water pool ${pool.id}: CWater id ${id} is longer than ${NAME_BYTES - 1} characters`);
-  return id;
-}
-
-/** A pool's state as the triggers name it: "default" is the CWater's first state. */
-export function poolStateValue(pool: WaterPool, state: string): string {
-  return `${poolWaterId(pool)}|${state === "default" ? "[Default]" : state}`;
-}
+const ENTRY_BYTES = WATER_NAME_BYTES + 16;
 
 type Rect = [number, number, number, number];
 
 /** The pool's areas: its own `rects` (water drawn in the Editor), else one, its zone's bounding box widened by the margin, inside the map. */
-export function poolRects(blueprint: MissionBlueprint, pool: WaterPool): Rect[] {
+export function poolRects(blueprint: GroundBlueprint, pool: WaterPool): Rect[] {
   return pool.rects ? pool.rects.map((rect) => [...rect] as Rect) : [zoneRect(blueprint, pool)];
 }
 
 /** The box round the pool's areas. */
-export function poolRect(blueprint: MissionBlueprint, pool: WaterPool): Rect {
+export function poolRect(blueprint: GroundBlueprint, pool: WaterPool): Rect {
   const rects = poolRects(blueprint, pool);
   return [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])), Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
 }
@@ -68,7 +53,7 @@ export function poolRect(blueprint: MissionBlueprint, pool: WaterPool): Rect {
 /** Whether the cell centre (x, y) is under one of the pool's areas. */
 export const inPool = (rects: readonly Rect[], x: number, y: number): boolean => rects.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
 
-function zoneRect(blueprint: MissionBlueprint, pool: WaterPool): Rect {
+function zoneRect(blueprint: GroundBlueprint, pool: WaterPool): Rect {
   const zone = blueprint.zones.find((candidate) => candidate.id === pool.zoneId);
   if (!zone) throw new Error(`Water pool ${pool.id}: no zone ${pool.zoneId}`);
   const xs = zone.polygon.map((point) => point.x);
@@ -83,8 +68,8 @@ function zoneRect(blueprint: MissionBlueprint, pool: WaterPool): Rect {
 }
 
 /** t3Water: one area per rectangle of each pool, each naming the pool's own CWater. */
-export function t3WaterBuffer(blueprint: MissionBlueprint): Buffer {
-  const areas = blueprint.water.flatMap((pool) => poolRects(blueprint, pool).map((rect) => ({ water: poolWaterId(pool), rect })));
+export function t3WaterBuffer(blueprint: GroundBlueprint): Buffer {
+  const areas = (blueprint.water ?? []).flatMap((pool) => poolRects(blueprint, pool).map((rect) => ({ water: poolWaterId(pool), rect })));
   const buffer = Buffer.alloc(32 + ENTRY_BYTES * areas.length);
   buffer.write("WATR", 0, "ascii");
   buffer.writeUInt32LE(110, 4);
@@ -92,7 +77,7 @@ export function t3WaterBuffer(blueprint: MissionBlueprint): Buffer {
   areas.forEach(({ water, rect }, index) => {
     const offset = 32 + index * ENTRY_BYTES;
     buffer.write(water, offset, "ascii");
-    rect.forEach((value, k) => buffer.writeFloatLE(value, offset + NAME_BYTES + k * 4));
+    rect.forEach((value, k) => buffer.writeFloatLE(value, offset + WATER_NAME_BYTES + k * 4));
   });
   return buffer;
 }
@@ -108,9 +93,9 @@ export function readT3Water(buffer: Uint8Array): WaterArea[] {
   if (bytes.length < 32 + count * ENTRY_BYTES) throw new Error(`t3Water: truncated (${bytes.length} B for ${count} areas)`);
   return Array.from({ length: count }, (_, index) => {
     const offset = 32 + index * ENTRY_BYTES;
-    const name = bytes.toString("latin1", offset, offset + NAME_BYTES);
+    const name = bytes.toString("latin1", offset, offset + WATER_NAME_BYTES);
     const end = name.indexOf("\0");
-    const rect = [0, 1, 2, 3].map((k) => bytes.readFloatLE(offset + NAME_BYTES + k * 4)) as [number, number, number, number];
+    const rect = [0, 1, 2, 3].map((k) => bytes.readFloatLE(offset + WATER_NAME_BYTES + k * 4)) as [number, number, number, number];
     return { water: end < 0 ? name : name.slice(0, end), rect };
   });
 }
@@ -180,8 +165,8 @@ function stateXml(index: number, fields: Readonly<Record<string, string>>): stri
 }
 
 /** WaterData.xml with each pool's CWater, or undefined when the mission has no pools. */
-export function waterDataXml(blueprint: MissionBlueprint): string | undefined {
-  if (blueprint.water.length === 0) return undefined;
+export function waterDataXml(blueprint: GroundBlueprint): string | undefined {
+  if (!blueprint.water?.length) return undefined;
   const body = blueprint.water.flatMap((pool) => {
     // An unknown type (a dependency's own) gets only the fields the pool sets.
     const stock = getStockWater(pool.type)?.state ?? {};
@@ -202,10 +187,10 @@ export function waterDataXml(blueprint: MissionBlueprint): string | undefined {
 }
 
 /** Cells under a pool's surface at its default height, which dressing leaves bare. */
-export function underWater(blueprint: MissionBlueprint, terrain: TerrainRasterizationResult): Uint8Array {
+export function underWater(blueprint: GroundBlueprint, terrain: TerrainRasterizationResult): Uint8Array {
   const { width, height } = blueprint.mapSize;
   const mask = new Uint8Array(width * height);
-  for (const pool of blueprint.water) {
+  for (const pool of blueprint.water ?? []) {
     const rects = poolRects(blueprint, pool);
     const [x0, y0, x1, y1] = poolRect(blueprint, pool);
     for (let y = Math.floor(y0); y < Math.ceil(y1); y++) {
@@ -222,10 +207,10 @@ export function underWater(blueprint: MissionBlueprint, terrain: TerrainRasteriz
  * zone's floor (nothing shows), and a height over the ground at the rectangle's edge (it spills
  * out as a flat sheet over that ground).
  */
-export function waterWarnings(blueprint: MissionBlueprint, terrain: TerrainRasterizationResult): string[] {
+export function waterWarnings(blueprint: GroundBlueprint, terrain: TerrainRasterizationResult): string[] {
   const { width } = blueprint.mapSize;
   const warnings: string[] = [];
-  for (const pool of blueprint.water) {
+  for (const pool of blueprint.water ?? []) {
     if (!getStockWater(pool.type)) {
       warnings.push(`Water pool ${pool.id}: ${pool.type} isn't a stock water type (data/water-types.json); check a dependency has it.`);
     }

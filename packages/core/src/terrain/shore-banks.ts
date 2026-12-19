@@ -6,7 +6,7 @@
 // full height up to the cliff's foot (the cliff mesh covers the 2 cells inside a pit's edge) and
 // falls away over 0.4-1.8 × `width` cells, wandering along the shore.
 
-import type { MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import { distanceToPolygon } from "./polygon.js";
 import { raggedAmplitude } from "./ragged-outlines.js";
 import { pathingBit } from "./write-cell-attribute.js";
@@ -53,7 +53,7 @@ function inside(polygon: readonly Point[], x: number, y: number): boolean {
  * Given the vertex cliff levels, a pool in a pit measures its banks from the foot of the cliff as
  * it was drawn (a ragged natural cliff wanders off the polygon), not from the polygon's side.
  */
-export function raiseShoreBanks(blueprint: MissionBlueprint, heights: Float32Array, levels?: Uint8Array): void {
+export function raiseShoreBanks(blueprint: GroundBlueprint, heights: Float32Array, levels?: Uint8Array): void {
   const { width, height } = blueprint.mapSize;
   // Hand-built test blueprints may skip the schema's default.
   (blueprint.water ?? []).forEach((pool, poolIndex) => {
@@ -119,7 +119,7 @@ const RIM_WANDER = 1.5;
  * zone's edge; the slope down to the full depth takes 0.6-1.4 × max(3, 1.5 × depth) cells, and the
  * floor varies by ±15%, so neither the waterline nor the bottom traces the polygon.
  */
-export function digPools(blueprint: MissionBlueprint, heights: Float32Array): void {
+export function digPools(blueprint: GroundBlueprint, heights: Float32Array): void {
   const { width } = blueprint.mapSize;
   (blueprint.water ?? []).forEach((pool, poolIndex) => {
     if (!pool.dig) return;
@@ -153,7 +153,7 @@ export function digPools(blueprint: MissionBlueprint, heights: Float32Array): vo
  * a whole cell. A sub-cell is painted when the ground at its centre is under a dug pool's surface.
  * The layout is read from 1-8's painted ponds and the author's Editor test pit (2026-10-28).
  */
-export function dugPoolPathing(blueprint: MissionBlueprint, heights: Float32Array): Uint8Array {
+export function dugPoolPathing(blueprint: GroundBlueprint, heights: Float32Array): Uint8Array {
   const { width, height } = blueprint.mapSize;
   const cells = new Uint8Array(width * height);
   const groundAt = (x: number, y: number): number => {

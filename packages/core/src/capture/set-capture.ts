@@ -9,9 +9,9 @@ import path from "node:path";
 
 import type { SheetShot } from "../cutscene/contact-sheet.js";
 import { requireCapability, type Host } from "../host/host.js";
-import { hostContext } from "../host/machine-config.js";
-import { CAPTURE_MAPS_FOLDER, type CaptureTourResult } from "../plugins/plugin-api.js";
-import { runBrokeredCapture } from "./editor-broker-client.js";
+import type { RunLogReport } from "../host/game-run-report.js";
+import type { CaptureTourResult } from "../plugins/plugin-api.js";
+import { runCaptureTour } from "./capture-tour-run.js";
 import { frameBrightness, nearestBrightness, TARGET_BRIGHTNESS } from "./pick-lighting.js";
 
 /** The bank the contact-sheet map saves. */
@@ -25,35 +25,32 @@ export type CaptureSetsOptions = {
   readonly log?: (line: string) => void;
 };
 
-export type CaptureSetsResult = CaptureTourResult & CollateResult;
+export type CaptureSetsResult = CaptureTourResult & CollateResult & {
+  /** The game's logs for the capture, read after it quit. */
+  readonly logs: RunLogReport;
+};
 
 /**
  * Screenshots every shot of the contact sheet into `<outDir>/frames/`, then collates them. The
- * sheet map is copied into the machine's capture folder first, since the capture closes it without
- * saving.
+ * broker films a copy of the sheet map in the machine's capture folder, since the capture closes it
+ * without saving.
  */
 export async function captureSets(host: Host, manifestPath: string, outDir: string, options: CaptureSetsOptions = {}): Promise<CaptureSetsResult> {
   requireCapability(host, "editor.captureTour", "Capturing cinematic sets");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as SheetManifest;
   const sheetMap = path.resolve(path.dirname(manifestPath), manifest.map);
-  const maps = path.join(hostContext(host.machine).requirePath("cacheDir"), CAPTURE_MAPS_FOLDER);
   // Through the Editor Broker, which copies the sheet into the capture folder under the job's own
-  // name, unless the author's game is only watched or the sheet is a capture map already.
-  const { frames, end } = await runBrokeredCapture(
-    host,
-    {
-      kind: "map",
-      source: sheetMap,
-      label: "sheet",
-      copy: !options.attach && path.dirname(sheetMap) !== maps,
-      bank: SHEET_BANK,
-      ...(options.attach ? { attach: true } : {}),
-      settings: { frameDigits: 4, width: 1600, quality: 85, startSeconds: 450, pressSpaceAfterSeconds: 90 },
-      outputDir: path.join(outDir, "frames"),
-    },
-    options.log ? { log: options.log } : {},
-  );
-  return { frames, end, ...(await collateSheet(manifest.shots, outDir, manifest.views ? { views: manifest.views } : {})) };
+  // name, with its own script and data errors hidden, unless the author's game is only watched.
+  const { frames, end, late, logs } = await runCaptureTour(host, {
+    source: sheetMap,
+    label: "sheet",
+    copy: { script: "own", bank: SHEET_BANK },
+    ...(options.attach ? { attach: true } : {}),
+    settings: { frameDigits: 4, startSeconds: 450, pressSpaceAfterSeconds: 90 },
+    outputDir: path.join(outDir, "frames"),
+    ...(options.log ? { log: options.log } : {}),
+  });
+  return { frames, end, late, logs, ...(await collateSheet(manifest.shots, outDir, manifest.views ? { views: manifest.views } : {})) };
 }
 
 /** `views`: on a card sheet, the set views folder holding each set's Blender card pictures. */

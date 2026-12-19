@@ -1,8 +1,9 @@
-import type { GuiCall, GuiParam, GuiValue } from "../domain/library-interface.js";
+import type { GuiParam } from "../domain/library-interface.js";
 import { callGalaxy, type EnclosingCall, type GameLibrary, gameTriggerLibraries, type OwnWriter, type TemplateScope, UnrenderableGalaxyError } from "../mods/library-galaxy.js";
-import { galaxyScope, isGameLibrary, TRIGGER_LIBRARIES, triggerLibraryScript, type SubFunctionDef, type TriggerLibrary } from "./trigger-catalog.js";
+import { galaxyScope, isGameLibrary, TRIGGER_LIBRARIES, triggerLibraryScript, type TriggerLibrary } from "./trigger-catalog.js";
 import {
   editorGlobalName,
+  formatFixed,
   galaxyIdentifier,
   nestedCalls,
   treeOrder,
@@ -10,11 +11,10 @@ import {
   type ParamValue,
   type TriggerCall,
   type TriggerDocument,
-  type TriggerParam,
   type TriggerVariable,
   type TriggerVariableType,
 } from "./trigger-model.js";
-import { formatFixed } from "./write-triggers-xml.js";
+import { type LoweringSources, lowerCall } from "./lower-trigger-document.js";
 
 const RULE = "//--------------------------------------------------------------------------------------------------";
 const BANNER = "//==================================================================================================";
@@ -226,48 +226,6 @@ function compiledScope(at: Writing, own: OwnWriter, variables: ReadonlyMap<strin
   };
 }
 
-/** The compile's calls, parameters and variables behind the ones the engine is handed, for its own writer to write. */
-type Sources = { readonly calls: Map<GuiCall, TriggerCall>; readonly params: Map<GuiParam, TriggerParam>; readonly variables: Map<string, TriggerVariable> };
-
-/** A value as the engine tells values apart: a template's constant, a call's or a variable's. */
-function guiValue(value: ParamValue, sources: Sources): GuiValue {
-  switch (value.kind) {
-    case "int":
-      return { type: "int", value: String(value.value) };
-    case "fixed":
-      return { type: "fixed", value: formatFixed(value.value) };
-    case "call":
-      return { call: guiCall(value.call, sources) };
-    case "variable":
-      sources.variables.set(value.variable.id, value.variable);
-      return { variable: value.variable.id };
-    case "preset":
-      return { preset: `${value.preset.library}/${value.preset.id}` };
-    default:
-      return { type: value.kind };
-  }
-}
-
-/** A call as the engine reads one, each of its parameters and the calls in its slots noted in `sources` for the compile to write. */
-function guiCall(call: TriggerCall, sources: Sources, sub?: SubFunctionDef): GuiCall {
-  const params = Object.entries(call.def.params).map(([name, def]): GuiParam => {
-    const param = call.params[name]!;
-    const gui: GuiParam = { id: param.id, def: `${call.def.library}/${def.id}`, ...guiValue(param.value, sources) };
-    sources.params.set(gui, param);
-    return gui;
-  });
-  const body = (call.blocks ?? []).flatMap((block) => block.calls.map((nested) => guiCall(nested, sources, block.type)));
-  const gui: GuiCall = {
-    id: call.id,
-    function: `${call.def.library}/${call.def.id}`,
-    ...(sub ? { sub: `${sub.library}/${sub.id}` } : {}),
-    ...(params.length ? { params } : {}),
-    ...(body.length ? { body } : {}),
-  };
-  sources.calls.set(gui, call);
-  return gui;
-}
-
 /**
  * A call's Galaxy: as a statement, its lines at no indentation (`notFirst` when it isn't the first
  * in its slot), or as an expression. A primitive with its own `galaxy` (a Plugin's, ADR-0005) is
@@ -283,8 +241,8 @@ function writeCall(call: TriggerCall, as: "statement" | "expression", at: Writin
     const galaxy = def.galaxy(args, at.inValue ? "" : at.trigger, galaxyScope(at.enclosing));
     return [as === "statement" ? `${galaxy};` : galaxy];
   }
-  const sources: Sources = { calls: new Map(), params: new Map(), variables: new Map() };
-  const gui = guiCall(call, sources);
+  const sources: LoweringSources = { calls: new Map(), params: new Map(), variables: new Map() };
+  const gui = lowerCall(call, { sources });
   const handedBack = <Gui, Own>(map: ReadonlyMap<Gui, Own>, of: Gui): Own => {
     const own = map.get(of);
     if (own === undefined) throw new Error(`The template engine handed back to ${at.trigger || "the map script"} a call or value the compile didn't give it`);

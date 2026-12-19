@@ -22,7 +22,7 @@ Claude reads round 2's page back, as at the end of the last tutorial, and record
   args={{
     round: "missions/ashfall-relay/output/stills/ground/r2",
     rows: [
-      { path: "shots/2", data: { best: "washes-2", tags: [], note: "TODO(author): the author's own note on the flats Shot, about how much of a texture shows and where" } },
+      { path: "shots/2", data: { verdict: "washes-2", tags: [], note: "TODO(author): the author's own note on the flats Shot, about how much of a texture shows and where" } },
       { path: "review/overall", data: { note: "TODO(author): the author's own note on round 2" } },
       { path: "review/status", data: { done: true } },
     ],
@@ -142,7 +142,7 @@ Judge the flats Shot against the note beside it: is the texture where the note s
   args={{
     round: "missions/ashfall-relay/output/stills/ground/r3",
     rows: [
-      { path: "shots/2", data: { best: "rubble", tags: ["good"], note: "TODO(author): the author's own note on the flats Shot in round 3" } },
+      { path: "shots/2", data: { verdict: "rubble", tags: [], note: "TODO(author): the author's own note on the flats Shot in round 3" } },
       { path: "review/status", data: { done: true } },
     ],
   }}
@@ -150,7 +150,7 @@ Judge the flats Shot against the note beside it: is the texture where the note s
   writes round 3's feedback
 </ToolCall>
 
-Round 3: **flats**, `rubble` is best, tagged Good. In your words: TODO(author), the note above. Is that right?
+Round 3: **flats**, `rubble` is best. In your words: TODO(author), the note above. Is that right?
 </Claude>
 
 <You>Yes. Keep rubble, the set's finished.</You>

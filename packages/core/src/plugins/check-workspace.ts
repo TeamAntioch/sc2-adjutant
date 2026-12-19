@@ -28,7 +28,8 @@ import { setPieceChecks } from "../cutscene/set-checks.js";
 import { EMPTY_COMPILE_RECORD } from "../domain/compile-record.js";
 import { loadMachineConfig } from "../host/machine-config.js";
 import { documentHeaderProblems, keptContentProblems, localDependencies, mapInfoHashProblems } from "../map/kept-checks.js";
-import { blueprintCues, generatingZones, hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { blueprintCues, generatingZones, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { ownSounds } from "../map/mission-conversation.js";
 import { seamProblems } from "../kept-terrain/generating-zones.js";
 import { readKeptGround } from "../kept-terrain/kept-ground.js";
@@ -44,8 +45,7 @@ import { loadTriggerScenes, timedTriggerScene, triggerSceneMusicChecks, triggerS
 import { triggerSceneChecks } from "../cutscene/trigger-scene-checks.js";
 import { readAuthoredTriggers } from "../triggers/blueprint-triggers.js";
 import { nativeCallFindings } from "../triggers/native-calls.js";
-import { librariesInReach } from "../mods/library-reach.js";
-import { DEFAULT_DEPENDENCIES } from "../map/write-document-info-xml.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import { modLineLengths, playedCutscenes, readModCinematics, readModSetCutscenes } from "../mods/mod-cinematics.js";
 import { dependedAssetMods } from "../mods/sound-sets.js";
 import { campaignModPackages, MOD_PACKAGE_EXTENSION, ModBlueprintError, modDir, readModBlueprint, readWorkspaceModWithBlueprint, sameModName, UnreadableModError, type WorkspaceMod } from "../mods/workspace-mods.js";
@@ -291,7 +291,7 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
         for (const dependency of dependencies.packed) {
           problems.push({ mission, file, message: `The dependency ${dependency} is a packed mod (an MPQ file), which can't be read, ${unread}: save it in the Editor as Components (an unpacked folder) to have them checked`, severity: "warning" });
         }
-        const conversion = hasKeptTerrain(result.blueprint) ? reference?.conversion : undefined;
+        const conversion = missionPackageMode(result.blueprint).conversation === "converted" ? reference?.conversion : undefined;
         const ownSoundsOf = script && conversion ? { ownSounds: ownSounds(script.script, conversion) } : {};
         for (const problem of await keptContentProblems({ mapDir, record, dependencies, ...(script ? { script: script.script } : {}), ...ownSoundsOf })) {
           problems.push({ mission, file: relative(problem.file), message: problem.message, ...(problem.severity ? { severity: problem.severity } : {}) });
@@ -304,7 +304,7 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
       const mapScript = path.join(mapDir, "MapScript.galaxy");
       if (existsSync(mapScript)) {
         try {
-          const libraries = await librariesInReach(workspace, result.blueprint.dependencies ?? DEFAULT_DEPENDENCIES);
+          const libraries = await missionLibraries(workspace, result.blueprint, await (campaignLibrary ??= workspaceLibrary(workspace, uiComponents)));
           for (const finding of nativeCallFindings(await readFile(mapScript, "utf8"), libraries)) {
             problems.push({ mission, file: relative(mapScript), path: `line ${finding.line}`, message: finding.source ? `In ${finding.source}: ${finding.message}` : finding.message, severity: "warning" });
           }

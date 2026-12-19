@@ -14,6 +14,9 @@
 // Kept References and holds keep working on a converted trigger: they name it by its element Id
 // and Galaxy name, which it keeps.
 //
+// The package's Triggers, TriggerStrings and MapScript are read through the map triggers model
+// (triggers/map-triggers.ts, ADR-0032): its items, element trees and Galaxy blocks.
+//
 // convertKeptTriggers is the pure part, over the package's files as text: the coverage script
 // (scripts/trigger-coverage.mjs) runs it over maps with no Workspace around them.
 
@@ -25,16 +28,14 @@ import { type BlueprintComment, type BlueprintCustomScript, BlueprintCustomScrip
 import { type GuiCall, type GuiStatement, type GuiVariable, heldIds, isComment, LIBRARY_ITEM_TYPES, MAP_GUI } from "../domain/library-interface.js";
 import { type GameLibrary, gameTriggerLibraries } from "../mods/library-galaxy.js";
 import { difference } from "../mods/equivalence.js";
-import { ElementWriter, mapElements, readMapComment, readMapItem, readMapFunctionWhole, readMapGlobal, readMapPreset, readMapTrigger, stringTable, UnconvertibleFunctionError } from "../mods/library-xml.js";
+import { ElementWriter, type mapElements, readMapComment, readMapItem, readMapFunctionWhole, readMapGlobal, readMapPreset, readMapTrigger, stringTable, UnconvertibleFunctionError } from "../mods/library-xml.js";
 import { type Workspace, parseMissionBlueprint } from "../plugins/workspace.js";
 import { type AuthoredFunction, type AuthoredItem, type AuthoredTrigger, type AuthoredTriggers, blueprintCustomScriptXml, blueprintElementFile, blueprintFunctionIds, blueprintFunctionOf, blueprintFunctionXml, blueprintPresetXml, blueprintRecordIds, blueprintRecordXml, blueprintReferenceProblems, blueprintTriggerIds, blueprintTriggerXml, customScriptGalaxy, folderXml, functionDeclaration, readAuthoredTriggers, unknownParts } from "../triggers/blueprint-triggers.js";
 import { KeptGalaxyRenderer, textValueKeys } from "../triggers/kept-trigger-galaxy.js";
-import { blockText, keptElementSpan } from "../triggers/splice-map-script.js";
-import { libraryItems, recordedItemKeys } from "../triggers/splice-triggers.js";
+import { MapTriggers, recordedItemKeys } from "../triggers/map-triggers.js";
 import { CORE_PRIMITIVES } from "../triggers/trigger-catalog.js";
-import { elementKey, readTriggersFile, triggerStringNames } from "../triggers/triggers-file.js";
-import { TRIGGER_STRINGS } from "./editor-changes.js";
-import { missionLibraries } from "./compile-mission.js";
+import { elementKey } from "../triggers/triggers-file.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import { missionMapPackage, readCompileRecord } from "./mission-package.js";
 
 export type ConvertMissionTriggersOptions = {
@@ -154,11 +155,19 @@ export const recordConversionContext = (entries: Parameters<typeof recordedItemK
  * above, writing nothing: each one that would, and each one left Kept with why. The Kept items of
  * the kinds that don't convert yet are listed apart.
  */
-export function convertKeptTriggers(
-  { triggers: xml, triggerStrings, script, gameStrings }: KeptPackageFiles,
+export function convertKeptTriggers({ triggers, triggerStrings, script, gameStrings }: KeptPackageFiles, context: KeptConversionContext = {}): KeptTriggerConversion {
+  return convertKept(MapTriggers.of({ triggers, script, strings: triggerStrings }), gameStrings, context);
+}
+
+/** convertKeptTriggers over the package's trigger files opened in the model, and each locale's GameStrings. */
+function convertKept(
+  model: MapTriggers,
+  gameStrings: ReadonlyMap<string, string>,
   { triggers: asked, libraries = gameTriggerLibraries(), compiled = new Set(), held = new Set(), authored = NO_AUTHORED, fileTaken = () => false }: KeptConversionContext = {},
 ): KeptTriggerConversion {
-  const strings = stringTable(triggerStrings);
+  const strings = model.stringTable();
+  const xml = model.triggers ?? "";
+  const script = model.script ?? "";
   const authoredFunctions = authored.functions ?? [];
 
   // The Kept items, in the package's order: every one filed in Root or a folder that no compile wrote and the Blueprint doesn't hold.
@@ -175,7 +184,7 @@ export function convertKeptTriggers(
     ...(authored.customScripts ?? []).map(({ file, item }) => ({ type: "CustomScript", file, id: item.id, name: item.name })),
   ];
   const owned = new Set(inBlueprint.map((each) => elementKey(each.type, each.id)));
-  const items = [...libraryItems(xml)]
+  const items = [...model.items()]
     .filter(([key]) => !compiled.has(key) && !owned.has(key))
     .map(([, item]) => ({ ...item, name: strings.get(`${item.type}/Name/${item.id}`) ?? item.id }));
   const kept = items.filter((item) => CONVERTIBLE.has(item.type));
@@ -208,9 +217,9 @@ export function convertKeptTriggers(
   const byName = (item: { readonly type: string; readonly name: string }): boolean => asked!.includes(item.name) && !kept.some((other) => other.name === item.name && rank(other.type) < rank(item.type));
   const chosen = asked ? kept.filter((item) => asked.includes(item.id) || byName(item)) : kept;
 
-  const elements = mapElements(xml);
-  const file = readTriggersFile(xml);
-  const names = triggerStringNames(triggerStrings);
+  const elements = model.nodes();
+  const file = model.file();
+  const names = model.names();
   const texts = textValueKeys(gameStrings.values());
   const renderer = new KeptGalaxyRenderer(file, names, { functions: CORE_PRIMITIVES.functions, presets: CORE_PRIMITIVES.presets }, texts, libraries);
   const keptTriggers = { triggers: xml, names, compiled };
@@ -243,7 +252,7 @@ export function convertKeptTriggers(
   /** The first of `blocks` (each its id in the script and the Galaxy written for it) the Editor's script lacks or has otherwise, as a refusal; undefined where it has each. */
   const galaxyProblem = (blocks: readonly (readonly [string, string])[]): string | undefined =>
     blocks.flatMap(([block, written]) => {
-      const saved = blockText(script, block);
+      const saved = model.scriptBlock(block);
       if (saved === undefined) return [`MapScript.galaxy has no ${block}: save the map in the Editor so it writes one, then convert it`];
       const differs = difference(`galaxy:MapScript.galaxy:${block}`, saved, written.replace(/\r?\n/g, eolOf(saved)));
       return differs ? [`its Galaxy would be written otherwise than the Editor's: ${differs}`] : [];
@@ -435,8 +444,8 @@ export function convertKeptTriggers(
       continue;
     }
     const name = renderer.variableGalaxyName(variable.id);
-    const savedDeclaration = blockText(script, `variable:${name}`);
-    const savedInitial = blockText(script, `variable-init:${name}`);
+    const savedDeclaration = model.scriptBlock(`variable:${name}`);
+    const savedInitial = model.scriptBlock(`variable-init:${name}`);
     const galaxyProblem =
       savedDeclaration === undefined
         ? `MapScript.galaxy has no variable:${name}: save the map in the Editor so it writes one, then convert it`
@@ -573,7 +582,7 @@ export function convertKeptTriggers(
     ];
     const galaxyProblem = blocks.flatMap(([block, written]) => {
       if (written === undefined) return [`the Galaxy written for ${name} has no signature to declare it by`];
-      const saved = blockText(script, block);
+      const saved = model.scriptBlock(block);
       if (saved === undefined) return [`MapScript.galaxy has no ${block}: save the map in the Editor so it writes one, then convert it`];
       const differs = difference(`galaxy:MapScript.galaxy:${block}`, saved, written.replace(/\r?\n/g, eolOf(saved)));
       return differs ? [`its Galaxy would be written otherwise than the Editor's: ${differs}`] : [];
@@ -622,12 +631,12 @@ export function convertKeptTriggers(
     }
     if (section !== "") {
       const name = renderer.triggerName(trigger.id);
-      const span = keptElementSpan(script, name);
-      if (!span) {
+      const saved = model.keptSection(name);
+      if (saved === undefined) {
         refuse(`MapScript.galaxy has no ${name}: save the map in the Editor so it writes one, then convert it`);
         continue;
       }
-      const galaxyDiffers = difference(`galaxy:MapScript.galaxy:trigger:${name}`, script.slice(span.start, span.end), section);
+      const galaxyDiffers = difference(`galaxy:MapScript.galaxy:trigger:${name}`, saved, section);
       if (galaxyDiffers) {
         refuse(`its Galaxy would be written otherwise than the Editor's: ${galaxyDiffers}`);
         continue;
@@ -691,20 +700,13 @@ export async function convertMissionTriggers(workspace: Workspace, blueprintPath
   const pkg = await missionMapPackage(blueprintPath);
   const record = await readCompileRecord(blueprintPath);
   if (!record) throw new Error(`${blueprintPath} has no compile record beside it: import the map with import_map, which writes an empty one`);
-  const triggersFile = path.join(pkg, "Triggers");
-  if (!existsSync(triggersFile)) throw new Error(`The Map Package ${pkg} has no Triggers, so no Kept trigger`);
-  const optional = async (file: string): Promise<string> => (existsSync(file) ? readFile(file, "utf8") : "");
-  const files: KeptPackageFiles = {
-    triggers: await readFile(triggersFile, "utf8"),
-    triggerStrings: await optional(path.join(pkg, ...TRIGGER_STRINGS.split("/"))),
-    script: await optional(path.join(pkg, "MapScript.galaxy")),
-    gameStrings: await gameStringsFiles(pkg),
-  };
+  const opened = await MapTriggers.openPackage(pkg);
+  if (opened.triggers === undefined) throw new Error(`The Map Package ${pkg} has no Triggers, so no Kept trigger`);
   const dir = path.dirname(blueprintPath);
   const listed = new Set((blueprint.triggers ?? []).map((each) => each.toLowerCase()));
-  const { converted: triggers, refused: refusedTriggers, functions, globals, comments, folders, presets, records, customScripts } = convertKeptTriggers(files, {
+  const { converted: triggers, refused: refusedTriggers, functions, globals, comments, folders, presets, records, customScripts } = convertKept(opened, await gameStringsFiles(pkg), {
     ...(asked ? { triggers: asked } : {}),
-    libraries: given ?? (await missionLibraries(workspace, blueprint.dependencies ?? [])),
+    libraries: given ?? (await missionLibraries(workspace, blueprint)),
     ...recordConversionContext(record.entries),
     authored: await readAuthoredTriggers(blueprint, blueprintPath),
     fileTaken: (file) => listed.has(file) || existsSync(path.join(dir, ...file.split("/"))),

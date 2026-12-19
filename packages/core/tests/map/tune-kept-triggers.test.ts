@@ -19,7 +19,7 @@ import { loadWorkspace, parseMissionBlueprint, type Workspace } from "../../src/
 import { readMissionScript } from "../../src/script/name-script.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { KeptGalaxyRenderer } from "../../src/triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import { elementOf, readTriggersFile, triggerStringNames } from "../../src/triggers/triggers-file.js";
 import type { Trigger, TriggerCall } from "../../src/triggers/trigger-model.js";
 import { mapScriptDrift } from "../../src/triggers/map-script-drift.js";

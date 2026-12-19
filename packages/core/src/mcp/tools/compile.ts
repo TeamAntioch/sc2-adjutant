@@ -6,8 +6,10 @@ import { z } from "zod";
 
 import { readMeleeMapBlueprint, writeMeleeMap } from "../../map/compile-melee-map.js";
 import { formatMeleeReport } from "../../map/melee-checks.js";
-import { buildTestMap, readTestMapSpec } from "../../map/build-test-map.js";
+import { buildTestMap, clipFiles, describeClipMap, readTestMapSpec } from "../../map/build-test-map.js";
 import { compileMission, describePlaceholders } from "../../map/compile-mission.js";
+import { EditorOpenError } from "../../map/editor-refresh.js";
+import { withPackageLock } from "../../map/package-lock.js";
 import { importMap } from "../../map/import-map.js";
 import { MOD_KINDS } from "../../domain/mod-blueprint.js";
 import { formatPlaceholder } from "../../mods/asset-sources.js";
@@ -27,22 +29,21 @@ import { formatKeptReport, KEPT_COMPONENTS, keptReport } from "../../mods/kept-r
 import { formatProposedRemovals, proposeRemovals } from "../../mods/removals.js";
 import { readWorkspaceMod } from "../../mods/workspace-mods.js";
 import { missionMapPackage } from "../../map/mission-package.js";
-import { missionBlueprintPath, parseMissionBlueprint, readRawBlueprint } from "../../plugins/workspace.js";
+import { missionBlueprintPath } from "../../plugins/workspace.js";
 import { hostContext } from "../../host/machine-config.js";
 import { editorDecisions } from "../../map/editor-changes.js";
 import { realPathOf } from "../../util/inside.js";
 import { MissionSchema, plain } from "./schemas.js";
 import { stageHint, insideWorkspace, defaultOutputDir, oneAtATime, readingMapToEdit } from "./mission-files.js";
-import { formatRunLogReport, reportRunLogs } from "../../host/game-run-report.js";
-import { closeForRefresh, describeHandoff, editorHasOpen, reopenMap, TEST_BUDGET_SECONDS, TEST_MIN_SECONDS, testInGame } from "./editor-handoff.js";
-import { hasKeptTerrain } from "../../domain/mission-blueprint.js";
-import { buildLayoutModel } from "../../layout/layout-model.js";
-import { routeTestResults } from "../../layout/route-checks.js";
+import { formatRunLogReport } from "../../host/game-run-report.js";
+import { closeAndAskAgain, describeHandoff, editorHasOpen, editorOpenText } from "./editor-handoff.js";
+import { secondsLeft, testInGame } from "../../map/test-in-game.js";
+import { combatResults, testMission } from "../../map/test-mission.js";
 import { type CallContext } from "../call-context.js";
-import { BANK_FIXTURES_FOLDER, missionBankFixture } from "../../capture/bank-fixtures.js";
+import { BANK_FIXTURES_FOLDER } from "../../capture/bank-fixtures.js";
 import { fixtureBanks, saveBanksAsFixture, unrestoredFixtureRun } from "../../capture/bank-snapshots.js";
-import { bankReport } from "./bank-report.js";
-import { type CombatManifest, combatBounds, combatCopyPath, formatCombatResults, judgeCombats, makeCombatTestCopy, placeCombats, readCombatBank, readCombatManifest } from "../../capture/combat-tests.js";
+import { bankReport } from "../../capture/bank-report.js";
+import { formatCombatResults } from "../../map/combat-tests.js";
 import { ADDITIVE, DESTRUCTIVE, READ_ONLY, toolGroup } from "./tool-group.js";
 
 const LineChangeSchema = z.object({ line: z.string(), kept: z.string(), script: z.string() });
@@ -100,9 +101,6 @@ const DECISION_INPUTS = {
   discardAll: z.boolean().optional().describe("Discard every change the compile lists (an entry in keep still stays)"),
 };
 
-/** A combat test's places that can't be used, as a refusal's reason. */
-const placingProblems = (problems: readonly string[]): string => `a combat test can't be placed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`;
-
 /** The tools registerCompileTools can register, the compile group. */
 export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "build_test_map", "combat_results", "bank_changes", "save_bank_fixture"] as const;
 
@@ -140,32 +138,19 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const workspace = await ctx.workspace();
       const blueprintPath = await missionBlueprintPath(workspace, mission);
       const target = outputDir ? await insideWorkspace(workspace.root, outputDir) : await missionMapPackage(blueprintPath);
-      let closed = false;
-      if (refresh) {
-        const refreshed = await closeForRefresh(ctx.host, target, "compile_map");
-        if (refreshed.fail) return ctx.fail(refreshed.fail);
-        closed = refreshed.closed;
-      }
-      // Checked before the compile, which would rewrite the map under the Editor.
-      const open = await editorHasOpen(ctx.host, target, "compile_map", "Not compiled");
-      // Nothing was compiled, so a map the refresh closed goes back as it was.
-      if (open) return ctx.fail(closed ? `${open.text}\n${await reopenMap(ctx.host, target, false)}` : open.text);
+      // compileMission holds the package's lock, which queues this call behind any other writer, and makes the Editor checks inside it.
       let compiled;
       try {
-        const compile = () => compileMission(workspace, blueprintPath, target, { host: ctx.host, decisions: editorDecisions(choices), ...(copy ? { copy } : {}) });
-        // A copy is taken from the committed package, so it waits for any compile into that too.
-        const committed = copy ? await realPathOf(await missionMapPackage(blueprintPath)) : undefined;
-        compiled = await oneAtATime(await realPathOf(target), committed ? () => oneAtATime(committed, compile) : compile);
+        compiled = await compileMission(workspace, blueprintPath, target, { host: ctx.host, decisions: editorDecisions(choices), ...(copy ? { copy } : {}), ...(refresh ? { refresh } : {}) });
       } catch (error) {
-        // A compile that stops writes nothing: the author's map goes back as it was.
-        if (closed) await reopenMap(ctx.host, target);
+        if (error instanceof EditorOpenError) return ctx.fail(editorOpenText(error, "compile_map"));
         throw error;
       }
-      const { blueprint, warnings, placeholders } = compiled;
+      const { blueprint, warnings, placeholders, reopened } = compiled;
       const voices = describePlaceholders(placeholders);
       const lines = [
         `Compiled ${blueprint.title} to ${target}`,
-        ...(closed ? [await reopenMap(ctx.host, target)] : []),
+        ...(reopened ? [reopened] : []),
         ...(voices ? [voices] : []),
         ...warnings.map((warning) => `Warning: ${warning}`),
         await stageHint(blueprintPath),
@@ -601,7 +586,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       const blueprintPath = path.resolve(root, blueprintFile);
       const blueprint = await readMeleeMapBlueprint(blueprintPath);
       const target = outputDir ? path.resolve(root, outputDir) : await defaultOutputDir(blueprintPath, blueprint.id);
-      const { warnings, report } = await oneAtATime(await realPathOf(target), () => writeMeleeMap(blueprint, target));
+      const { warnings, report } = await withPackageLock(target, () => writeMeleeMap(blueprint, target));
       const lines = [`Compiled the melee map ${blueprint.title} to ${target}`, ...warnings.map((warning) => `Warning: ${warning}`), "", formatMeleeReport(report)];
       return ctx.reply(lines.join("\n"), { outputDir: target, warnings, report: { ...report, distances: { ...report.distances } } });
     },
@@ -638,107 +623,43 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         previousRunLogs: z.unknown().optional(),
       },
     },
-    async ({ mission, combats: fightCombats, ...choices }) => {
+    async ({ mission, combats, ...choices }) => {
       const workspace = await ctx.workspace();
       const blueprintPath = await missionBlueprintPath(workspace, mission);
-      const mapPath = await missionMapPackage(blueprintPath);
-      // Checked before the compile, which would rewrite the map under the Editor.
-      const open = await editorHasOpen(ctx.host, mapPath, "test_mission", "Not compiled");
-      if (open) return ctx.fail(open.text, { mapPath, automated: [], steps: open.steps });
-      const raw = await readRawBlueprint(blueprintPath);
-      if (fightCombats) {
-        const declared = (raw.tests as { combats?: unknown[] } | undefined)?.combats ?? [];
-        if (declared.length === 0) return ctx.fail("The Blueprint declares no combat tests (tests.combats). Not compiled; nothing was played", { mapPath, automated: [], steps: [] });
-        if (!ctx.host.has("game.banksDir")) {
-          return ctx.fail("Combat tests save their results to a bank in the game's Banks folder, which this machine's Host Adapter can't name (game.banksDir), so they couldn't be read back. Not compiled; nothing was played", { mapPath, automated: [], steps: [] });
-        }
-        // The copy is rewritten too, which the Editor may have open from the last combat run.
-        const openCopy = await editorHasOpen(ctx.host, combatCopyPath(path.dirname(blueprintPath), mapPath), "test_mission", "Not compiled");
-        if (openCopy) return ctx.fail(openCopy.text, { mapPath, automated: [], steps: openCopy.steps });
-        // The sides' unit types and places, checked before anything is compiled: the Blueprint's
-        // own checks name an unknown type or place, and the places must be in the playable area.
-        try {
-          const parsed = await parseMissionBlueprint(workspace, blueprintPath);
-          const { problems } = placeCombats(parsed, parsed.tests?.combats ?? [], await combatBounds(parsed, mapPath));
-          if (problems.length > 0) throw new Error(placingProblems(problems));
-        } catch (error) {
-          return ctx.fail(`Not compiled; nothing was played: ${error instanceof Error ? error.message : String(error)}`, { mapPath, automated: [], steps: [] });
-        }
+      const tested = await testMission(workspace, blueprintPath, { host: ctx.host, ...(combats ? { combats } : {}), decisions: editorDecisions(choices) });
+      if ("refused" in tested) {
+        const steps = tested.editorOpen ? closeAndAskAgain("test_mission") : [];
+        return ctx.fail([tested.refused, ...describeHandoff({ automated: [], steps })].join("\n"), { mapPath: tested.mapPath, automated: [], steps });
       }
-      // The Mission's bank fixture, read before anything is compiled or the banks are touched. A
-      // combat run plays on none: its triggers read no bank.
-      let fixture;
-      try {
-        fixture = fightCombats ? undefined : await missionBankFixture(workspace.root, blueprintPath, raw.bankFixture as string | undefined);
-        if (fixture && !(ctx.host.has("editor.testDocument") && ctx.host.has("editor.captureTour") && ctx.host.has("game.banksDir"))) {
-          throw new Error(`The Mission names the bank fixture ${fixture.name}, which needs this machine's Host Adapter to run Test Document through the Editor Broker and name the game's Banks folder (editor.testDocument, editor.captureTour, game.banksDir). Not compiled; nothing was played`);
-        }
-      } catch (error) {
-        return ctx.fail(error instanceof Error ? error.message : String(error), { mapPath, automated: [], steps: [] });
-      }
-      // What the last test game did to the Banks folder, before this one's snapshot makes it the baseline.
-      const earlierBanks = (await bankReport(ctx.host)).lines;
-      const started = Date.now();
-      // With combats, the game runs a test copy whose triggers are the combats' (ADR-0029), made
-      // from the package under the same lock as the compile, so no other compile lands between.
-      const { blueprint, warnings, placeholders, combat } = await oneAtATime(await realPathOf(mapPath), async () => {
-        const compiled = await compileMission(workspace, blueprintPath, mapPath, { host: ctx.host, decisions: editorDecisions(choices) });
-        if (!fightCombats) return { ...compiled, combat: undefined };
-        try {
-          const combats = compiled.blueprint.tests?.combats ?? [];
-          const { placed, problems } = placeCombats(compiled.blueprint, combats, await combatBounds(compiled.blueprint, mapPath));
-          if (problems.length > 0) throw new Error(placingProblems(problems));
-          return { ...compiled, combat: await makeCombatTestCopy(mapPath, path.dirname(blueprintPath), combats, placed) };
-        } catch (error) {
-          return { ...compiled, combat: { error: error instanceof Error ? error.message : String(error) } };
-        }
-      });
-      if (combat && "error" in combat) return ctx.fail(`Compiled ${blueprint.title} to ${mapPath}, but nothing was played: ${combat.error}`, { mapPath, automated: [], steps: [] });
-      const combatCopy: CombatManifest | undefined = combat?.manifest;
-      const combatWarnings: string[] = combat?.warnings ?? [];
-      // What is left of the request's time after the compile and its voice lines, for the Editor and the game.
-      const seconds = Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000));
-      const handoff = combatCopy
-        ? await testInGame(ctx.host, combatCopy.copy, seconds, undefined, "Watch the fights if you like: they run by themselves, one after another, and combat_results reads each back as it ends. Quit the game once they're done.")
-        : await testInGame(ctx.host, mapPath, seconds, fixture);
-      // This run's game writes its logs when the author quits it, so what can be read now is the last Test Document run that quit.
-      const previous = !ctx.host.has("game.logsFolder") ? undefined : await reportRunLogs({ host: ctx.host, workspaceRoot: workspace.root, missionDir: path.dirname(blueprintPath), selection: { before: new Date(started), parameters: ["EditorTest.SC2Map"], latest: true } }).catch((error: unknown) => ({
-        folder: "",
-        sessions: [],
-        stale: [],
-        note: `couldn't read the game's logs: ${(error as Error).message}`,
-      }));
+      const { mapPath, blueprint, warnings, placeholders, earlierBanks, routeTests, routeTestsSkipped, combat, handoff, previousRunLogs } = tested;
       const voices = describePlaceholders(placeholders);
-      const declared = blueprint.tests?.routes.length ?? 0;
-      const kept = declared > 0 && hasKeptTerrain(blueprint);
-      const routeTests = declared > 0 && !kept ? routeTestResults(buildLayoutModel(blueprint)) : [];
       const lines = [
         ...(earlierBanks.length > 0 ? [...earlierBanks, ""] : []),
         `Compiled ${blueprint.title} to ${mapPath}`,
         ...warnings.map((warning) => `Warning: ${warning}`),
         ...(voices ? [voices] : []),
-        ...(kept ? ["Route tests not run: the Mission has Kept terrain, which they don't read yet."] : []),
+        ...(routeTestsSkipped ? ["Route tests not run: the Mission has Kept terrain, which they don't read yet."] : []),
         ...(routeTests.length > 0
           ? [`Route tests (static, from the terrain; not read back from the game): ${routeTests.filter((test) => test.passed).length} of ${routeTests.length} passed`, ...routeTests.map((test) => `  ${test.passed ? "pass" : "FAIL"} ${test.message}`)]
           : []),
-        ...(combatCopy
+        ...(combat
           ? [
-              `Combat tests: ${combatCopy.combats.length} combat${combatCopy.combats.length === 1 ? "" : "s"} (${combatCopy.combats.map((combat) => combat.id).join(", ")}) written into a test copy, ${combatCopy.copy}; the Mission's own package doesn't hold them. The game below runs the copy, not the Mission. Call combat_results to read each fight back as it ends.`,
-              ...combatWarnings.map((warning) => `Warning: ${warning}`),
-              ...((raw.bankFixture as string | undefined) !== undefined ? [`The copy plays on the author's own banks, not the bank fixture ${raw.bankFixture as string}: its triggers read no bank.`] : []),
+              `Combat tests: ${combat.manifest.combats.length} combat${combat.manifest.combats.length === 1 ? "" : "s"} (${combat.manifest.combats.map((each) => each.id).join(", ")}) written into a test copy, ${combat.manifest.copy}; the Mission's own package doesn't hold them. The game below runs the copy, not the Mission. Call combat_results to read each fight back as it ends.`,
+              ...combat.warnings.map((warning) => `Warning: ${warning}`),
+              ...(combat.unusedBankFixture !== undefined ? [`The copy plays on the author's own banks, not the bank fixture ${combat.unusedBankFixture}: its triggers read no bank.`] : []),
             ]
           : []),
         ...describeHandoff(handoff),
-        ...(previous ? formatRunLogReport(previous, "Game logs of the last Test Document run that has quit (not this run's: the game writes its logs when it quits, and a Test Document's map is always EditorTest, so it may be another Mission's)") : []),
+        ...(previousRunLogs ? formatRunLogReport(previousRunLogs, "Game logs of the last Test Document run that has quit (not this run's: the game writes its logs when it quits, and a Test Document's map is always EditorTest, so it may be another Mission's)") : []),
         await stageHint(blueprintPath),
       ];
       return ctx.reply(lines.join("\n"), {
         mapPath,
         automated: handoff.automated,
         steps: handoff.steps,
-        routeTests,
-        ...(combatCopy ? { combatTests: { copy: combatCopy.copy, combats: combatCopy.combats.map((combat) => combat.id) } } : {}),
-        ...(previous ? { previousRunLogs: previous } : {}),
+        routeTests: [...routeTests],
+        ...(combat ? { combatTests: { copy: combat.manifest.copy, combats: combat.manifest.combats.map((each) => each.id) } } : {}),
+        ...(previousRunLogs ? { previousRunLogs } : {}),
       });
     },
   );
@@ -749,12 +670,21 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Build a test map with a Debug Menu",
       annotations: DESTRUCTIVE,
       description:
-        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }] }. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
+        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }], clips (optional, things to film): [{ label, description, setup (Galaxy statements run before the clip, not filmed), run (Galaxy statements) or button (a button's label, to run what it runs), seconds (how long the clip runs, in real time), camera ({ point: [x, y] or unit (a unit type id, followed), distance, pitch, yaw }; left out, the camera stays) }] }. With clips it also writes a clip copy beside the test map, <Name>-clips.SC2Map, whose Clip Run hides the Debug Menu and plays the clips in turn for a capture to film (saving bank ClipRun's mark and stop, the clip's number, before each, and stop -1 after the last), and their list, <Name>-clips.json; the test map itself plays as usual. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. A map the Editor has open is refused where the Host Adapter can tell.",
       inputSchema: {
         spec: z.string().min(1).describe("The spec file, inside the Workspace"),
         play: z.boolean().optional().describe("Run Test Document on the map once it's built"),
       },
-      outputSchema: { map: z.string(), buttons: z.number(), warnings: z.array(z.string()), automated: z.array(z.string()), steps: z.array(z.string()) },
+      outputSchema: {
+        map: z.string(),
+        buttons: z.number(),
+        clips: z.number(),
+        clipMap: z.string().optional(),
+        clipList: z.string().optional(),
+        warnings: z.array(z.string()),
+        automated: z.array(z.string()),
+        steps: z.array(z.string()),
+      },
     },
     async ({ spec, play }) => {
       const started = Date.now();
@@ -763,16 +693,31 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       for (const [what, file] of [["The map", plan.map], ["The base map", plan.base], ["The script", plan.script]] as const) {
         if (file !== undefined) await insideWorkspace(root, file, what, "inside");
       }
-      const open = await editorHasOpen(ctx.host, plan.map, "build_test_map", "Not built");
-      if (open) return ctx.fail(open.text);
-      const key = await realPathOf(plan.map);
-      const build = () => oneAtATime(key, () => buildTestMap(plan));
-      const { map, buttons, warnings } = await (plan.base !== undefined ? oneAtATime(await realPathOf(plan.base), build) : build());
+      // The clip copy is replaced or removed by every build, so it can't be open either.
+      for (const target of [plan.map, clipFiles(plan.map).map]) {
+        const open = await editorHasOpen(ctx.host, target, "build_test_map", "Not built");
+        if (open) return ctx.fail(open.text);
+      }
+      // The test map and its clip copy are written holding their locks, as compile_map writes a package, so
+      // the two wait for each other. The base is read holding its lock, so not while a compile or a Kept
+      // edit writes it; it is taken first, as a compile into a copy takes the committed package's first.
+      const build = () => withPackageLock(plan.map, () => withPackageLock(clipFiles(plan.map).map, () => buildTestMap(plan)));
+      const built = await (plan.base !== undefined ? withPackageLock(plan.base, build) : build());
+      const { map, buttons, clips, warnings } = built;
       const handoff = play
-        ? await testInGame(ctx.host, map, Math.max(TEST_MIN_SECONDS, TEST_BUDGET_SECONDS - Math.ceil((Date.now() - started) / 1000)), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")
+        ? await testInGame(ctx.host, map, secondsLeft(started), undefined, "Press the Debug Menu's buttons (hover over one to see what it does), then quit the game and say what you saw.")
         : { automated: [], steps: [] };
-      const lines = [`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`, ...warnings.map((warning) => `Warning: ${warning}`), ...describeHandoff(handoff)];
-      return ctx.reply(lines.join("\n"), { map, buttons, warnings: [...warnings], automated: [...handoff.automated], steps: [...handoff.steps] });
+      const lines = [`Wrote ${map}, with a Debug Menu of ${buttons} button${buttons === 1 ? "" : "s"}`, ...describeClipMap(built), ...warnings.map((warning) => `Warning: ${warning}`), ...describeHandoff(handoff)];
+      return ctx.reply(lines.join("\n"), {
+        map,
+        buttons,
+        clips,
+        ...(built.clipMap !== undefined ? { clipMap: built.clipMap } : {}),
+        ...(built.clipList !== undefined ? { clipList: built.clipList } : {}),
+        warnings: [...warnings],
+        automated: [...handoff.automated],
+        steps: [...handoff.steps],
+      });
     },
   );
 
@@ -803,24 +748,24 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
     },
     async ({ mission }) => {
       const workspace = await ctx.workspace();
-      const blueprintPath = await missionBlueprintPath(workspace, mission);
-      const manifest = await readCombatManifest(path.dirname(blueprintPath));
-      if (!manifest) return ctx.fail("This Mission has no combat test copy yet: call test_mission with combats first.", { complete: false, combats: [] });
-      if (!ctx.host.has("game.banksDir")) return ctx.fail("This machine's Host Adapter can't name the game's Banks folder (game.banksDir), where the combat tests save their results.", { copy: manifest.copy, complete: false, combats: [] });
-      let bank;
-      try {
-        bank = await readCombatBank(await ctx.host.run("game.banksDir", {}));
-      } catch (error) {
-        return ctx.fail(`Couldn't read the combat tests' bank: ${error instanceof Error ? error.message : String(error)}`, { copy: manifest.copy, complete: false, combats: [] });
+      const results = await combatResults(await missionBlueprintPath(workspace, mission), ctx.host);
+      if ("refused" in results) {
+        switch (results.refused) {
+          case "no-copy":
+            return ctx.fail("This Mission has no combat test copy yet: call test_mission with combats first.", { complete: false, combats: [] });
+          case "no-banks-dir":
+            return ctx.fail("This machine's Host Adapter can't name the game's Banks folder (game.banksDir), where the combat tests save their results.", { copy: results.copy, complete: false, combats: [] });
+          case "unreadable-bank":
+            return ctx.fail(`Couldn't read the combat tests' bank: ${results.error}`, { copy: results.copy, complete: false, combats: [] });
+        }
       }
-      const combats = judgeCombats(manifest, bank?.sections);
-      const complete = combats.every((combat) => combat.status === "passed" || combat.status === "failed");
+      const { copy, createdAt, bank, complete, combats } = results;
       const lines = [
         ...formatCombatResults(combats),
-        bank ? `Read from ${bank.file}, for the test copy made ${manifest.createdAt}.` : `No results bank in the game's Banks folder yet: the test game hasn't finished a fight of the copy made ${manifest.createdAt}.`,
+        bank ? `Read from ${bank}, for the test copy made ${createdAt}.` : `No results bank in the game's Banks folder yet: the test game hasn't finished a fight of the copy made ${createdAt}.`,
         ...(complete ? [] : ["Some fights are still to come: ask again once the game has fought them."]),
       ];
-      return ctx.reply(lines.join("\n"), { copy: manifest.copy, complete, combats });
+      return ctx.reply(lines.join("\n"), { copy, complete, combats });
     },
   );
 

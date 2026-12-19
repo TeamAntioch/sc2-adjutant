@@ -19,7 +19,10 @@
 // library out of reach (VCMI, which the data doesn't hold), to a mod library's function its
 // interface doesn't list (its custom script may define it), to a library's init function and to
 // one the script defines is left alone; so is every name a script the map script includes could
-// define. Not a Galaxy compiler: names and argument counts only, from a token scan.
+// define. A call into a library in reach that is refused (the Campaign Mod's, from a map that doesn't
+// load it; a mod's that can't be read, or whose id another mod's library has) is reported with why,
+// once per library. Not a Galaxy
+// compiler: names and argument counts only, from a token scan.
 import { type GameLibrary, gameTriggerLibraries, libraryFunctionName } from "../mods/library-galaxy.js";
 
 /** A call the check reports: its line in the script, the trigger or function it is in, and what is wrong. */
@@ -241,8 +244,9 @@ function sourceOf(header: string | undefined, fn: string): string {
 
 /**
  * Every call in `script` (a whole MapScript.galaxy) to a native or a library function given a
- * number of arguments it doesn't take, and every name called that nothing in reach defines, once,
- * where it is first called. `libraries` are those in reach of the map; the game's when not given.
+ * number of arguments it doesn't take, every name called that nothing in reach defines, once,
+ * where it is first called, and the first call into each refused library. `libraries` are those
+ * in reach of the map; the game's when not given.
  */
 export function nativeCallFindings(script: string, libraries: Readonly<Record<string, GameLibrary>> = gameTriggerLibraries()): NativeCallFinding[] {
   const { calls, defined, includes } = scan(script);
@@ -268,8 +272,17 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
 
   const findings: { readonly at: number; readonly finding: NativeCallFinding }[] = [];
   const unknown = new Map<string, ScannedCall[]>();
+  const refused = new Set<string>();
   for (const call of calls) {
     if (defined.has(call.name) || uncounted.has(call.name)) continue;
+    const library = /^lib([A-Za-z0-9]+)_(.*)$/.exec(call.name);
+    const into = library?.[1];
+    const why = into !== undefined && Object.hasOwn(libraries, into) ? libraries[into]!.refused : undefined;
+    if (into !== undefined && why !== undefined) {
+      if (!refused.has(into)) findings.push({ at: call.at, finding: { ...where(call), message: `${call.name} calls into the library ${into}, but ${why}` } });
+      refused.add(into);
+      continue;
+    }
     const known = arities.get(call.name);
     if (known) {
       if (!known.has(call.args)) {
@@ -278,7 +291,6 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
       }
       continue;
     }
-    const library = /^lib([A-Za-z0-9]+)_(.*)$/.exec(call.name);
     // A library's init function, one out of reach, and a mod library's own Galaxy are left alone.
     if (library && (library[2] === "InitLib" || !Object.hasOwn(game, library[1]!) || !Object.hasOwn(libraries, library[1]!))) continue;
     if (unseen) continue;

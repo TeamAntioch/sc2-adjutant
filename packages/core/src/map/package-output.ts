@@ -5,7 +5,7 @@
 // each file byte for byte as it was: objects in Objects, regions in Regions and keys of the
 // localized strings files. Triggers and MapScript.galaxy are spliced when the package has Kept
 // triggers: the compile's own triggers, variables and Galaxy blocks go in beside the Editor's,
-// which stay byte for byte (splice-triggers.ts, splice-map-script.ts). Every other file is written
+// which stay byte for byte, saved through the map triggers model (triggers/map-triggers.ts). Every other file is written
 // whole, and a recorded file the compile no longer writes is removed. A GameData catalog file is
 // merged by entry (a mod's, src/mods/compile-mod.ts): its Compiled entries replaced where they
 // stand, every Kept entry, comment and line as it was. Nothing touches the disk until every merge
@@ -19,19 +19,15 @@ import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { PLAY_SCRIPT_ID } from "../cutscene/compile-cutscene.js";
 import { type CompileRecord, type CompileRecordEntry, entryName, fingerprint, type KeptEntry } from "../domain/compile-record.js";
 import { type Removal, removalOfLine } from "../domain/mod-blueprint.js";
 import { LIBRARY_ITEM_TYPES } from "../domain/library-interface.js";
 import { libraryStringKey } from "../mods/library-xml.js";
 import { editorGlobalName, editorTriggerName, galaxyIdentifier } from "../triggers/trigger-model.js";
 import { packageModes } from "../util/package-file-mode.js";
-import { withoutCustomScriptInMapScript } from "../triggers/custom-script.js";
-import { editorForm, scriptBlocks, sharedBlocks, spliceMapScript } from "../triggers/splice-map-script.js";
-import { isSplicedKind, itemKind, keptItems, recordedItemKey, recordedItemKeys, spliceTriggers, triggerItems, triggerItemTexts, type TriggersScope } from "../triggers/splice-triggers.js";
+import { editorForm, isSplicedKind, MapTriggers, type SaveContext, TriggerElements, type TriggersScope } from "../triggers/map-triggers.js";
 import { DERIVED_TERRAIN_FILES, type EditorChange, type EditorDecisions, EditorChangesError, editorChanges, editorDecision, keptEntryOf, TRIGGER_STRINGS, triggerStringName } from "./editor-changes.js";
 import { catalogEntries } from "./catalog-entries.js";
-import { triggerTreeScriptNames } from "./kept-references.js";
 import { withPackageLock } from "./package-lock.js";
 import { onlyStockWater, WATER_DATA } from "./write-water.js";
 import { type Element, objectElements, regionElements, stringLines } from "./package-elements.js";
@@ -39,9 +35,6 @@ import { rootChildren, xmlWellFormedError } from "../util/xml.js";
 
 /** What a compiled file is called until it is renamed over the old one. */
 const COMPILE_PENDING = ".compile-pending";
-
-/** compile_cutscene's play-from-start script, by its element key: the compile drops it as its own. */
-const PLAY_SCRIPT_KEY = recordedItemKey({ kind: "custom-script", id: PLAY_SCRIPT_ID });
 
 /** How a file's content is merged with the package's copy. */
 export type PackageFileKind = "file" | "objects" | "regions" | "strings" | "triggers" | "mapscript" | "catalog" | "version" | "components" | "kept-components" | "generated";
@@ -77,7 +70,6 @@ export class PackageOutput {
   private readonly files = new Map<string, { content: PackageContent; kind: PackageFileKind }>();
   private recordedFiles: ReadonlySet<string>;
   private readonly kept = new Set<string>();
-  private splicingTriggers: Promise<boolean> | undefined;
   /** The last compile's record less what the author has kept: what this compile replaces. */
   private previous: CompileRecord | undefined;
   /** Compiled Content the author kept (compile-map --keep), by entry name: Kept, and not written while the Blueprint declares it. */
@@ -85,8 +77,8 @@ export class PackageOutput {
   private keptNames = new Set<string>();
   /** The Galaxy names (gt_, gv_) of kept triggers and globals. */
   private keptScript = new Set<string>();
-  /** The spliced Triggers, once merged: MapScript.galaxy's splice places its blocks by its tree. */
-  private splicedTriggers: string | undefined;
+  /** The package's triggers model (triggers/map-triggers.ts), which saves Triggers and MapScript.galaxy: the compile's, or one opened from the package. */
+  private triggers: MapTriggers | undefined;
   /** Kept entries the Blueprint still declares, found by finish: each a declaration now unused. */
   unusedKept: readonly KeptEntry[] = [];
   /** Kept files the compile writes into cell by cell (a generating Zone's terrain), with their record entries. */
@@ -107,8 +99,6 @@ export class PackageOutput {
   private readonly extraEntries: CompileRecordEntry[] = [];
   /** Kept objects the Blueprint has taken over (an adopted doodad Anchor's editorId), by Id: written over where they stand. */
   private readonly adopted = new Set<string>();
-  /** Triggers items written where the package has them (a Mission Blueprint's own elements), by element key. */
-  private readonly placed = new Set<string>();
 
   private readonly root: string;
   /** The last compile's record; undefined for a first compile, which writes every file whole. */
@@ -153,22 +143,50 @@ export class PackageOutput {
   }
 
   /**
-   * Triggers items, by element key, that the splice writes where the package has them, their Root
-   * lines and elements in place, rather than at the ends (a Mission Blueprint's own elements,
-   * ADR-0026): one converted from Kept stays where the Editor had it.
+   * Saves Triggers and MapScript.galaxy through `triggers`, the compile's triggers model: the
+   * compile's own elements, written to them, spliced in beside the Kept ones (the Blueprint's where
+   * the package has them, one converted from Kept where the Editor had it), and the Kept triggers a
+   * hold switched off written in place, merged with the compile's when it writes any (ADR-0014).
    */
-  placeTriggers(keys: Iterable<string>): void {
-    for (const key of keys) this.placed.add(key);
+  useTriggers(triggers: MapTriggers): void {
+    this.triggers = triggers;
+    const held = triggers.heldFiles();
+    if (held) {
+      this.amendKept("Triggers", () => held.triggers, { merged: true });
+      this.amendKept("MapScript.galaxy", () => held.script, { merged: true });
+    }
   }
 
-  /** What is queued at `file`, and how it merges: undefined when nothing is (or the file is kept). */
-  queued(file: string): { readonly content: PackageContent; readonly kind: PackageFileKind } | undefined {
-    return this.files.get(file);
+  /** The triggers model that saves Triggers and MapScript.galaxy: the compile's, else one of the package's (a mod's library, or a compile that writes no triggers now). */
+  private mapTriggers(): MapTriggers {
+    return (this.triggers ??= MapTriggers.of({}, this.triggersScope));
   }
 
-  /** The files queued so far, by their path in the package. */
-  queuedFiles(): string[] {
-    return [...this.files.keys()];
+  /** What the triggers model saves against: the record as decided, what the author kept, and how a whole file and a converted part are written. */
+  private saveContext(): SaveContext {
+    return {
+      previous: this.previous,
+      kept: this.keptEntries,
+      keptScript: this.keptScript,
+      keptFile: (file) => this.keptHere({ kind: "file", path: file }),
+      recordedFile: (file) => this.recordedFile(file),
+      existing: (file) => this.existing(file),
+      whole: async (file, content, overwrite) => {
+        const written = await this.whole(file, content, overwrite);
+        return { content: written.content as string | undefined, entries: written.entries };
+      },
+      convert: this.replaceKept ? (name, kept, compiled) => this.convert(name, kept, compiled) : undefined,
+      convertsKept: (name) => this.convertsKept(name),
+      treeStrings: () => this.treeStrings(),
+    };
+  }
+
+  /** TriggerStrings to name the spliced Triggers' items by: the compile's, then the package's, enUS first and then each other locale, where the Editor writes a new item's name when it is set to that language. */
+  private async treeStrings(): Promise<string[]> {
+    const fresh = this.files.get(TRIGGER_STRINGS)?.content;
+    const locales = existsSync(this.full("")) ? (await readdir(this.full(""))).filter((name) => name.endsWith(".SC2Data") && name !== "Base.SC2Data").sort() : [];
+    const files = [TRIGGER_STRINGS, ...locales.map((locale) => `${locale}/LocalizedData/TriggerStrings.txt`).filter((file) => file !== TRIGGER_STRINGS)];
+    return [typeof fresh === "string" ? fresh : "", ...(await Promise.all(files.map(async (file) => (await this.existing(file)) ?? "")))];
   }
 
   /** Queues `content` at `file` (a path inside the package, forward slashes), merged as `kind` says. */
@@ -453,7 +471,7 @@ export class PackageOutput {
       if (kind === "objects") for (const element of objectElements(content)) names.add(`object:${element.key}`);
       else if (kind === "regions") for (const element of regionElements(content)) names.add(`region:${element.key}`);
       else if (kind === "strings") for (const line of stringLines(content).lines) names.add(`string:${file}:${line.key}`);
-      else if (kind === "triggers") for (const item of triggerItems(content, this.triggersScope)) names.add(`${item.kind}:${item.id}`);
+      else if (kind === "triggers") for (const item of TriggerElements.parse(content).compiledItems(this.triggersScope)) names.add(`${item.kind}:${item.id}`);
       else if (kind === "catalog") for (const entry of catalogEntries(content)) names.add(`catalog-entry:${file}:${entry.key}`);
       else names.add(`file:${file}`);
     }
@@ -495,37 +513,6 @@ export class PackageOutput {
     return [...out].map(([file, kind]) => (kind ? { path: file, merged: kind } : { path: file }));
   }
 
-  /** The items the previous compile wrote in Triggers, by element key (recordedItemKey), and compile_cutscene's play-from-start script. */
-  private previousTriggerKeys(): Set<string> {
-    return recordedItemKeys(this.previous?.entries ?? []).add(PLAY_SCRIPT_KEY);
-  }
-
-  /**
-   * Whether Triggers and MapScript.galaxy are spliced: the package's Triggers has items the record
-   * doesn't list (Kept triggers, variables, categories), or is Kept Content itself, a file no
-   * compile has written into (an imported map's, even with an empty Root). compile_cutscene's
-   * play-from-start script isn't a Kept item: the compile drops it, as it always has.
-   */
-  private splicing(): Promise<boolean> {
-    this.splicingTriggers ??= (async () => {
-      if (!this.previous) return false;
-      const existing = await this.existing("Triggers");
-      if (existing === undefined) return false;
-      if (!this.recordedFile("Triggers") && !this.splicedBefore("Triggers")) return true;
-      // A mod's library the package had Kept stays spliced: the Editor may add to it, and writing it whole would reorder what the splice placed.
-      if (this.triggersScope.library !== undefined && !this.recordedFile("Triggers")) return true;
-      // A kept trigger or global stays as the Editor has it, even one the author deleted there.
-      if (this.keptEntries.some((entry) => isSplicedKind(entry.kind))) return true;
-      return keptItems(existing, this.previousTriggerKeys(), this.triggersScope).length > 0;
-    })();
-    return this.splicingTriggers;
-  }
-
-  /** Whether the previous compile spliced (it recorded triggers or Galaxy blocks, but not their files whole). */
-  private splicedBefore(file: string): boolean {
-    return !this.recordedFile(file) && (this.previous?.entries ?? []).some((entry) => (file === "MapScript.galaxy" ? entry.kind === "galaxy-block" : isSplicedKind(entry.kind)));
-  }
-
   private recordedFile(file: string): boolean {
     return this.recordedFiles.has(file);
   }
@@ -551,9 +538,9 @@ export class PackageOutput {
       case "strings":
         return this.mergeStrings(file, content as string | undefined);
       case "triggers":
-        return this.mergeTriggers(file, content as string | undefined);
+        return this.mapTriggers().saveTriggers(this.saveContext(), content as string | undefined);
       case "mapscript":
-        return this.mergeMapScript(file, content as string | undefined);
+        return this.mapTriggers().saveMapScript(this.saveContext(), content as string | undefined);
       case "catalog":
         return this.mergeCatalog(file, content as string | undefined);
       case "generated":
@@ -639,81 +626,6 @@ export class PackageOutput {
     if (!this.previous || !existsSync(full)) return { content, entries: [{ kind: "file", path: file, fingerprint: fingerprint(content) }] };
     const kept = await readFile(full);
     return { content: kept, entries: this.recordedFile(file) ? [{ kind: "file", path: file, fingerprint: fingerprint(kept) }] : [] };
-  }
-
-  /**
-   * Triggers: spliced beside Kept triggers (splice-triggers.ts), else written whole. Either way the
-   * record lists each Compiled trigger and variable, by its kind and element Id, with a fingerprint of its XML.
-   */
-  private async mergeTriggers(file: string, content: string | undefined): Promise<Written> {
-    if (await this.splicing()) {
-      const previous = this.previousTriggerKeys();
-      const skip = recordedItemKeys(this.keptEntries);
-      const existing = (await this.existing(file))!;
-      if (this.replaceKept && content !== undefined) {
-        // A Kept trigger or global the compile now writes is converted: checked, then replaced like a Compiled one.
-        const kept = triggerItemTexts(existing, this.triggersScope);
-        // Only an item the compile writes: a category of the compile's may file a Kept one, by its line alone.
-        const written = new Set(triggerItems(content, this.triggersScope).map(recordedItemKey));
-        for (const [key, item] of triggerItemTexts(content, this.triggersScope)) {
-          const was = kept.get(key);
-          const name = `${itemKind(item.type)}:${item.id}`;
-          if (!was || !written.has(key) || previous.has(key) || skip.has(key) || !this.convertsKept(name)) continue;
-          this.convert(name, was.text, item.text);
-          previous.add(key);
-        }
-      }
-      const { content: spliced, items } = spliceTriggers(existing, content, previous, skip, this.triggersScope, this.placed);
-      this.splicedTriggers = spliced;
-      return { content: spliced, entries: items };
-    }
-    if (content === undefined) return { content: undefined, entries: [] };
-    // Written whole over a file the last compile spliced, now that no Kept trigger is left in it.
-    const whole = await this.whole(file, content, this.splicedBefore(file));
-    return { content: whole.content, entries: [...whole.entries, ...triggerItems(content, this.triggersScope)] };
-  }
-
-  /**
-   * MapScript.galaxy: spliced when Triggers is (splice-map-script.ts), keeping the Editor's Galaxy
-   * for every Kept trigger, else written whole. Either way the record lists the Compiled triggers'
-   * and variables' blocks, so a later splice finds them even in a script the Editor has saved since.
-   */
-  private async mergeMapScript(file: string, content: string | undefined): Promise<Written> {
-    // A script the author kept (the Editor's change to the whole file) stays as the Editor saved it.
-    if (this.keptHere({ kind: "file", path: file })) return { content: await this.existing(file), entries: [] };
-    if (await this.splicing()) {
-      const existing = withoutCustomScriptInMapScript((await this.existing(file)) ?? "", PLAY_SCRIPT_ID);
-      if (!existing) throw new Error("The Map Package has Kept triggers but no MapScript.galaxy: save the map in the Editor so it writes one, then compile again");
-      const previous = (this.previous?.entries ?? []).flatMap((entry) => (entry.kind === "galaxy-block" ? [entry.id] : []));
-      if (this.replaceKept && content !== undefined) {
-        // A Kept trigger's or global's Galaxy the compile now writes is converted: checked, then replaced like a Compiled block.
-        for (const block of sharedBlocks(existing, content)) {
-          const name = `galaxy:${file}:${block.id}`;
-          if (previous.includes(block.id) || !this.convertsKept(name)) continue;
-          this.convert(name, block.kept, block.compiled);
-          previous.push(block.id);
-        }
-      }
-      const { content: spliced, blocks } = spliceMapScript(existing, content, previous, this.keptScript, await this.triggerTreeOrder());
-      return { content: spliced, entries: blocks.map((block) => ({ kind: "galaxy-block", ...block })) };
-    }
-    if (content === undefined) return { content: undefined, entries: [] };
-    const whole = await this.whole(file, content, this.splicedBefore(file));
-    return { content: whole.content, entries: [...whole.entries, ...scriptBlocks(content).map((block) => ({ kind: "galaxy-block" as const, ...block }))] };
-  }
-
-  /**
-   * The spliced Triggers' globals and triggers, each by every script name it may have, in tree
-   * order: from the compile's TriggerStrings, then the package's, enUS first and then each other
-   * locale, where the Editor writes a new item's name when it is set to that language.
-   */
-  private async triggerTreeOrder(): Promise<string[][]> {
-    if (this.splicedTriggers === undefined) return [];
-    const fresh = this.files.get(TRIGGER_STRINGS)?.content;
-    const locales = existsSync(this.full("")) ? (await readdir(this.full(""))).filter((name) => name.endsWith(".SC2Data") && name !== "Base.SC2Data").sort() : [];
-    const files = [TRIGGER_STRINGS, ...locales.map((locale) => `${locale}/LocalizedData/TriggerStrings.txt`).filter((file) => file !== TRIGGER_STRINGS)];
-    const strings = [typeof fresh === "string" ? fresh : "", ...(await Promise.all(files.map(async (file) => (await this.existing(file)) ?? "")))];
-    return triggerTreeScriptNames(this.splicedTriggers, strings);
   }
 
   private async mergeElements(

@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseCompileRecord } from "../../src/domain/compile-record.js";
+import { missionPackageMode } from "../../src/domain/mission-package-mode.js";
 import { compileMission } from "../../src/map/compile-mission.js";
 import { convertMissionScreenplay } from "../../src/map/convert-mission-screenplay.js";
 import { checkWorkspace } from "../../src/plugins/check-workspace.js";
@@ -119,7 +120,7 @@ describe("compiling a converted Kept conversation", () => {
     const record = path.join(harbour.missionDir, "compile-record.json");
     const [before, recordBefore] = [await tree(harbour.mapDir), await readFile(record, "utf8")];
     await expect(compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt })).rejects.toThrow(
-      /3 converted part\(s\) differ[\s\S]*CConversation:ashen_crossing[\s\S]*Conversation\/ashen_crossing\/Line2-1[\s\S]*Fix the Mission Blueprint/,
+      /3 converted part\(s\) differ(?=[\s\S]*CConversation:ashen_crossing)(?=[\s\S]*Conversation\/ashen_crossing\/Line2-1)[\s\S]*Fix the Mission Blueprint/,
     );
     // The package and its record are as they were; only the git-ignored placeholders were written, beside the Blueprint.
     expect(await tree(harbour.mapDir)).toEqual(before);
@@ -174,6 +175,22 @@ describe("after the first compile", () => {
     await compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt });
     expect(await file(harbour, "Base.SC2Data/GameData/SoundData.xml")).toContain(`<CSound id="ashen_crossing-1-2"`);
     expect(await readdir(path.join(harbour.mapDir, "Assets", "Sounds", "Conversations"))).toContain("ashen_crossing-1-2.ogg");
+  }, 90_000);
+});
+
+describe("two lines playing one imported Sound", () => {
+  it("writes the Sound's CSound once", async () => {
+    const harbour = await converted(true);
+    await compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt });
+    // Line1-2 plays Line1-1's Kept Sound too, as a bark heard twice in a conversation does.
+    const raw = JSON.parse(await readFile(harbour.blueprintPath, "utf8"));
+    raw.screenplay.script.conversion.importedSounds["Line1-2"] = raw.screenplay.script.conversion.importedSounds["Line1-1"];
+    await writeFile(harbour.blueprintPath, JSON.stringify(raw, null, 2));
+
+    await compileMission(harbour.workspace, harbour.blueprintPath, undefined, { savedAt });
+    const sounds = await file(harbour, "Base.SC2Data/GameData/SoundData.xml");
+    expect(sounds.match(/<CSound id="ashen_crossing-1-1"/g)).toHaveLength(1);
+    expect(await file(harbour, "Base.SC2Data/GameData/ConversationData.xml")).toMatch(/<Id value="Line1-2"\/>[\s\S]*?<Sound value="ashen_crossing-1-1"\/>/);
   }, 90_000);
 });
 
@@ -235,7 +252,9 @@ describe("a converted conversation's cued scene", () => {
     // Built as the compile builds them (the package's own Kept triggers aside, which this fixture's Ashen Crossing ones would clash with).
     const blueprint = await parseMissionBlueprint(harbour.workspace, harbour.blueprintPath);
     const { script } = (await readMissionScript(blueprint, harbour.blueprintPath, harbour.workspace))!;
-    const galaxy = writeMapScript({ mapName: blueprint.title, triggers: buildMissionTriggers(blueprint, { script }) });
+    // The builder is given the imported Sounds because the conversation is converted (missionPackageMode).
+    expect(missionPackageMode(blueprint).conversation).toBe("converted");
+    const galaxy = writeMapScript({ mapName: blueprint.title, triggers: buildMissionTriggers(blueprint, { script, importedSounds: blueprint.screenplay.script!.conversion!.importedSounds }) });
     expect(galaxy).toContain(`SoundLink("ashen_crossing-2-2", -1)`);
     expect(galaxy).toContain(`SoundLink("harbour-2-1", -1)`);
     expect(galaxy).not.toContain(`SoundLink("harbour-2-2", -1)`);

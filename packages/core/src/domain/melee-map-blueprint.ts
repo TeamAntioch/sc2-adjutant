@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 
+import type { GroundBlueprint } from "./ground-blueprint.js";
 import {
   checkTerrainFields,
   CliffPaletteSchema,
@@ -177,6 +178,29 @@ export const MeleeMapBlueprintSchema = z
   });
 
 export type MeleeMapBlueprint = z.infer<typeof MeleeMapBlueprintSchema>;
+
+/**
+ * The ground the map is drawn from: its terrain fields, as the rasterizer and the sections a melee
+ * map shares with a Mission read them. Its placements aren't among them: the melee orchestrator
+ * places its bases and rocks itself (melee-mains.ts).
+ */
+export function meleeGround(blueprint: MeleeMapBlueprint): GroundBlueprint {
+  const { id, mapSize, zones, ramps, terrainObjects, tilesetId, lighting, textures, texturePalette, cliffPalette, raggedCliffs, terrainSeed } = blueprint;
+  return {
+    id,
+    mapSize,
+    zones,
+    ramps,
+    terrainObjects,
+    ...(tilesetId ? { tilesetId } : {}),
+    ...(lighting ? { lighting } : {}),
+    ...(textures ? { textures } : {}),
+    ...(texturePalette ? { texturePalette } : {}),
+    ...(cliffPalette ? { cliffPalette } : {}),
+    ...(raggedCliffs !== undefined ? { raggedCliffs } : {}),
+    ...(terrainSeed ? { terrainSeed } : {}),
+  };
+}
 
 /**
  * The playable bounds [left, bottom, right, top]: centred across, and up the map with a third of

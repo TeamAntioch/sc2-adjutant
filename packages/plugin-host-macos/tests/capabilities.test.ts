@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadHost } from "@team-antioch/sc2-adjutant/src/host/host.js";
 import { loadMachineConfig } from "@team-antioch/sc2-adjutant/src/host/machine-config.js";
 
-import { bankValue, captureFragment, titledMapNames } from "../capture-tour.ts";
+import { captureFragment, titledMapNames } from "../capture-tour.ts";
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -54,28 +54,6 @@ describe("the macOS Host Adapter's bulk capabilities", () => {
     await expect(host.run("editor.captureTour", { mapPath: "/x.SC2Map", bank: "ExTour", outputDir: "/frames", frameDigits: 3, width: 1600, quality: 80, startSeconds: 300, pressSpaceAfterSeconds: 30 })).rejects.toThrow(
       "No cacheDir is set",
     );
-  });
-
-  it("reads the stop and camera target the tour saved in its bank", () => {
-    const bank = `<?xml version="1.0" encoding="utf-8"?>
-<Bank version="1">
-    <Section name="tour">
-        <Key name="stop">
-            <Value int="12"/>
-        </Key>
-        <Key name="x">
-            <Value fixed="40.5"/>
-        </Key>
-        <Key name="y">
-            <Value fixed="-3"/>
-        </Key>
-    </Section>
-</Bank>`;
-    expect(bankValue(bank, "stop", "int")).toBe("12");
-    expect(bankValue(bank, "x", "fixed")).toBe("40.5");
-    expect(bankValue(bank, "y", "fixed")).toBe("-3");
-    expect(bankValue(bank, "z", "fixed")).toBeUndefined();
-    expect(bankValue("", "stop", "int")).toBeUndefined();
   });
 });
 

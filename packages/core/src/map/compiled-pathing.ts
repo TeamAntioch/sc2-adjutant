@@ -4,7 +4,8 @@
 // Kept ground the file is the package's, and none of this runs.
 
 import type { Catalog } from "../catalog/catalog-layer.js";
-import { isPlaced, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { isPlaced } from "../domain/mission-blueprint.js";
 import type { PlacedDoodad } from "../dressing/expand-dressing.js";
 import { CELL_FLAG_CLIFF } from "../terrain/cliffs.js";
 import { applyPathingPaint, type DoodadPaint, hasSub, missingOutlineWarning, paintDoodads, type PathingDoodad, SUB_X, SUB_Y } from "../terrain/doodad-pathing.js";
@@ -25,7 +26,7 @@ export type CompiledPathing = {
 };
 
 /** The Blueprint's placed doodads, dressing and doodad Anchors, as the paint reads them, each with how high above the ground it stands. */
-export function pathingDoodads(blueprint: Pick<MissionBlueprint, "anchors" | "mapSize">, dressing: readonly PlacedDoodad[], terrain: TerrainRasterizationResult): PathingDoodad[] {
+export function pathingDoodads(blueprint: Pick<GroundBlueprint, "anchors" | "mapSize">, dressing: readonly PlacedDoodad[], terrain: TerrainRasterizationResult): PathingDoodad[] {
   const raised = (x: number, y: number, z: number | undefined): { raised?: number } => {
     if (z === undefined) return {};
     const above = z - terrainHeightAt(terrain, blueprint.mapSize.width, x, y);
@@ -44,7 +45,7 @@ export function pathingDoodads(blueprint: Pick<MissionBlueprint, "anchors" | "ma
       ...(doodad.pathing ? { pathing: doodad.pathing } : {}),
       ...raised(doodad.x, doodad.y, doodad.z),
     })),
-    ...blueprint.anchors.filter(isPlaced).flatMap((anchor): PathingDoodad[] => {
+    ...(blueprint.anchors ?? []).filter(isPlaced).flatMap((anchor): PathingDoodad[] => {
       if (anchor.kind !== "doodad" || !anchor.doodadType) return [];
       const defaults = anchorDoodadDefaults(anchor.id);
       return [
@@ -71,7 +72,7 @@ export function pathingDoodads(blueprint: Pick<MissionBlueprint, "anchors" | "ma
  * such as generate_terrain's) no doodad stands on the map, so only the pools and the author's
  * absolute paint are painted.
  */
-export function compiledPathing(blueprint: MissionBlueprint, terrain: TerrainRasterizationResult, dressing: readonly PlacedDoodad[], catalog: Catalog, { includeDoodads = true }: { readonly includeDoodads?: boolean } = {}): CompiledPathing {
+export function compiledPathing(blueprint: GroundBlueprint, terrain: TerrainRasterizationResult, dressing: readonly PlacedDoodad[], catalog: Catalog, { includeDoodads = true }: { readonly includeDoodads?: boolean } = {}): CompiledPathing {
   const { width, height } = blueprint.mapSize;
   const doodads = includeDoodads ? pathingDoodads(blueprint, dressing, terrain) : [];
   const paint = paintDoodads(doodads, width, height, catalog);
@@ -97,7 +98,7 @@ const SIDE = 3;
  * a sub-cell from anything blocked, about a small unit's radius. A connection without `at` isn't checked.
  */
 export function pathingCutWarnings(
-  blueprint: MissionBlueprint,
+  blueprint: GroundBlueprint,
   terrain: Pick<TerrainRasterizationResult, "cellFlags" | "noPathing">,
   pathing: Pick<CompiledPathing, "cells" | "withoutDoodads" | "paint">,
   /** Filled with each cut connection's crossingKey, for pathWidthWarnings to leave alone. */
@@ -187,7 +188,7 @@ export const PATH_WIDTH = 3;
  * cut outright (`cut`, from pathingCutWarnings) has its own warning and is left out here.
  */
 export function pathWidthWarnings(
-  blueprint: MissionBlueprint,
+  blueprint: GroundBlueprint,
   terrain: Pick<TerrainRasterizationResult, "cellFlags">,
   pathing: Pick<CompiledPathing, "cells" | "withoutDoodads" | "paint">,
   cut: ReadonlySet<string> = new Set(),

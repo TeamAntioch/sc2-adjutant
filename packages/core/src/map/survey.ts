@@ -6,12 +6,11 @@ import path from "node:path";
 
 import type { RegionShape } from "../domain/mission-blueprint.js";
 import { type CompileRecord, EMPTY_COMPILE_RECORD } from "../domain/compile-record.js";
-import { CONVERSATION_DATA, CUTSCENES_DIR, cutsceneLineElements, gameDataEntries, type PackageConversations, packageFiles, readConversations, readPackageText as read, triggerStringNames } from "./kept-package.js";
-import { triggerElementsIn } from "./kept-references.js";
+import { CONVERSATION_DATA, CUTSCENES_DIR, cutsceneLineElements, gameDataEntries, type PackageConversations, packageFiles, readConversations, readPackageText as read } from "./kept-package.js";
+import { triggerTree } from "../triggers/trigger-tree.js";
 import { missionMapPackage, readCompileRecord } from "./mission-package.js";
 import { type PlacedDoodad, readObjectsXml, type Vec3 } from "./read-objects-xml.js";
 import { type EditorRegion, readRegionsXml, regionBounds } from "./read-regions-xml.js";
-import { xmlElements } from "./xml-elements.js";
 
 export type SurveyUnit = { readonly id: number; readonly type: string; readonly player: number; readonly position: Vec3; readonly compiled: boolean };
 export type SurveyPoint = { readonly id: number; readonly name?: string; readonly type?: string; readonly position: Vec3; readonly compiled: boolean };
@@ -155,50 +154,35 @@ function namedEvent(event: string, { regions, points }: Names): string {
 
 /** The package's triggers, by category from Root, with what else is filed beside them. */
 function surveyTriggers(triggersXml: string, strings: string, script: string, record: CompileRecord, names: Names): SurveyCategory[] {
-  if (!triggersXml) return [];
-  const elements = new Map(xmlElements(triggersXml, "Element").map((element) => [`${element.attrs.Type}:${element.attrs.Id}`, element.body]));
-  const labels = triggerStringNames(strings);
-  // A trigger with neither a name nor an Identifier has no Galaxy name we can know, so no events to find.
-  const scriptNames = new Map(triggerElementsIn(triggersXml, strings).flatMap((element) => (element.kind === "trigger" && element.scriptName !== undefined ? [[element.id, element.scriptName] as const] : [])));
   const events = galaxyEvents(script);
   const compiledTriggers = compiledIds(record, "trigger");
   const compiledVariables = compiledIds(record, "variable");
-  const nameOf = (type: string, id: string): string => labels.get(`${type}:${id}`) ?? id;
-  const items = (body: string): { type: string; id: string }[] => [...body.matchAll(/<Item Type="(\w+)" Id="([0-9A-F]{8})"\/>/g)].map(([, type, id]) => ({ type: type!, id: id! }));
-  const out: SurveyCategory[] = [];
-  const visit = (categoryPath: readonly string[], body: string): void => {
-    const category = { path: categoryPath, triggers: [] as SurveyTrigger[], functions: [] as SurveyNamed[], structs: [] as SurveyNamed[], presets: [] as SurveyNamed[], variables: [] as (SurveyNamed & { compiled: boolean })[], others: [] as SurveyOther[] };
-    out.push(category);
-    const below: { type: string; id: string }[] = [];
-    for (const item of items(body)) {
-      const name = nameOf(item.type, item.id);
-      if (item.type === "Trigger") {
-        const element = elements.get(`Trigger:${item.id}`) ?? "";
-        const scriptName = scriptNames.get(item.id);
+  return triggerTree(triggersXml, strings).map((folder) => {
+    const category = { path: folder.path, triggers: [] as SurveyTrigger[], functions: [] as SurveyNamed[], structs: [] as SurveyNamed[], presets: [] as SurveyNamed[], variables: [] as (SurveyNamed & { compiled: boolean })[], others: [] as SurveyOther[] };
+    for (const { type, id, name, trigger } of folder.items) {
+      if (trigger) {
+        // A trigger with neither a name nor an Identifier has no Galaxy name we can know, so no events to find.
+        const { scriptName, disabled } = trigger;
         const found = (scriptName === undefined ? [] : (events.get(scriptName) ?? [])).map((event) => namedEvent(event, names));
-        const disabled = /<Disabled\/>/.test(element);
         // The Editor leaves a disabled event out of the Galaxy, and a disabled trigger altogether.
-        const inXml = disabled || scriptName === undefined ? 0 : [...element.matchAll(/<Event Type="FunctionCall" Id="([0-9A-F]{8})"\/>/g)].filter(([, id]) => !/<Disabled\/>/.test(elements.get(`FunctionCall:${id}`) ?? "")).length;
+        const inXml = disabled || scriptName === undefined ? 0 : trigger.enabledEvents;
         category.triggers.push({
-          id: item.id,
+          id,
           name,
           events: found,
           ...(inXml > found.length ? { unsavedEvents: inXml - found.length } : {}),
           ...(disabled ? { disabled: true as const } : {}),
-          ...(/<InitOff\/>/.test(element) ? { initiallyOff: true as const } : {}),
-          compiled: compiledTriggers.has(item.id),
+          ...(trigger.initiallyOff ? { initiallyOff: true as const } : {}),
+          compiled: compiledTriggers.has(id),
         });
-      } else if (item.type === "FunctionDef") category.functions.push({ id: item.id, name });
-      else if (item.type === "Structure") category.structs.push({ id: item.id, name });
-      else if (item.type === "Preset") category.presets.push({ id: item.id, name });
-      else if (item.type === "Variable") category.variables.push({ id: item.id, name, compiled: compiledVariables.has(item.id) });
-      else if (item.type === "Category") below.push(item);
-      else category.others.push({ type: item.type, id: item.id, name });
+      } else if (type === "FunctionDef") category.functions.push({ id, name });
+      else if (type === "Structure") category.structs.push({ id, name });
+      else if (type === "Preset") category.presets.push({ id, name });
+      else if (type === "Variable") category.variables.push({ id, name, compiled: compiledVariables.has(id) });
+      else category.others.push({ type, id, name });
     }
-    for (const item of below) visit([...categoryPath, nameOf("Category", item.id)], elements.get(`Category:${item.id}`) ?? "");
-  };
-  visit([], /<Root>([\s\S]*?)<\/Root>/.exec(triggersXml)?.[1] ?? "");
-  return out;
+    return category;
+  });
 }
 
 /** The package's cutscenes, each with the conversation lines it plays, in the order it plays them. */

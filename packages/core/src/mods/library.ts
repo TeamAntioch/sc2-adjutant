@@ -23,7 +23,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { type GuiBody, GuiBodySchema, LIBRARY_ITEM_TYPES, type LibraryCustomScript, type LibraryFunction, type LibraryInterface, type LibraryItemKind, type LibraryParameter, structureIds } from "../domain/library-interface.js";
-import { itemKind, libraryItems as libraryItemParts } from "../triggers/splice-triggers.js";
+import { itemKind, libraryItems as libraryItemParts, removeDeclarations, removeDefinitions, spliceCustomScripts, spliceDeclarations, spliceDefinitions } from "../triggers/map-triggers.js";
 import type { ModBlueprint } from "../domain/mod-blueprint.js";
 import { TRIGGER_STRINGS } from "../map/editor-changes.js";
 import type { CampaignLibrary } from "../plugins/plugin-api.js";
@@ -39,7 +39,7 @@ import { xmlAttribute, type XmlNode } from "../util/xml.js";
 import type { EquivalenceCheck } from "./equivalence.js";
 import { elementTextKeys, keptStrings } from "./owned-strings.js";
 import { packageFiles } from "./mod-package-files.js";
-import { declarationIn, definesFunction, definitionIn, functionGalaxy, libraryFunctionName, type LibraryScope, removeDeclarations, removeDefinitions, spliceCustomScripts, spliceDeclarations, spliceDefinitions } from "./library-galaxy.js";
+import { declarationIn, definesFunction, definitionIn, functionGalaxy, libraryFunctionName, type LibraryScope } from "./library-galaxy.js";
 import type { DependencyReach } from "./library-reach.js";
 import { categoryXml, commentXml, customScriptXml, elementIdOf, functionStrings, functionXml, itemLine, elementTextKey, keysWithText, type LibraryElements, libraryElementOf, libraryElements, libraryElementsWithId, libraryStringKey, otherTypeWithId, libraryTriggersFile, packageLibraryId, presetXml, stringTable, structureXml } from "./library-xml.js";
 import { campaignModBlueprint, MOD_PACKAGE_EXTENSION } from "./workspace-mods.js";

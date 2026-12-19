@@ -3,6 +3,7 @@
 // filling whatever the bridge doesn't span, so its stamp meets the ground at both ends.
 
 import { getTerrainObject } from "../catalog/terrain-objects.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 
 import type { CornerGrid } from "./cliffs.js";
@@ -51,7 +52,7 @@ function turnedSize(option: BridgeOption, eastWest: boolean): { along: number; a
  * Sets the corners the bridge needs: its bridgeheads and its stamp's own corners. Throws where no
  * stock bridge fits: zones off level 1, no lower gap between them, or no straight line across.
  */
-export function connectionBridges(blueprint: MissionBlueprint, corners: CornerGrid): TerrainObjectPlacement[] {
+export function connectionBridges(blueprint: GroundBlueprint, corners: CornerGrid): TerrainObjectPlacement[] {
   const { columns, rows } = corners;
   const zoneById = new Map(blueprint.zones.map((zone) => [zone.id, zone]));
   const family = BRIDGES[Object.keys(BRIDGES).find((name) => blueprint.tilesetId?.startsWith(name)) ?? "Castanar"]!;

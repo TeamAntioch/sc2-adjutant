@@ -4,6 +4,7 @@
   "tasks": {
     "test": {
       "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/README.md", "$TURBO_ROOT$/.claude-plugin/**", "$TURBO_ROOT$/.claude/skills/**", "$TURBO_ROOT$/docs/reference/**", "$TURBO_ROOT$/.github/ISSUE_TEMPLATE/**"],
       "dependsOn": ["@team-antioch/sc2-adjutant#build", "@team-antioch/sc2-adjutant-doodad-finder#build", "@team-antioch/sc2-adjutant-set-finder#build", "@team-antioch/sc2-adjutant-anim-testbed#build", "@team-antioch/sc2-adjutant-height-tuner#build", "@team-antioch/sc2-adjutant-host-macos#build", "@team-antioch/sc2-adjutant-host-windows#build", "@team-antioch/sc2-adjutant-style-antioch#build"]
     }
   }

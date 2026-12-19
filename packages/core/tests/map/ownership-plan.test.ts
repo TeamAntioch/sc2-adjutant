@@ -1,12 +1,16 @@
 // Who owns each part of a package, decided without writing a file (map/ownership-plan.ts).
 import { describe, expect, it } from "vitest";
 
+import { missionPackageMode, type MissionPackageMode } from "../../src/domain/mission-package-mode.js";
 import { BESIDE_KEPT, planOwnership, type PackagePart } from "../../src/map/ownership-plan.js";
 
 const PARTS: readonly PackagePart[] = ["terrain", "pathing", "lightingMap", "mapInfo", "missionData", "doodadCatalogs", "triggers", "componentList"];
+const COMPILED: MissionPackageMode = { terrain: "compiled", conversation: "screenplay" };
+const BESIDE: MissionPackageMode = { terrain: "beside-kept", conversation: "kept" };
 const zone = (terrain?: "generate" | "kept") => ({ terrain }) as never;
-const plan = (zones: readonly unknown[], melee = false, kept: readonly unknown[] = []) =>
-  planOwnership({ blueprint: { id: "m1", zones: zones as never, kept: kept as never }, outputDir: "/pkg", melee });
+// The package mode as the compile decides it from the Zones (domain/mission-package-mode.ts), unless given.
+const plan = (zones: readonly unknown[], kept: readonly unknown[] = [], packageMode = missionPackageMode({ zones: zones as never, screenplay: {} })) =>
+  planOwnership({ blueprint: { id: "m1", zones: zones as never, kept: kept as never }, outputDir: "/pkg", packageMode });
 
 describe("planOwnership", () => {
   it("compiles a Mission whose Zones all generate its ground whole", () => {
@@ -21,11 +25,17 @@ describe("planOwnership", () => {
     expect(compiled.writesTriggers(true, false)).toBe(true);
   });
 
-  it("treats a melee map as compiled even with no Zones", () => {
-    const melee = plan([], true);
-    expect(melee.mode).toBe("melee");
+  it("compiles a map with no Kept References whole when told to, as the melee orchestrator does", () => {
+    const melee = planOwnership({ blueprint: { id: "melee", zones: [] }, outputDir: "/pkg", packageMode: { terrain: "compiled" } });
+    expect(melee.mode).toBe("compiled");
     expect(melee.besideKept).toBe(false);
-    expect(melee.owner("terrain")).toBe("compile");
+    expect(PARTS.map((part) => melee.owner(part))).toEqual(PARTS.map(() => "compile"));
+    expect(melee.keptReferencesRefusal(true, false, new Set())).toBeUndefined();
+  });
+
+  it("reads the package mode it is given, not the Zones", () => {
+    expect(plan([zone()], [], BESIDE).mode).toBe("beside-kept");
+    expect(plan([], [], COMPILED).mode).toBe("compiled");
   });
 
   it("keeps the package's terrain, pathing and data beside Kept ground, and patches what the compile adds", () => {
@@ -53,7 +63,7 @@ describe("planOwnership", () => {
   });
 
   it("refuses Kept References with no record, only when the compile builds the Mission's triggers", () => {
-    const withKept = plan([zone("kept")], false, [{}]);
+    const withKept = plan([zone("kept")], [{}]);
     expect(withKept.keptReferencesRefusal(true, false, new Set())).toContain("has Kept References");
     expect(withKept.keptReferencesRefusal(false, false, new Set())).toBeUndefined();
     expect(withKept.keptReferencesRefusal(true, true, new Set())).toBeUndefined();
@@ -61,7 +71,7 @@ describe("planOwnership", () => {
   });
 
   it("needs no record for Kept References that each name one of the Blueprint's own triggers", () => {
-    const naming = (...editorIds: string[]) => plan([zone()], false, editorIds.map((editorId) => ({ kind: "trigger" as const, editorId })));
+    const naming = (...editorIds: string[]) => plan([zone()], editorIds.map((editorId) => ({ kind: "trigger" as const, editorId })));
     expect(naming("15E66F7A").keptReferencesRefusal(true, false, new Set(["15E66F7A"]))).toBeUndefined();
     expect(naming("15E66F7A", "00000029").keptReferencesRefusal(true, false, new Set(["15E66F7A"]))).toContain("has Kept References");
   });
@@ -81,10 +91,14 @@ describe("planOwnership", () => {
     const listed = Object.values(BESIDE_KEPT).flatMap((part) => part.files ?? []);
     expect([...beside.keptFiles].sort()).toEqual([...listed].sort());
     expect(new Set(beside.keptFiles).size).toBe(beside.keptFiles.length);
+    // Each part's section keeps its own, and together they are every Kept file.
+    expect(PARTS.flatMap((part) => beside.keptFilesOf(part)).sort()).toEqual([...beside.keptFiles].sort());
+    expect(beside.keptFilesOf("terrain")).toContain("t3HeightMap");
+    expect(beside.keptFilesOf("triggers")).toEqual([]);
   });
 
   it("reads every entry of the table: handing a part to the compile changes what the plan derives", () => {
-    const input = { blueprint: { id: "m1", zones: [] as never, kept: [] as never }, outputDir: "/pkg", melee: false };
+    const input = { blueprint: { id: "m1", zones: [] as never, kept: [] as never }, outputDir: "/pkg", packageMode: BESIDE };
     const base = planOwnership(input);
     for (const part of PARTS) {
       const flipped = planOwnership(input, { ...BESIDE_KEPT, [part]: { owner: "compile" } });

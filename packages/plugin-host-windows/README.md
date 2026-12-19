@@ -17,6 +17,8 @@ The Windows **Host Adapter** for [sc2-adjutant](https://github.com/TeamAntioch/s
 | `tts.speak` | Speaks placeholder voice lines with Windows' built-in voices. |
 | `model.render`, `model.rendererKey`, `model.export`, `model.exportGltf` | Renders game and mod models to turntable thumbnails, and exports them as `.m3` or glTF, with the WhiteoutFlakes model viewer on D3D11. It falls back to WARP, Windows' software rasterizer, when the GPU can't run the viewer. |
 
+It has no `editor.recordTour`: a capture takes still frames but doesn't record video, so `capture_clips` and `effect-tour --video` are refused on Windows.
+
 The Editor, window capture and speech are driven by small C# helpers that the adapter compiles on first use, with the `csc.exe` that comes with Windows. Nothing is installed, and no binary ships.
 
 ## Install

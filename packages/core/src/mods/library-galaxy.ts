@@ -54,7 +54,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type ArrayBound, type ExpressionSlot, type GuiBody, type GuiCall, type GuiExpression, type GuiParam, type GuiStatement, type GuiValue, type GuiVariable, type HeldValue, isComment, type LibraryCustomScript, type LibraryFunction, type StructMember, type TypeSpec } from "../domain/library-interface.js";
+import { type ArrayBound, type ExpressionSlot, type GuiBody, type GuiCall, type GuiExpression, type GuiParam, type GuiStatement, type GuiValue, type GuiVariable, type HeldValue, isComment, type LibraryFunction, type StructMember, type TypeSpec } from "../domain/library-interface.js";
 import { galaxyIdentifier } from "../triggers/trigger-model.js";
 import { renderColor, renderUnitFilterText } from "../triggers/write-map-script.js";
 import { xmlAttribute, type XmlNode } from "../util/xml.js";
@@ -107,7 +107,7 @@ export type GameLibrary = {
    * `lv_artanis`) and its type where it can be read. The game's library data holds none.
    */
   readonly variables?: Readonly<Record<string, LibraryVariable>>;
-  /** Why every call into this library is refused (library-reach.ts): its mod's package can't be read, or another mod's library has its id. A clause: "the library Cmpn of the mod cmpn-story can't be read: …". */
+  /** Why every call into this library is refused (library-reach.ts): its mod's package can't be read, another mod's library has its id, or it is the Campaign Mod's and the map doesn't load the mod (missionLibraries). A clause: "the library Cmpn of the mod cmpn-story can't be read: …". */
   readonly refused?: string;
   /** A mod library's functions whose definition can't be read (library-reach.ts), with why: a call to one is refused naming it. */
   readonly unreadable?: Readonly<Record<string, string>>;
@@ -1133,6 +1133,8 @@ class TemplateEngine {
     if ("call" in value && value.call !== undefined) return this.callee(value.call.function).returns;
     if ("expression" in value && value.expression !== undefined) return { type: value.expression.type };
     if ("type" in value && typeof value.type === "string") return { type: value.type };
+    // A trigger, given by its id, is a value of type trigger.
+    if ("trigger" in value && value.trigger !== undefined) return { type: "trigger" };
     return undefined;
   }
 }
@@ -1335,7 +1337,7 @@ export function definitionSpan(script: string, name: string): { readonly start: 
 }
 
 /** Where the declaration of `name` is in a library's header: its line. */
-function declarationSpan(header: string, name: string): { readonly start: number; readonly end: number } | undefined {
+export function declarationSpan(header: string, name: string): { readonly start: number; readonly end: number } | undefined {
   const match = new RegExp(`^\\S[^\\n(]* ${escape(name)} \\([^\\n]*\\);[ \\t]*\\r?\\n?`, "m").exec(header);
   return match ? { start: match.index, end: match.index + match[0].length } : undefined;
 }
@@ -1352,159 +1354,3 @@ export function declarationIn(header: string, name: string): string | undefined 
   return span && header.slice(span.start, span.end).replace(/\r?\n$/, "");
 }
 
-/**
- * `script` with each function's definition in place of the Editor's (or, for one it lacks, at the
- * end of its Functions section, where the Editor puts a function last in Root).
- */
-export function spliceDefinitions(script: string, definitions: readonly { readonly name: string; readonly definition: string }[]): string {
-  const eol = script.includes("\r\n") ? "\r\n" : "\n";
-  let out = script;
-  for (const { name, definition } of definitions) {
-    const text = `${definition.replace(/\n/g, eol)}${eol}`;
-    const span = definitionSpan(out, name);
-    if (span) {
-      out = out.slice(0, span.start) + text + out.slice(span.end);
-      continue;
-    }
-    const triggers = out.search(/^\/\/ Triggers\r?$/m);
-    if (triggers < 0) throw new Error(`The library's Galaxy has no "// Triggers" line to add ${name} before: save the mod in the Editor so it writes one`);
-    out = `${out.slice(0, triggers)}${text}${eol}${out.slice(triggers)}`;
-  }
-  return out;
-}
-
-/** `script` without the definitions of `names`, each with the blank line the Editor leaves after it. */
-export function removeDefinitions(script: string, names: readonly string[]): string {
-  let out = script;
-  for (const name of names) {
-    const span = definitionSpan(out, name);
-    if (!span) continue;
-    const blank = /^[ \t]*\r?\n/.exec(out.slice(span.end));
-    out = out.slice(0, span.start) + out.slice(span.end + (blank ? blank[0].length : 0));
-  }
-  return out;
-}
-
-/** `header` without the declarations of `names`. */
-export function removeDeclarations(header: string, names: readonly string[]): string {
-  let out = header;
-  for (const name of names) {
-    const span = declarationSpan(out, name);
-    if (span) out = out.slice(0, span.start) + out.slice(span.end);
-  }
-  return out;
-}
-
-const RULE = "//--------------------------------------------------------------------------------------------------";
-
-/**
- * `script`, the library `library`'s Galaxy, with each custom script's text in its Custom Script
- * section as the Editor writes it there: under a ruled "Custom Script: <name>" heading, then a
- * blank line. One the script already has, by name, is replaced; a new one goes after the others,
- * the section opening before Presets when the library has none. The blocks named in `removed` go
- * first: scripts the last compile wrote and this one doesn't, or wrote under another name.
- *
- * As the Editor does, a section with a block in it ends with the library's InitCustomScript, which
- * InitLib calls between InitVariables and InitTriggers; a section left with none goes, with its
- * InitCustomScript and the call, when that calls nothing.
- */
-export function spliceCustomScripts(script: string, library: string, customScripts: readonly Pick<LibraryCustomScript, "id" | "name" | "script">[], removed: readonly string[] = []): string {
-  const eol = script.includes("\r\n") ? "\r\n" : "\n";
-  const lib = escape(library);
-  let out = script;
-  /** The line after the section's last block: the library's InitCustomScript, or Presets (Functions) when it has none. */
-  const sectionEnds = `void lib${lib}_InitCustomScript \\(.*|// Presets|// Functions`;
-  const sectionEnd = (from: number): number => {
-    const next = new RegExp(`^(?:${sectionEnds})\\r?$`, "m").exec(out.slice(from));
-    if (!next) throw new Error(`The library's Galaxy has no "// Presets", "// Functions" or lib${library}_InitCustomScript line to end its Custom Script section at: save the mod in the Editor so it writes them`);
-    return from + next.index;
-  };
-  /** Where the block named `name` is: its heading, to the next block's heading or the section's end. */
-  const blockSpan = (name: string): { readonly start: number; readonly end: number } | undefined => {
-    const heading = new RegExp(`^${escape(RULE)}\\r?\\n// Custom Script: ${escape(name)}\\r?\\n${escape(RULE)}\\r?\\n`, "m").exec(out);
-    if (!heading) return undefined;
-    const after = heading.index + heading[0].length;
-    const next = new RegExp(`^(?:${escape(RULE)}|${sectionEnds})\\r?$`, "m").exec(out.slice(after));
-    return { start: heading.index, end: next ? after + next.index : out.length };
-  };
-  for (const name of removed) {
-    const span = blockSpan(name);
-    if (span) out = out.slice(0, span.start) + out.slice(span.end);
-  }
-  for (const custom of customScripts) {
-    const name = custom.name ?? custom.id;
-    const block = [RULE, `// Custom Script: ${name}`, RULE, ...custom.script.replace(/\s+$/, "").split(/\r?\n/), "", ""].join(eol);
-    const span = blockSpan(name);
-    if (span) {
-      out = out.slice(0, span.start) + block + out.slice(span.end);
-      continue;
-    }
-    const section = /^\/\/ Custom Script\r?$/m.exec(out);
-    const at = sectionEnd(section ? section.index : 0);
-    out = out.slice(0, at) + (section ? "" : `// Custom Script${eol}`) + block + out.slice(at);
-  }
-  return customScriptInit(out, library, eol);
-}
-
-/**
- * `script` with its Custom Script section's InitCustomScript as the Editor writes it: when the
- * section has a block, an InitCustomScript after the blocks (empty, unless the package has one)
- * and its call in InitLib; when it has none, no section, and no InitCustomScript that calls nothing.
- */
-function customScriptInit(script: string, library: string, eol: string): string {
-  const lib = escape(library);
-  const section = /^\/\/ Custom Script\r?\n/m.exec(script);
-  if (!section) return script;
-  const from = section.index + section[0].length;
-  const end = new RegExp(`^(?:void lib${lib}_InitCustomScript \\(.*|// Presets|// Functions)\\r?$`, "m").exec(script.slice(from));
-  if (!end) return script;
-  const sectionEnd = from + end.index;
-  const blocks = script.slice(from, sectionEnd);
-  const hasInit = script.startsWith(`void lib${library}_InitCustomScript (`, sectionEnd);
-  const call = new RegExp(`^ {4}lib${lib}_InitCustomScript\\(\\);\\r?\\n`, "m");
-  if (/^\/\/ Custom Script: /m.test(blocks)) {
-    if (hasInit) return script;
-    const out = `${script.slice(0, sectionEnd)}void lib${library}_InitCustomScript () {${eol}}${eol}${eol}${script.slice(sectionEnd)}`;
-    return call.test(out) ? out : withInitCall(out, library, eol);
-  }
-  // No block left: the section goes, with an InitCustomScript that calls nothing and its call.
-  if (blocks.trim() !== "") return script;
-  const empty = new RegExp(`^void lib${lib}_InitCustomScript \\(\\) \\{\\r?\\n\\}\\r?\\n(?:\\r?\\n)?`).exec(script.slice(sectionEnd));
-  if (hasInit && !empty) return script;
-  return (script.slice(0, section.index) + script.slice(sectionEnd + (empty ? empty[0].length : 0))).replace(call, "");
-}
-
-/** `script` with InitLib calling the library's InitCustomScript where the Editor does: after InitVariables (InitLibraries), before InitTriggers. */
-function withInitCall(script: string, library: string, eol: string): string {
-  const lib = escape(library);
-  const initLib = new RegExp(`^void lib${lib}_InitLib \\(\\) \\{\\r?$`, "m").exec(script);
-  if (!initLib) return script;
-  const closing = /^\}\r?$/m.exec(script.slice(initLib.index));
-  const body = script.slice(initLib.index, closing ? initLib.index + closing.index : script.length);
-  const line = (name: string): RegExpExecArray | null => new RegExp(`^ {4}lib${lib}_${name}\\(\\);\\r?\\n`, "m").exec(body);
-  const before = line("InitVariables") ?? line("InitLibraries");
-  const triggers = line("InitTriggers");
-  const at = before ? before.index + before[0].length : triggers?.index;
-  if (at === undefined) return script;
-  const where = initLib.index + at;
-  return `${script.slice(0, where)}    lib${library}_InitCustomScript();${eol}${script.slice(where)}`;
-}
-
-/** `header` with each function's declaration in place of the Editor's, or at the end of its Function Declarations. */
-export function spliceDeclarations(header: string, declarations: readonly { readonly name: string; readonly declaration: string }[]): string {
-  const eol = header.includes("\r\n") ? "\r\n" : "\n";
-  let out = header;
-  for (const { name, declaration } of declarations) {
-    const span = declarationSpan(out, name);
-    if (span) {
-      out = out.slice(0, span.start) + declaration + eol + out.slice(span.end);
-      continue;
-    }
-    const next = out.search(/^\/\/ Trigger Declarations\r?$/m);
-    if (next < 0) throw new Error(`The library's header has no "// Trigger Declarations" line to add ${name} before: save the mod in the Editor so it writes one`);
-    // Before the blank line that ends Function Declarations.
-    const before = out.slice(0, next).replace(/(\r?\n)+$/, "");
-    out = `${before}${eol}${declaration}${eol}${eol}${out.slice(next)}`;
-  }
-  return out;
-}

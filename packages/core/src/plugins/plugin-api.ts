@@ -157,9 +157,12 @@ export type MechanicThreatContext = MechanicEntryContext & {
   walkableFrom(zoneId: string): ReadonlySet<string>;
 };
 
-/** A Mechanic's map-local data. Core merges every source's, and fails the compile when two set the same string or hotkey. */
+/**
+ * A Mechanic's map-local data. Core merges every source's by entry and by key (map/map-catalogs.ts),
+ * and fails the compile when two write the same catalog entry, string or hotkey.
+ */
 export type MechanicGameData = {
-  /** Catalog entries as XML lines, by GameData file name (`BehaviorData.xml`); core wraps each file's lines from every source in one `<Catalog>`. */
+  /** Catalog entries as XML lines, by GameData file name (`BehaviorData.xml`); each top-level element is an entry, and text between them isn't kept. */
   readonly catalogs?: Readonly<Record<string, readonly string[]>>;
   /** GameStrings.txt entries, such as `Button/Name/<id>`. */
   readonly strings?: Readonly<Record<string, string>>;
@@ -484,6 +487,7 @@ export const HOST_CAPABILITIES = [
   "editor.testDocument",
   "editor.save",
   "editor.captureTour",
+  "editor.recordTour",
   "editor.closeCaptureCopies",
   "game.running",
   "game.banksDir",
@@ -571,11 +575,16 @@ export type CaptureTourRequest = {
   /**
    * Records the game window as well, from when it appears until the tour ends: `video.mp4` in
    * `outputDir`, `width` pixels wide at up to `fps` frames a second, at `quality` (0-1, the
-   * encoder's constant-quality setting; the Host Adapter picks one when it isn't given), with `video-stops.txt` giving
-   * each stop's time into it (`<stop> <seconds>` per line), and the time of each change of the bank's int key `mark`, if the map saves one (`m<mark> <seconds>`). For what a screenshot misses: a burst
-   * of particles that is over before the frame is taken. A Host Adapter that can't record ignores it.
+   * encoder's constant-quality setting; the Host Adapter picks one when it isn't given). Core's
+   * watch (`watchTour`) writes `video-stops.txt` beside it from the recorder's Cue times: each Stop's
+   * time into the video (`<stop> <seconds>` per line), and the time of each change of the bank's int
+   * key `cue`, if the map saves one (`c<cue> <seconds>`). For what a screenshot misses: a burst
+   * of particles that is over before the frame is taken. Core asks for it only from a Host Adapter
+   * with `editor.recordTour`; one without it ignores it. `audio` records the game's sound as well,
+   * as an audio track in step with the picture (off by default, so an effect tour stays silent);
+   * core asks for it only when `editor.recordTour` says the Host Adapter records sound.
    */
-  readonly video?: { readonly width: number; readonly fps: number; readonly quality?: number };
+  readonly video?: { readonly width: number; readonly fps: number; readonly quality?: number; readonly audio?: boolean };
   /**
    * After this many seconds with no stop, press Space now and then, for a loading screen that waits
    * for it. Pressing takes focus from whoever is using the machine, so not too soon.
@@ -661,6 +670,13 @@ export type HostCapabilities = {
    * closes the map without saving. A bulk job with no manual form.
    */
   readonly "editor.captureTour": (request: CaptureTourRequest, context: HostContext) => Promise<CaptureTourResult>;
+  /**
+   * A probe: the Host Adapter's `editor.captureTour` records the game window when a request asks
+   * for `video`, and `audio` says whether it records the game's sound with it. A tool that needs
+   * a recording (capture_clips, `effect-tour --video`) is refused up front without it (ADR-0031),
+   * and a tour asks for sound only when `audio` is true.
+   */
+  readonly "editor.recordTour": (request: Record<string, never>, context: HostContext) => Promise<{ readonly audio: boolean }>;
   /**
    * Closes, without saving, every map in `<cacheDir>/capture/maps/` the Editor has open, and quits
    * the `games` the broker recorded as the tool's own (never another game: the author may be playing).
@@ -946,17 +962,17 @@ export function bindLikeOriginal<Blueprint extends object>(copy: Blueprint, orig
  * has any Mechanics, since every Mechanic comes from one, or if the caller names a `need` of its
  * own, such as a Doodad Composite that isn't the Mission's.
  */
-export function blueprintPlugins(blueprint: MissionBlueprint, need?: string): PluginRegistry {
+export function blueprintPlugins(blueprint: object & Partial<Pick<MissionBlueprint, "mechanics">>, need?: string): PluginRegistry {
   const bound = BOUND.get(blueprint);
   if (bound) return bound;
-  const entry = blueprint.mechanics[0];
+  const entry = blueprint.mechanics?.[0];
   const needs = need ?? (entry ? `Mechanic mechanics.0 (${entry.id}, type ${entry.type})` : undefined);
   if (needs) throw new Error(`${needs} needs a Plugin, but this Blueprint wasn't parsed with missionBlueprintSchema(registry), so no Plugins are bound to it`);
   return EMPTY_REGISTRY;
 }
 
 /** The Plugins a Blueprint was validated against, or none: for advice that may go without a Plugin's knowledge rather than fail. */
-export function boundPlugins(blueprint: MissionBlueprint): PluginRegistry {
+export function boundPlugins(blueprint: object): PluginRegistry {
   return BOUND.get(blueprint) ?? EMPTY_REGISTRY;
 }
 

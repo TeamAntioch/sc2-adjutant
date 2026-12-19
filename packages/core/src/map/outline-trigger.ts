@@ -6,9 +6,10 @@
 // trigger's outline, given to write_blueprint_trigger, writes its file back as it is.
 
 import type { BlueprintTrigger } from "../domain/blueprint-trigger.js";
-import { mapElements, stringTable, UnconvertibleFunctionError } from "../mods/library-xml.js";
+import { stringTable, UnconvertibleFunctionError } from "../mods/library-xml.js";
 import type { Workspace } from "../plugins/workspace.js";
 import type { AuthoringTrigger } from "../triggers/author-trigger.js";
+import type { MapTriggers } from "../triggers/map-triggers.js";
 import { outlineForAuthoring } from "../triggers/authoring-outline.js";
 import { readKeptTrigger, recordConversionContext } from "./convert-mission-triggers.js";
 import { missionMapReach, missionTriggerReach, type MissionTriggerReach } from "./write-blueprint-trigger.js";
@@ -40,17 +41,17 @@ function outlineOf(reach: MissionTriggerReach, trigger: BlueprintTrigger, owner:
 }
 
 /**
- * The Kept trigger `id` outlined from `triggers` (Triggers' text) and `gameStrings` (each locale's by path in the
+ * The Kept trigger `id` outlined from `triggers` (the package's Triggers, through the map triggers model) and `gameStrings` (each locale's by path in the
  * package): as it will be once converted. Those are the package's own for an outline of it as it
  * is, or an edit's, to outline it as it will be (tune_kept_triggers' dry run). Throws where it can't be read in the Editor's terms.
  */
-export function outlineKeptTriggerFrom(reach: MissionTriggerReach, id: string, triggers: string, gameStrings: ReadonlyMap<string, string>): TriggerOutline {
-  const strings = stringTable(reach.files.triggerStrings);
+export function outlineKeptTriggerFrom(reach: MissionTriggerReach, id: string, triggers: MapTriggers, gameStrings: ReadonlyMap<string, string>): TriggerOutline {
+  const strings = triggers.stringTable();
   // Read as convert_triggers reads it, so it outlines as it will once converted.
   const { held } = recordConversionContext(reach.record?.entries ?? []);
   let trigger: BlueprintTrigger;
   try {
-    trigger = readKeptTrigger(mapElements(triggers), strings, gameStrings, id, held ?? new Set()).trigger;
+    trigger = readKeptTrigger(triggers.nodes(), strings, gameStrings, id, held ?? new Set()).trigger;
   } catch (error) {
     if (!(error instanceof UnconvertibleFunctionError)) throw error;
     throw new Error(`The Kept trigger "${strings.get(`Trigger/Name/${id}`) ?? id}" (${id}) can't be read in the Editor's terms: ${error.reason}`, { cause: error });
@@ -75,7 +76,7 @@ export async function outlineTrigger(workspace: Workspace, blueprintPath: string
   const named = kept.filter((item) => item.type === "Trigger" && (item.id === wanted || strings.get(`Trigger/Name/${item.id}`) === wanted));
   if (named.length === 0) throw new Error(`The Mission has no trigger "${wanted}": not one of its Blueprint's, nor a Kept one in its Map Package`);
   if (named.length > 1) throw new Error(`"${wanted}" is the name of the Kept triggers ${named.map((item) => item.id).join(", ")}: give one by its element Id`);
-  return outlineKeptTriggerFrom(reach, named[0]!.id, files.triggers, gameStrings);
+  return outlineKeptTriggerFrom(reach, named[0]!.id, reach.triggers, gameStrings);
 }
 
 /** Where a trigger outlined lives, for its heading: Kept in the package, or its Blueprint file. */

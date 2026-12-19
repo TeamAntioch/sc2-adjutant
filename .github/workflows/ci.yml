@@ -19,12 +19,26 @@ name: CI
 # nothing its tests read has changed since (the README's section on Turborepo). Each job restores
 # the cache its own part last saved, and saves it again, pruned to the entries it used.
 #
+# A pull request runs only the jobs its change can affect, as "Does CI need to run?" decides
+# (scripts/ci-jobs.ts) from the files it changes against its base (for a stack's layer, the layer
+# below) and Turborepo's graph of every package's test and lint, from a dry run. A task is affected
+# when a file it reads changes, by the inputs its turbo.json gives it, or when a build it waits on
+# is affected. Core's shards run when core's tests are affected, the `rest` jobs when any other
+# package's tests or lint are. A change to CI, the root's config (turbo.json, package.json, pnpm's
+# files) or scripts/ runs them all, and so does every push to main and every run started by hand
+# (`gh workflow run CI --ref <branch>`). A deleted or renamed file runs the `rest` jobs, since the
+# plugin's tests check links wherever they point. When the `rest` jobs don't run, the gate runs
+# core's tree test, which reads every file. So a pull request that only changes Markdown no task
+# reads, such as an ADR or the glossary, runs the gate and the Changeset check. A skipped part still
+# starts its job, which passes its required check with nothing to do: a matrix job skipped whole is
+# never expanded, so no check reports under a part's name and the required checks wait.
+#
 # macOS runs the tests in one job, without lint, which is the same on every system: hosted macOS
 # runners are scarce, and three jobs at once were slow to start and sometimes cancelled. One job
 # takes three times as long as Linux's slowest, so a pull request runs it only when it changes the
 # macOS Host, a package's dependencies or CI itself. Every push to main runs it, and so does a run
-# started by hand (`gh workflow run CI --ref <branch>`), for a pull request macOS should check.
-# A pull request that skips it passes its required check.
+# started by hand, for a pull request macOS should check. A pull request that skips it passes its
+# required check.
 
 on:
   push:
@@ -40,10 +54,61 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which jobs this run needs (the header says how it decides). A failure here runs them all.
+  changes:
+    name: Does CI need to run?
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      core: ${{ steps.tree.outputs.core }}
+      rest: ${{ steps.tree.outputs.rest }}
+      macos: ${{ steps.tree.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      # Turborepo and vitest only: the dry run builds nothing.
+      - if: github.event_name == 'pull_request'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # The pull request's files as GitHub lists them against its base, so the checkout needs no
+      # history: what it adds or changes, and what it deletes or renames away from.
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          touch "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/gone.txt"
+          if [ "$EVENT" = pull_request ]; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files" > "$RUNNER_TEMP/files.json"
+            jq -rs 'add | .[] | select(.status != "removed") | .filename' "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/changed.txt"
+            jq -rs 'add | .[] | if .status == "removed" then .filename else (.previous_filename // empty) end' "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/gone.txt"
+          fi
+          node scripts/ci-jobs.ts "$EVENT" "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/gone.txt" | tee "$RUNNER_TEMP/jobs.txt"
+          grep -q '^tree=' "$RUNNER_TEMP/jobs.txt"
+      # Core's test:tree, which the rest jobs would have run. The jobs are only decided once it has
+      # passed: this job isn't a required check, so a failure here must leave the outputs unset,
+      # which runs every job, the rest jobs' tree test among them.
+      - id: tree
+        name: Check the repo's tree
+        run: |
+          if grep -qx tree=true "$RUNNER_TEMP/jobs.txt"; then pnpm --filter @team-antioch/sc2-adjutant run test:tree; fi
+          cat "$RUNNER_TEMP/jobs.txt" >> "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.os }} (${{ matrix.part }})
+    needs: changes
     # Actions minutes are free only for a public repo: while this one is private, every run is skipped.
-    if: ${{ !github.event.repository.private }}
+    # !cancelled(), so a failure to decide runs every part rather than skipping them.
+    if: ${{ !cancelled() && !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,50 +117,59 @@ jobs:
         include:
           - os: windows-latest
             part: core-3
-    runs-on: ${{ matrix.os }}
+    # A part with nothing to run starts on Linux, which is quicker to start, under its own name.
+    runs-on: ${{ (startsWith(matrix.part, 'core-') && needs.changes.outputs.core != 'false' || !startsWith(matrix.part, 'core-') && needs.changes.outputs.rest != 'false') && matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 60
+    env:
+      # Whether this part has anything to run, which every step checks.
+      RUN: ${{ startsWith(matrix.part, 'core-') && needs.changes.outputs.core != 'false' || !startsWith(matrix.part, 'core-') && needs.changes.outputs.rest != 'false' }}
     steps:
+      - name: Nothing this change affects
+        if: env.RUN != 'true'
+        run: echo "This change affects nothing ${{ matrix.part }} runs (the gate's log says what it does affect)."
       # Defender scans every file the install and the tests write, and the temp folder the tests
       # use is on C:, slower than the D: drive the checkout is on.
       - name: Speed up the Windows file system
-        if: runner.os == 'Windows'
+        if: env.RUN == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           Set-MpPreference -DisableRealtimeMonitoring $true
           "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - uses: actions/checkout@v7
+        if: env.RUN == 'true'
       - uses: ./.github/actions/setup
+        if: env.RUN == 'true'
         with:
           vitest-cache-key: vitest-${{ runner.os }}-${{ matrix.part }}
           turbo-cache-key: turbo-${{ runner.os }}-${{ matrix.part }}
       # A hang fails here, not at the job's limit. The shard is part of what Turborepo keys the run on.
       - name: Test core (${{ matrix.part }})
-        if: startsWith(matrix.part, 'core-')
+        if: env.RUN == 'true' && startsWith(matrix.part, 'core-')
         shell: bash
         run: node scripts/turbo.mjs run test --filter=@team-antioch/sc2-adjutant -- --shard=${{ matrix.part == 'core-1' && '1' || matrix.part == 'core-2' && '2' || '3' }}/${{ runner.os == 'Windows' && '3' || '2' }}
         timeout-minutes: 30
       - run: pnpm run lint
-        if: matrix.part == 'rest'
+        if: env.RUN == 'true' && matrix.part == 'rest'
         timeout-minutes: 10
       - name: Test every package but core, then run the checks
-        if: matrix.part == 'rest'
+        if: env.RUN == 'true' && matrix.part == 'rest'
         shell: bash
         timeout-minutes: 30
         run: bash scripts/test-except-core.sh
       # Each part saves the builds, lint and tests it ran or replayed, for its own next run (the
       # setup action restores them).
       - name: Prune Turborepo's cache to what this job used
-        if: always()
+        if: always() && env.RUN == 'true'
         run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo's cache
-        if: always()
+        if: always() && env.RUN == 'true'
         uses: actions/cache/save@v6
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save vitest's results
-        if: always()
+        if: always() && env.RUN == 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -126,46 +200,14 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm exec changeset status --since=origin/${{ github.base_ref }}
 
-  # Whether this run tests on macOS: every run but a pull request's, and a pull request that changes
-  # the macOS Host, a package.json, pnpm's lockfile or workspace file, or anything under .github.
-  macos-needed:
-    name: Does macOS need to run?
-    if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      run: ${{ steps.decide.outputs.run }}
-    steps:
-      - id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ "$EVENT" != pull_request ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" -q '.[].filename')
-          if grep -qE '^(packages/plugin-host-macos/|\.github/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|(.+/)?package\.json$)' <<<"$files"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No change macOS needs to check; skipping it."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
   test-macos:
     # The name the required check knows.
     name: macos-latest (all)
-    needs: macos-needed
+    needs: changes
     # !cancelled(), so a failure to decide runs macOS rather than skipping it, and a skip passes.
     # Not always(): GitHub never cancels a job whose condition holds always(), so a newer push's run
     # waited behind this one's macOS job for up to its hour (2026-11-28).
-    if: ${{ !cancelled() && !github.event.repository.private && needs.macos-needed.outputs.run != 'false' }}
+    if: ${{ !cancelled() && !github.event.repository.private && needs.changes.outputs.macos != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

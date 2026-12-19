@@ -11,6 +11,7 @@ import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildStillReview, recordStillFeedback } from "../../src/capture/still-review.js";
+import { RESTORED_SHOT } from "../../src/capture/still-review-page.js";
 import { frame, ground, PLACES } from "../support/generated-frames.js";
 
 const folders: string[] = [];
@@ -151,6 +152,9 @@ describe("buildStillReview", () => {
     expect(await readFile(path.join(roundDir, "index.html"), "utf8")).not.toMatch(new RegExp(`${shotsDir}|/maps/|${roundDir}`));
     // It hides [hidden] itself, so its lightbox stays shut when opened from disk, outside the artifact's skeleton.
     expect(await readFile(path.join(roundDir, "index.html"), "utf8")).toContain("[hidden] { display: none !important; }");
+    // Its script, with the helpers it shares with the Clip Review page, is JavaScript a browser can run.
+    const script = /<script>([\s\S]*?)<\/script>/.exec(await readFile(path.join(roundDir, "index.html"), "utf8"))![1]!;
+    expect(() => new Function(script)).not.toThrow();
   });
 
   it("fills a version's lacking Shots from its retakes, matched by place, not number", async () => {
@@ -213,7 +217,7 @@ describe("buildStillReview", () => {
 });
 
 describe("recordStillFeedback", () => {
-  it("writes the page's rows as feedback.json and feedback.md, which the next round's page shows", async () => {
+  it("gives each Shot a verdict, the best version or no change, which the next round's page shows beside it", async () => {
     const { blueprintPath, shotsDir } = await workspace();
     const before = await capture(path.join(shotsDir, "before"), "Yard", [
       [1, { place: 1 }],
@@ -228,34 +232,99 @@ describe("recordStillFeedback", () => {
       { label: "washes", captures: [washes] },
     ];
     const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions });
+    const page = pageData(await readFile(path.join(r1.roundDir, "index.html"), "utf8")) as unknown as { verdicts: string[]; tags: string[] };
+    expect(page.verdicts).toEqual(["before", "washes", "no-change"]);
+    // A good Shot is a verdict, not a tag.
+    expect(page.tags).not.toContain("good");
 
     const feedback = await recordStillFeedback(r1.roundDir, [
-      { path: "shots/2", data: { best: "washes", tags: ["seams"], note: "the seam by the gate shows" } },
-      { path: "shots/1", data: { best: "no-change", tags: [], note: "" } },
-      { path: "review/overall", data: { note: "closer" } },
-      { path: "review/status", data: { done: true } },
+      { path: "shots/2", data: { verdict: "washes", tags: ["seams"], note: "TODO(author) a note on the gate" } },
+      { path: "shots/1", data: { verdict: "no-change", tags: [], note: "" } },
     ]);
-
-    expect(feedback.done).toBe(true);
-    const written = JSON.parse(await readFile(path.join(r1.roundDir, "feedback.json"), "utf8"));
-    expect(written).toEqual({
-      round: "r1",
-      done: true,
-      overall: "closer",
-      shots: [
-        { shot: 1, label: "yard", best: "no-change", tags: [], note: "" },
-        { shot: 2, label: "gate", best: "washes", tags: ["seams"], note: "the seam by the gate shows" },
-      ],
-    });
-    const markdown = await readFile(path.join(r1.roundDir, "feedback.md"), "utf8");
-    expect(markdown).toContain("the seam by the gate shows");
-    expect(markdown).toContain("closer");
+    expect(feedback.shots).toEqual([
+      { shot: 1, label: "yard", verdict: "no-change", tags: [], note: "" },
+      { shot: 2, label: "gate", verdict: "washes", tags: ["seams"], note: "TODO(author) a note on the gate" },
+    ]);
+    expect(await readFile(path.join(r1.roundDir, "feedback.md"), "utf8")).toContain("- Shot 2 (gate): best: washes; tags: seams; note: TODO(author) a note on the gate");
 
     const r2 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions, previous: r1.roundDir });
-    const review = JSON.parse(await readFile(path.join(r2.roundDir, "review.json"), "utf8"));
-    expect(review.previous).toEqual({ round: "r1", overall: "closer" });
-    expect(review.shots[1].previous).toEqual({ best: "washes", tags: ["seams"], note: "the seam by the gate shows" });
-    expect(existsSync(path.join(r2.roundDir, "index.html"))).toBe(true);
+    expect(r2.review.shots[1]!.previous).toEqual({ verdict: "washes", tags: ["seams"], note: "TODO(author) a note on the gate" });
+  });
+
+  it("offers good or needs work for a Shot with one version", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    expect((pageData(await readFile(path.join(r1.roundDir, "index.html"), "utf8")) as unknown as { verdicts: string[] }).verdicts).toEqual(["good", "needs-work"]);
+    const feedback = await recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { verdict: "needs-work", tags: ["too-flat"], note: "" } }]);
+    expect(feedback.shots[0]).toMatchObject({ verdict: "needs-work" });
+    expect(await readFile(path.join(r1.roundDir, "feedback.md"), "utf8")).toContain("- Shot 1 (yard): needs work; tags: too-flat");
+  });
+
+  it("records a page from before verdicts, whose rows have best and may have the Good tag", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    const feedback = await recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { best: "before", tags: ["good"], note: "" } }]);
+    expect(feedback.shots[0]).toMatchObject({ verdict: "before", tags: ["good"] });
+    // A page with verdicts doesn't offer it.
+    await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { verdict: "good", tags: ["good"] } }])).rejects.toThrow(/tags good aren't the page's/);
+  });
+
+  it("keeps a page from before verdicts' picks when a rebuilt page reopens its db, so the author's next edit can be recorded", async () => {
+    const restoredShot = new Function(`${RESTORED_SHOT}; return restoredShot;`)() as (body: object, data: object) => { verdict: string; tags: string[]; note: string; marks: unknown[] };
+    // The page saves the restored row, with the author's edit, in the new shape (shotBody).
+    const edited = (body: object, data: object) => {
+      const { verdict, tags, note } = restoredShot(body, data);
+      return { verdict, tags, note: `${note} edited`, marks: [] };
+    };
+    const { blueprintPath, shotsDir } = await workspace();
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const after = await capture(path.join(shotsDir, "after"), "Yard", [[1, { place: 1 }]]);
+
+    // One version: the old Good tag is the Good verdict now, and a Best of the one version means nothing.
+    const one = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    const oneData = pageData(await readFile(path.join(one.roundDir, "index.html"), "utf8"));
+    const good = await recordStillFeedback(one.roundDir, [{ path: "shots/1", data: edited({ best: "before", tags: ["good", "too-flat"], note: "n" }, oneData) }]);
+    expect(good.shots[0]).toMatchObject({ verdict: "good", tags: ["too-flat"], note: "n edited" });
+    const unjudged = await recordStillFeedback(one.roundDir, [{ path: "shots/1", data: edited({ best: "before", tags: [], note: "" }, oneData) }]);
+    expect(unjudged.shots[0]).toMatchObject({ verdict: "", tags: [] });
+
+    // Several versions: the best pick stays.
+    const two = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions: [{ label: "before", captures: [before] }, { label: "after", captures: [after] }] });
+    const twoData = pageData(await readFile(path.join(two.roundDir, "index.html"), "utf8"));
+    const best = await recordStillFeedback(two.roundDir, [{ path: "shots/1", data: edited({ best: "after", tags: ["good", "seams"], note: "" }, twoData) }]);
+    expect(best.shots[0]).toMatchObject({ verdict: "after", tags: ["seams"] });
+  });
+
+  it("shows an old round's feedback, recorded as best, beside each Shot of the next round", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+    ]);
+    const washes = await capture(path.join(shotsDir, "washes"), "Yard-washes", [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+    ]);
+    const old = path.join(import.meta.dirname, "..", "fixtures", "still-review", "old-round");
+    const r2 = await buildStillReview({
+      target: { blueprintPath },
+      set: "ground",
+      round: "r2",
+      versions: [
+        { label: "before", captures: [before] },
+        { label: "washes", captures: [washes] },
+      ],
+      previous: old,
+    });
+    expect(r2.review.previous).toEqual({ round: "r1", overall: "TODO(author) the round's overall note" });
+    expect(r2.review.shots.map((shot) => shot.previous)).toEqual([
+      { verdict: "no-change", tags: ["good"], note: "" },
+      { verdict: "washes", tags: ["seams"], note: "TODO(author) a note on the gate", marks: [{ box: [0.45, 0.45, 0.55, 0.55], note: "TODO(author) a note on the middle", version: "washes" }] },
+    ]);
+    const page = pageData(await readFile(path.join(r2.roundDir, "index.html"), "utf8")) as unknown as { shots: { previous?: { verdict: string } }[] };
+    expect(page.shots.map((shot) => shot.previous?.verdict)).toEqual(["no-change", "washes"]);
   });
 
   it("records each Mark with the ground it covers, paint_region's frame for it and a copy of the frame with the Marks drawn in", async () => {
@@ -279,7 +348,7 @@ describe("recordStillFeedback", () => {
       {
         path: "shots/2",
         data: {
-          best: "washes",
+          verdict: "washes",
           tags: [],
           note: "",
           marks: [
@@ -318,7 +387,7 @@ describe("recordStillFeedback", () => {
     ]);
 
     // Recording again without Marks takes the marked frame away.
-    await recordStillFeedback(r1.roundDir, [{ path: "shots/2", data: { best: "washes", tags: [], note: "" } }]);
+    await recordStillFeedback(r1.roundDir, [{ path: "shots/2", data: { verdict: "washes", tags: [], note: "" } }]);
     expect(existsSync(path.join(r1.roundDir, "marks", "02.jpg"))).toBe(false);
   });
 
@@ -367,12 +436,5 @@ describe("recordStillFeedback", () => {
     const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
     await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { marks: [{ box: [0.5, 0.5, 0.4, 0.6], note: "" }] } }])).rejects.toThrow(/mark 1's box/);
     await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { marks: [{ box: [0.1, 0.1, 0.2, 0.2], note: "", version: "after" }] } }])).rejects.toThrow(/version after/);
-  });
-
-  it("refuses rows it doesn't know", async () => {
-    const { blueprintPath, shotsDir } = await workspace();
-    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
-    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
-    await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/9", data: { best: "before", tags: [], note: "" } }])).rejects.toThrow(/shots\/9.*no Shot 9/);
   });
 });

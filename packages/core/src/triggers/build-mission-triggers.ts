@@ -6,7 +6,6 @@ import {
   mechanicMoments,
   type Cue,
   type EncounterStart,
-  hasKeptTerrain,
   type MissionBlueprint,
   type OutcomeCondition,
   playsAlone,
@@ -19,14 +18,9 @@ import {
 import { enemyAiSettings, enemyPlayers } from "../ai/enemy-ai.js";
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { missionLight } from "../catalog/tileset-lights.js";
-import { getTilesetTextures, missionTextures } from "../catalog/tileset-textures.js";
 import { bySpeaker } from "../domain/character.js";
-import { compositeActorLines, compositeActors } from "../map/write-composite-actors.js";
-import { lightRegionOverride } from "../map/light-regions.js";
-import { lightDataXml, mapLights } from "../map/write-lights.js";
-import { skyTerrainFields } from "../map/write-sky.js";
-import { poolStateValue, waterDataXml } from "../map/write-water.js";
-import { regionIdForZone } from "../map/write-regions-xml.js";
+import { poolStateValue } from "../map/water-ids.js";
+import { regionIdForZone } from "../map/region-ids.js";
 import { mechanicContext } from "../plugins/mechanic-context.js";
 import { type CampaignLibrary, type Mechanic, type MechanicGameData, type MechanicTriggers, pluginMechanicEntries, runHook } from "../plugins/plugin-api.js";
 import type { Script, ScriptLine } from "../script/name-script.js";
@@ -381,6 +375,7 @@ type ClockHold = { readonly hold: (path: string) => TriggerCall; readonly releas
 function sceneActionsFor(
   blueprint: MissionBlueprint,
   script: Script | undefined,
+  soundOf: LineSound,
   cinematics: ReadonlyMap<number, CinematicPlayback>,
   triggerScenes: ReadonlyMap<number, TriggerScenePlayback> = new Map(),
   clocks?: ClockHold,
@@ -444,7 +439,7 @@ function sceneActionsFor(
     // A line's Transmission is under its line and cue, so the same line on other cues, or its whole
     // scene's, keeps apart.
     const lines = entry.line === undefined ? prefix : `${at}/${partPath(entry)}${cuePath(cue)}/`;
-    const plays = [...starts, ...scriptSceneTransmissions(blueprint, script!, reference!.speakerAnchors, number, lines, entry, hold, moment)];
+    const plays = [...starts, ...scriptSceneTransmissions(blueprint, script!, soundOf, reference!.speakerAnchors, number, lines, entry, hold, moment)];
     if (!entry.skipIfLate) return [...queueTransmissions(queue, transmissionsPlaying), ...plays, releaseTransmissions(queue, transmissionsPlaying)];
     // Dropped before its turn, it doesn't queue at all; dropped while it queues, it lets the queue go.
     const begin = `${at}/${partPath(entry)}begin/${cuePath(cue)}`;
@@ -757,6 +752,7 @@ function cuedWhat(blueprint: MissionBlueprint, path: readonly (string | number)[
 function scriptSceneTransmissions(
   blueprint: MissionBlueprint,
   script: Script,
+  soundOf: LineSound,
   speakerAnchors: Readonly<Record<string, string>>,
   number: number,
   prefix = "",
@@ -770,12 +766,15 @@ function scriptSceneTransmissions(
   if (!lines) throw new Error(part.from !== undefined ? `Script scene ${number} has no stage direction ${part.from}` : `Script scene ${number} has no line ${part.line}`);
   if (!hold) {
     return lines.flatMap((line) => {
-      const send = scriptTransmission(blueprint, line, bySpeaker(speakerAnchors, line.speaker), prefix);
+      const send = scriptTransmission(blueprint, line, soundOf(line), bySpeaker(speakerAnchors, line.speaker), prefix);
       return moment ? momentLine(`${prefix}script/${line.lineId}`, send, moment) : [send];
     });
   }
-  return lines.flatMap((line) => hold.inPlayLine(`${prefix}script/${line.lineId}/hold`, scriptTransmission(blueprint, line, bySpeaker(speakerAnchors, line.speaker), prefix, false)));
+  return lines.flatMap((line) => hold.inPlayLine(`${prefix}script/${line.lineId}/hold`, scriptTransmission(blueprint, line, soundOf(line), bySpeaker(speakerAnchors, line.speaker), prefix, false)));
 }
+
+/** The Sound a script line plays: its own, or, in a converted Kept conversation, the imported one it keeps (map/mission-conversation.ts). */
+type LineSound = (line: ScriptLine) => string;
 
 /**
  * A script scene's turn to play its Transmissions: it waits until no other cue's scene holds
@@ -804,7 +803,7 @@ const releaseTransmissions = (path: string, playing: TriggerVariable): TriggerCa
  * A campaign library's own transmission action may start a talking-portrait transmission on
  * another thread, so back-to-back lines cut each other off; core uses only the standard one.
  */
-function scriptTransmission(blueprint: MissionBlueprint, line: ScriptLine, speaker: string | TriggerParam["value"] | undefined, prefix = "", waited = true): TriggerCall {
+function scriptTransmission(blueprint: MissionBlueprint, line: ScriptLine, sound: string, speaker: string | TriggerParam["value"] | undefined, prefix = "", waited = true): TriggerCall {
   const path = `${prefix}script/${line.lineId}`;
   // Off the map: the character's unit type or portrait model, else none.
   const offMap = (sourcePath: string): TriggerCall =>
@@ -816,8 +815,6 @@ function scriptTransmission(blueprint: MissionBlueprint, line: ScriptLine, speak
       : line.model
         ? call(sourcePath, F.modelTransmissionSource, { model: { kind: "gamelink", gameType: "Model", value: line.model } })
         : call(sourcePath, F.noTransmissionSource, {});
-  // A converted Kept conversation's imported line plays its imported Sound, the only CSound it has (map/mission-conversation.ts).
-  const sound = (hasKeptTerrain(blueprint) ? blueprint.screenplay.script?.conversion?.importedSounds[line.lineId] : undefined) ?? line.soundId;
   if (!speaker) return scriptLineTransmission(path, offMap(`${path}/source`), line, false, waited, sound);
   const onMap = scriptLineTransmission(path, unitSource(`${path}/source`, typeof speaker === "string" ? unitValueOf(blueprint, speaker) : speaker), line, true, waited, sound);
   // A Wave's unit speaks from the map once it's there; before, or once dead, as the character off it.
@@ -1680,11 +1677,18 @@ export function buildMissionTriggers(
     readonly library?: CampaignLibrary;
     /** The Mission's trigger scenes, checked and timed (cutscene/trigger-scene.ts); the Blueprint's `triggerScenes` need them. */
     readonly triggerScenes?: readonly TimedTriggerScene[];
+    /**
+     * The Sound each imported line keeps, by line id, given only when the package's Kept
+     * conversation is converted to the Screenplay (missionPackageMode's "converted"): those lines
+     * play it, the only CSound they have. Every other line plays its own.
+     */
+    readonly importedSounds?: Readonly<Record<string, string>>;
   } = {},
 ): TriggerDocument {
   if (blueprint.screenplay.script && !options.script) {
     throw new Error("The blueprint's screenplay uses a script; pass the parsed script to buildMissionTriggers");
   }
+  const soundOf: LineSound = (line) => options.importedSounds?.[line.lineId] ?? line.soundId;
   const reference = blueprint.screenplay.script;
   const listedTriggerScenes = reference?.triggerScenes ?? [];
   const timedTriggerScenes = new Map((options.triggerScenes ?? []).map((scene) => [scene.id, scene]));
@@ -1744,7 +1748,7 @@ export function buildMissionTriggers(
   );
   // A trigger scene's line, sent without waiting for its hold to keep and wait for (transmission-hold.ts).
   const transmission = (line: ScriptLine, prefix: string, speaker?: TriggerParam["value"]): TriggerCall =>
-    scriptTransmission(blueprint, line, speaker ?? bySpeaker(reference!.speakerAnchors, line.speaker), prefix, false);
+    scriptTransmission(blueprint, line, soundOf(line), speaker ?? bySpeaker(reference!.speakerAnchors, line.speaker), prefix, false);
   // An objective a trigger scene issues at its handback is created hidden, and shown there (H3).
   const issued = new Set(listedTriggerScenes.flatMap(({ id }) => timedTriggerScenes.get(id)!.triggerScene.handback?.objective ?? []));
   const objectiveVariables = new Map<string, TriggerVariable>();
@@ -1781,7 +1785,7 @@ export function buildMissionTriggers(
   // A Mission with clocks (goal timers, or a Mechanic, which may declare some) holds them for each
   // run of scenes, in "Clocks Hold" and "Clocks Release", built once the Mechanics have said which.
   const holding = goalTimers.size > 0 || pluginMechanicEntries(blueprint).length > 0 ? clockHold() : undefined;
-  const { scenes, beatScenes, triggers: sceneTriggers, sceneOf, variables: sceneVariables, staged } = sceneActionsFor(blueprint, options.script, cinematics, triggerScenes, holding, hold, momentLines);
+  const { scenes, beatScenes, triggers: sceneTriggers, sceneOf, variables: sceneVariables, staged } = sceneActionsFor(blueprint, options.script, soundOf, cinematics, triggerScenes, holding, hold, momentLines);
   // The victory outcome's outro, played last in each victory condition's run (sceneActionsFor), once.
   const victoryOutro = byOutcome ? { id: byOutcome.id, started: triggerVariable("outcomes/victory/variables/outro_started", "victory_outro_started", "bool", { kind: "bool", value: false }) } : undefined;
 
@@ -1882,7 +1886,7 @@ export function buildMissionTriggers(
       return sceneTransmissions(blueprint, scene, prefix);
     }
     if (!reference || !options.script) throw new Error(`Script has no scene ${transmission}`);
-    return scriptSceneTransmissions(blueprint, options.script, reference.speakerAnchors, transmission, prefix);
+    return scriptSceneTransmissions(blueprint, options.script, soundOf, reference.speakerAnchors, transmission, prefix);
   };
   const waves = waveStreams(blueprint, warningTransmissions, cued.onBind);
   const beatActions = new Map(plugin.beatActions);
@@ -2271,9 +2275,9 @@ function checkPrimitives(label: string, mechanic: Mechanic, hook: string, calls:
 export type MechanicGameDataMade = readonly { readonly data: MechanicGameData; readonly label: string }[];
 
 /**
- * Runs each Plugin Mechanic's buildGameData hook once, for one compile: pass the result to
- * buildMissionGameData, buildMissionGameStrings and buildMissionGameHotkeys, so the hooks run once
- * rather than once each, and nothing is kept between compiles.
+ * Runs each Plugin Mechanic's buildGameData hook once, for one compile: its catalogs, strings and
+ * hotkeys go to the map catalogs builder (map/map-catalogs.ts addMechanicData), and nothing is kept
+ * between compiles.
  */
 export function buildMechanicGameData(blueprint: MissionBlueprint): MechanicGameDataMade {
   const context = mechanicContext(blueprint);
@@ -2296,21 +2300,6 @@ export function buildMechanicWarnings(blueprint: MissionBlueprint): string[] {
   });
 }
 
-/** One table of strings or hotkeys from every Plugin Mechanic; two setting one key fails, naming both. */
-function pluginMechanicTable(made: MechanicGameDataMade, table: "strings" | "hotkeys"): Record<string, string> {
-  const merged: Record<string, string> = {};
-  const setBy = new Map<string, string>();
-  for (const { data, label } of made) {
-    for (const [key, value] of Object.entries(data[table] ?? {})) {
-      const clash = setBy.get(key);
-      if (clash) throw new Error(`Two Mechanics set the ${table === "strings" ? "game string" : "hotkey"} ${key}: ${clash} and ${label}`);
-      setBy.set(key, label);
-      merged[key] = value;
-    }
-  }
-  return merged;
-}
-
 function collectIds(doc: TriggerDocument): string[] {
   const ids: string[] = [];
   const visit = (call: TriggerCall): void => {
@@ -2327,64 +2316,4 @@ function collectIds(doc: TriggerDocument): string[] {
     triggerCalls(trigger).forEach(visit);
   }
   return ids;
-}
-
-const catalogFile = (body: readonly string[]): string =>
-  ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...body, "</Catalog>", ""].join("\r\n");
-
-/**
- * Map-local catalog files, keyed by GameData file name. Static setup lives here rather
- * than in map-init triggers so the Editor shows what the game shows. `cinematicLights` are the
- * Light ids the Mission's Cinematics switch to, so a Plugin's Light among them is written too.
- */
-export function buildMissionGameData(blueprint: MissionBlueprint, made: MechanicGameDataMade = buildMechanicGameData(blueprint), cinematicLights: readonly string[] = []): Record<string, string> {
-  const files: Record<string, string> = {};
-  const lights = lightDataXml(mapLights(blueprint, cinematicLights), lightRegionOverride(blueprint));
-  if (lights) files["LightData.xml"] = lights;
-  const water = waterDataXml(blueprint);
-  if (water) files["WaterData.xml"] = water;
-  const actors = compositeActors(blueprint);
-  if (actors.length > 0) files["ActorData.xml"] = catalogFile(compositeActorLines(actors));
-
-  // A palette's textures may come from other tilesets: override the blend textures whenever they differ.
-  const catalog = blueprintCatalog(blueprint);
-  const blend = blueprint.textures ?? (blueprint.texturePalette ? missionTextures(catalog, blueprint).filter(Boolean) : undefined);
-  const stock = getTilesetTextures(catalog, blueprint.tilesetId ?? "KorhalCityEx2");
-  const overridesTextures = blend !== undefined && blend.some((name, index) => name !== stock[index]);
-  const sky = skyTerrainFields(blueprint);
-  if (blueprint.lighting || overridesTextures || sky.length > 0) {
-    // Partial override of the stock tileset, as Kept maps can do for KorhalCityEx2.
-    const tileset = blueprint.tilesetId ?? "KorhalCityEx2";
-    files["TerrainData.xml"] = catalogFile([
-      `    <CTerrain id="${tileset}">`,
-      ...(blueprint.lighting ? [`        <Lighting value="${blueprint.lighting}"/>`] : []),
-      ...(overridesTextures ? blend : []).map((texture, index) => `        <BlendTextures index="${index}" value="${texture}"/>`),
-      ...sky,
-      "    </CTerrain>",
-    ]);
-  }
-
-  // Mechanics share catalog files, so collect their entries per file first.
-  const catalogs = new Map<string, string[]>();
-  const add = (fileName: string, lines: readonly string[]): void => {
-    catalogs.set(fileName, [...(catalogs.get(fileName) ?? []), ...lines]);
-  };
-  for (const { data } of made) {
-    for (const [fileName, lines] of Object.entries(data.catalogs ?? {})) add(fileName, lines);
-  }
-  for (const [fileName, lines] of catalogs) {
-    if (files[fileName]) throw new Error(`Two sources write ${fileName}`);
-    files[fileName] = catalogFile(lines);
-  }
-  return files;
-}
-
-/** Hotkeys for the Mechanics' buttons (GameHotkeys.txt). */
-export function buildMissionGameHotkeys(blueprint: MissionBlueprint, made: MechanicGameDataMade = buildMechanicGameData(blueprint)): Record<string, string> {
-  return pluginMechanicTable(made, "hotkeys");
-}
-
-/** Display names and tooltips for the Mechanics' map-local data (GameStrings.txt). */
-export function buildMissionGameStrings(blueprint: MissionBlueprint, made: MechanicGameDataMade = buildMechanicGameData(blueprint)): Record<string, string> {
-  return pluginMechanicTable(made, "strings");
 }

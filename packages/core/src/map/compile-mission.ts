@@ -1,5 +1,8 @@
 // Compiles a Mission Blueprint into a Map Package with everything it declares: what the
-// `compile-map` CLI and the MCP server's `compile_map` tool both run.
+// `compile-map` CLI and the MCP server's `compile_map` tool both run, so both get the same lock and
+// Editor checks. It holds the package's lock (package-lock.ts) from before its first read to after
+// its last write, so a Kept edit or a compile from another session waits for it rather than writing
+// in between and being written over.
 
 import path from "node:path";
 
@@ -8,7 +11,8 @@ import { missionCinematicDependencyProblems } from "../cutscene/cinematic-depend
 import { missionFeedChannelProblems } from "../cutscene/feed-channels.js";
 import { compileTriggerScenes } from "../cutscene/trigger-scene.js";
 import type { CompileRecord } from "../domain/compile-record.js";
-import { hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { type Derive, machineDerive } from "../host/derive.js";
 import { bareHost, type Host } from "../host/host.js";
 import { type PlaceholderVoices, writePlaceholderVoices } from "../host/placeholder-voices.js";
@@ -22,12 +26,12 @@ import { readMissionScript, scriptLines } from "../script/name-script.js";
 import type { VoicedScript } from "../cutscene/cinematic.js";
 import { keptVoiceFile, playedSound, voicedHere, voicedScript } from "./mission-conversation.js";
 import { isInside } from "../util/inside.js";
+import { closeForRefresh, refuseEditorOpen, reopenMap } from "./editor-refresh.js";
+import { withPackageLock } from "./package-lock.js";
 import { compileRecordPath, missionMapPackage, prepareMissionCopy, readCompileRecordAt, saveCompileRecordAt } from "./mission-package.js";
 import { type EditorDecisions, EditorChangesError, formatEditorChanges } from "./editor-changes.js";
 import { workspaceLibrary } from "../mods/library.js";
-import { librariesInReach, refusedLibrary } from "../mods/library-reach.js";
-import type { GameLibrary } from "../mods/library-galaxy.js";
-import type { CampaignLibrary } from "../plugins/plugin-api.js";
+import { missionLibraries } from "../mods/library-reach.js";
 import type { UiComponent } from "../ui/ui-component.js";
 import { writeMapPackage, type WriteMapPackageOptions } from "./write-map-package.js";
 import { declaresContent, missionFileFinder, readMissionDeclared } from "./mission-declared.js";
@@ -52,6 +56,11 @@ export type CompileMissionOptions = {
    * record are left alone (prepareMissionCopy).
    */
   readonly copy?: boolean;
+  /**
+   * When the Editor has the package open, close it there first (the Host Adapter's editor.refresh,
+   * refused while it has unsaved changes) and open it again after the compile, instead of refusing.
+   */
+  readonly refresh?: boolean;
 };
 
 export type CompiledMission = {
@@ -61,6 +70,8 @@ export type CompiledMission = {
   readonly warnings: readonly string[];
   /** The placeholder voice lines written for lines that had no voice file, when the Mission has a Screenplay script. */
   readonly placeholders?: PlaceholderVoices;
+  /** With `refresh`, when the Editor had the package open: the line saying it was opened again on the new package, or that the step is the author's. */
+  readonly reopened?: string;
 };
 
 /**
@@ -70,10 +81,37 @@ export type CompiledMission = {
  * `copy`, `outputDir` gets a fresh copy of the committed package and its record, merged as the
  * package is in place, and the copy's own record, beside it, is rewritten instead; a copy compile
  * that stops leaves the folder as it was.
+ *
+ * All of it happens holding the target package's lock, and with `copy` the committed package's
+ * too: closing the map for `refresh`, refusing (EditorOpenError) while the Editor has the package
+ * open, reading, compiling and writing, then opening again a map it closed, whether or not the
+ * compile went through.
  */
 export async function compileMission(workspace: Workspace, blueprintPath: string, outputDir: string | undefined, options: CompileMissionOptions = {}): Promise<CompiledMission> {
+  // Absolute, as the Host Adapter is handed them: the Editor Broker, another process, would read a relative path from its own folder.
+  const inPlace = path.resolve(await missionMapPackage(blueprintPath));
+  const target = path.resolve(outputDir ?? inPlace);
+  // A copy is taken from the committed package, so it holds that lock too: the committed one first, so two compiles can't each hold one and wait on the other.
+  const locked = <T>(task: () => Promise<T>): Promise<T> => (options.copy ? withPackageLock(inPlace, () => withPackageLock(target, task)) : withPackageLock(target, task));
+  return locked(async () => {
+    const host = options.host ?? bareHost();
+    const closed = options.refresh ? await closeForRefresh(host, target) : false;
+    // Nothing was compiled, so a map the refresh closed goes back as it was.
+    await refuseEditorOpen(host, target, closed ? () => reopenMap(host, target, false) : undefined);
+    let compiled: CompiledMission;
+    try {
+      compiled = await compileLocked(workspace, blueprintPath, inPlace, outputDir === undefined ? undefined : target, options);
+    } catch (error) {
+      // A compile that stops writes nothing: the author's map goes back as it was.
+      if (closed) await reopenMap(host, target, false);
+      throw error;
+    }
+    return closed ? { ...compiled, reopened: await reopenMap(host, target) } : compiled;
+  });
+}
+
+async function compileLocked(workspace: Workspace, blueprintPath: string, inPlace: string, outputDir: string | undefined, options: CompileMissionOptions): Promise<CompiledMission> {
   const blueprint = await parseMissionBlueprint(workspace, blueprintPath);
-  const inPlace = await missionMapPackage(blueprintPath);
   if (!options.copy) {
     const target = outputDir ?? inPlace;
     const recorded = path.resolve(target) === path.resolve(inPlace);
@@ -114,9 +152,9 @@ async function compileInto(
   // Named with the Workspace's Campaign Pack, which also gives each speaker's placeholder voice.
   // Beside Kept terrain the package keeps its own conversation, so the Screenplay's script plays no
   // line (writeMapPackage), unless that conversation has been converted to it (convert-screenplay).
-  const keptTerrain = hasKeptTerrain(blueprint);
-  const conversion = keptTerrain ? reference?.conversion : undefined;
-  const found = keptTerrain && !conversion ? undefined : await readMissionScript(blueprint, blueprintPath, workspace);
+  const { conversation } = missionPackageMode(blueprint);
+  const conversion = conversation === "converted" ? reference?.conversion : undefined;
+  const found = conversation === "kept" ? undefined : await readMissionScript(blueprint, blueprintPath, workspace);
   // The Blueprint's voice folder is written into, so it must be inside the Workspace; a caller's own (the golden test's) is its business.
   if (found && !options.audioDir && !(await isInside(workspace.root, found.audioDir))) {
     throw new Error(`${blueprintPath}'s screenplay.script.audioDir ${blueprint.screenplay.script!.audioDir} is outside the Workspace ${workspace.root}`);
@@ -161,7 +199,7 @@ async function compileInto(
   const topDependency = top ? `file:Mods\\${top.name}${MOD_PACKAGE_EXTENSION}` : undefined;
   const unloadedModDoodads = top && topDependency && !modPackages.includes(top.modPackage) ? { dependency: topDependency, types: new Set(workspace.catalog.doodads.keys()) } : undefined;
   const library = await workspaceLibrary(workspace, options.uiComponents);
-  const libraries = await missionLibraries(workspace, dependencies, library);
+  const libraries = await missionLibraries(workspace, blueprint, library);
   // The Blueprint's own trigger elements, each from its file in the Mission's triggers folder (ADR-0026).
   const authoredTriggers = await readAuthoredTriggers(blueprint, blueprintPath);
   // Its Declared Content (catalog entries, strings, files, Set cutscenes …), read and checked as a mod's is (mission-declared.ts).
@@ -211,7 +249,7 @@ async function compileInto(
     ...written.warnings,
     ...unloaded.map(formatCinematicProblem),
     ...(placeholders?.failed ?? []).map(({ soundId, reason }) => `The Host Adapter couldn't speak ${soundId}, so it got a silent placeholder: ${reason}`),
-    ...(reference && keptTerrain && !conversion
+    ...(reference && conversation === "kept"
       ? [
           `screenplay.script isn't compiled: a Blueprint with ${blueprint.zones.length === 0 ? "no Zones" : "Kept terrain"} keeps its Map Package's own conversation${reference.conversationId ? ` ${reference.conversationId}` : ""}, so only inline screenplay.scenes play from Compiled triggers. ${reference.conversationId ? "Convert it to the Screenplay with convert-screenplay" : "Name it in screenplay.script.conversationId and convert it with convert-screenplay"} to compile the Screenplay over it`,
         ]
@@ -219,21 +257,6 @@ async function compileInto(
     ...(reference?.act !== undefined ? [`screenplay.script.act is deprecated and read as ref; rename it ref in ${blueprintPath}`] : []),
   ];
   return { blueprint, outputDir: target, warnings, ...(placeholders ? { placeholders } : {}) };
-}
-
-/**
- * The libraries in reach of a map with these dependencies, the game's and its Workspace mods', which
- * its triggers' calls are written from, as the Kept renderer's are (ADR-0025). A call into the
- * Campaign Mod's library from a map that doesn't load the mod is refused, saying to add it.
- */
-export async function missionLibraries(workspace: Workspace, dependencies: readonly string[], library?: CampaignLibrary): Promise<Record<string, GameLibrary>> {
-  const top = await campaignMod(workspace);
-  const libraries = { ...(await librariesInReach(workspace, dependencies)) };
-  const id = (library ?? (await workspaceLibrary(workspace))).id;
-  if (top && id !== undefined && !(id in libraries)) {
-    libraries[id] = refusedLibrary(`the map doesn't load the Campaign Mod ${top.name}, whose library ${id} is: add file:Mods\\${top.name}${MOD_PACKAGE_EXTENSION} to the Blueprint's dependencies`);
-  }
-  return libraries;
 }
 
 /** A sentence on the placeholder voice lines a compile wrote, or undefined when it wrote none. */

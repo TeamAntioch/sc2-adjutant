@@ -1,21 +1,24 @@
-// Capture copies of Exemplar Maps: the platform-neutral half of an Exemplar capture. A copy of the
-// map whose Triggers are replaced by a camera tour that announces each stop in bank "ExTour", ready
-// for the Host Adapter's editor.captureTour to screenshot.
+// Capture copies: the copy of a map a Capture Tour runs on, built by the Editor Broker inside the
+// host's writeMap from the job's copy recipe (#237). Its script is the generated camera tour, which
+// announces each stop in bank "ExTour", or the map's own (a Clip Run, an effect-tour batch, a set
+// sheet, a testbed), which announces its stops in a bank of its own. The recipe also hides data
+// errors, sets a lighting and adds a custom script.
 
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { readMapInfo } from "../map/read-map-info.js";
-import { withCustomScript, withCustomScriptInMapScript } from "../triggers/custom-script.js";
-import { writeMapScript } from "../triggers/write-map-script.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 
 /** The bank the tour saves, with int key `stop` and fixed keys `x` and `y` (the camera target, in cells). */
 export const TOUR_BANK = "ExTour";
+/** The fixed keys the tour saves beside `stop`: each Stop's camera target. */
+export const TOUR_KEYS = ["x", "y"] as const;
 /** The tour's Custom Script element and its init function, in Triggers and MapScript.galaxy. */
 const TOUR_SCRIPT_ID = "E7700001";
 const TOUR_INIT = "ExTour_Init";
 /** The most stops a tour's arrays hold. */
-const MAX_STOPS = 1024;
+export const MAX_STOPS = 1024;
 /**
  * How long the tour holds each stop after announcing it, in seconds of real time, before it pans
  * on: the trigger's exTourHold, and the hold the Editor Broker asks the host to time each frame
@@ -23,14 +26,11 @@ const MAX_STOPS = 1024;
  */
 export const TOUR_HOLD_SECONDS = 2.5;
 
-/** A stop's camera: see `CaptureCopyOptions.cameras`. */
+/** A stop's camera: see `TourOptions.cameras`. */
 export type TourCamera = { readonly distance: number; readonly pitch: number; readonly yawOffset: number };
 
-export type CaptureCopyOptions = {
-  /** The copy's file name; by default the source's. */
-  readonly name?: string;
-  /** The lighting the map's triggers would set; the tileset default when unset. */
-  readonly lighting?: string;
+/** The generated tour's stops and how it starts. */
+export type TourOptions = {
   /** Points ([x, y] in cells) to visit instead of stepping a grid over the playable area: a place tour. */
   readonly stops?: readonly (readonly [number, number])[];
   /**
@@ -45,38 +45,87 @@ export type CaptureCopyOptions = {
   readonly playableCameraBounds?: boolean;
   /** Start the tour at map init instead of after 0.5 s of game time, for maps whose timed triggers never fire. */
   readonly startOnInit?: boolean;
-  /** Keep data errors on screen during Test Document, to debug a tour that doesn't start. */
-  readonly showErrors?: boolean;
 };
 
+/** A Galaxy script added to a copy as a Custom Script element: its id, its code, and the init function the map calls. */
+export type CustomScript = { readonly id: string; readonly script: string; readonly init: string };
+
 /**
- * Copies `source` into `destDir`, replacing any earlier copy, with its Triggers replaced by the
- * tour, in both Triggers and MapScript.galaxy: Test Document runs MapScript.galaxy as it is, and a
- * map without one loads no script at all, so the tour never starts (docs/reference/
- * editor-and-engine.md, "Test Document and MapScript.galaxy"). The map's own script is replaced by
- * an empty one with the tour in it. Its imported trigger libraries go too: they override the game's own and can fail to compile, which silently stops every
- * trigger, the tour included.
+ * How a capture copy is built. `generated`: the map's script is replaced by the camera tour of
+ * TourOptions, which saves bank TOUR_BANK and holds each stop TOUR_HOLD_SECONDS. `own`: the map's
+ * script stays, and announces its stops in `bank` (`BankLoad("<bank>", 1)`).
  */
-export async function makeCaptureCopy(source: string, destDir: string, options: CaptureCopyOptions = {}): Promise<string> {
+export type CopyRecipe = (({ readonly script: "generated" } & TourOptions) | { readonly script: "own"; readonly bank: string }) & {
+  /** A Light id to set: the generated tour sets it as it starts; an own script's map gets it at map init and a second later, over any its own triggers set. */
+  readonly lighting?: string;
+  /** Turn on Hide Errors During Test Document, so data errors don't print over the frames. True by default; off to debug a tour that doesn't start. */
+  readonly hideErrors?: boolean;
+  /** A custom script added beside the map's script, replacing any of the same id. */
+  readonly customScript?: CustomScript;
+};
+
+/** The bank a copy built from `recipe` announces its stops in. */
+export const recipeBank = (recipe: CopyRecipe): string => (recipe.script === "generated" ? TOUR_BANK : recipe.bank);
+
+/** Throws when a generated tour's stops or cameras can't be written. */
+export function checkTour(options: TourOptions): void {
   if (options.stops && options.stops.length > MAX_STOPS) throw new Error(`A capture tour visits at most ${MAX_STOPS} stops; this one has ${options.stops.length}`);
   // An empty list would set no stops, and the tour would fall back to a full grid of the map.
   if (options.stops && options.stops.length === 0) throw new Error("A place tour needs at least one stop; leave stops out for a grid tour");
   if (options.cameras && options.cameras.length !== (options.stops?.length ?? 0)) {
     throw new Error(`A tour gives one camera per stop: ${options.stops?.length ?? 0} stops, ${options.cameras.length} cameras`);
   }
-  const copy = path.join(destDir, options.name ?? path.basename(source));
+}
+
+/**
+ * Copies `source` to `copy`, replacing any earlier copy, and builds it as `recipe` says. A
+ * generated tour replaces the map's script, in both Triggers and MapScript.galaxy: Test Document
+ * runs MapScript.galaxy as it is, and a map without one loads no script at all, so the tour never
+ * starts (docs/reference/editor-and-engine.md, "Test Document and MapScript.galaxy"). The map's own
+ * script is replaced by an empty one with the tour in it, and its imported trigger libraries go too:
+ * they override the game's own and can fail to compile, which silently stops every trigger, the
+ * tour included. An own script is kept; a lighting or custom script is added to its Triggers and,
+ * when the map has one, its MapScript.galaxy. Only the Editor Broker calls it, inside writeMap.
+ */
+export async function writeCaptureCopy(source: string, copy: string, recipe: CopyRecipe): Promise<void> {
+  if (recipe.script === "generated") checkTour(recipe);
   await rm(copy, { recursive: true, force: true });
-  await mkdir(destDir, { recursive: true });
+  await mkdir(path.dirname(copy), { recursive: true });
   await cp(source, copy, { recursive: true });
   const mapInfo = await readFile(path.join(copy, "MapInfo"));
   // Data errors would otherwise print over the frames.
-  if (!options.showErrors) await writeFile(path.join(copy, "MapInfo"), hideErrorsDuringTest(mapInfo));
-  const script = tourScript(readMapInfo(mapInfo).playableBounds, options);
-  await writeFile(path.join(copy, "Triggers"), withCustomScript(undefined, TOUR_SCRIPT_ID, script, TOUR_INIT));
-  const emptyScript = writeMapScript({ mapName: path.basename(copy, ".SC2Map"), triggers: { variables: [], triggers: [] } });
-  await writeFile(path.join(copy, "MapScript.galaxy"), withCustomScriptInMapScript(emptyScript, TOUR_SCRIPT_ID, script, TOUR_INIT));
-  await rm(path.join(copy, "Base.SC2Data", "TriggerLibs"), { recursive: true, force: true });
-  return copy;
+  if (recipe.hideErrors ?? true) await writeFile(path.join(copy, "MapInfo"), hideErrorsDuringTest(mapInfo));
+  if (recipe.script === "generated") {
+    const script = tourScript(readMapInfo(mapInfo).playableBounds, recipe);
+    const opened = await MapTriggers.openPackage(copy);
+    await opened.cleared(path.basename(copy, ".SC2Map")).withCustomScript({ id: TOUR_SCRIPT_ID, script, init: TOUR_INIT }).saveTo(copy);
+    await rm(path.join(copy, "Base.SC2Data", "TriggerLibs"), { recursive: true, force: true });
+    if (recipe.customScript) await (await MapTriggers.openPackage(copy)).withCustomScript(recipe.customScript).saveTo(copy);
+    return;
+  }
+  // An own script is kept: a lighting or custom script goes into its Triggers and, when it has one, its MapScript.galaxy, replacing any of the same id.
+  let triggers = await MapTriggers.openPackage(copy);
+  if (recipe.lighting !== undefined) triggers = triggers.withCustomScript({ id: LIGHTING_SCRIPT_ID, script: lightingScript(recipe.lighting), init: LIGHTING_INIT });
+  if (recipe.customScript) triggers = triggers.withCustomScript(recipe.customScript);
+  if (recipe.lighting !== undefined || recipe.customScript) await triggers.saveTo(copy);
+}
+
+/** The custom script that sets a lighting in an own script's copy. */
+const LIGHTING_SCRIPT_ID = "CaptureCopyLighting";
+const LIGHTING_INIT = "CaptureCopy_LightingInit";
+
+/** Galaxy that sets `lighting` as the map starts and again a second later, after the map's own initialization triggers. */
+export function lightingScript(lighting: string): string {
+  return `bool CaptureCopy_Lighting (bool testConds, bool runActions) {
+    GameSetLighting(${galaxyString(lighting)}, 0.0);
+    Wait(1.0, c_timeReal);
+    GameSetLighting(${galaxyString(lighting)}, 0.0);
+    return true;
+}
+
+void ${LIGHTING_INIT} () {
+    TriggerAddEventMapInit(TriggerCreate("CaptureCopy_Lighting"));
+}`;
 }
 
 /** The game options flag Hide Errors During Test Document. */
@@ -137,7 +186,7 @@ export function galaxyString(text: string): string {
   return `"${text.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
 }
 
-export function tourScript(bounds: readonly [number, number, number, number], options: Pick<CaptureCopyOptions, "lighting" | "stops" | "cameras" | "startOnInit" | "playableCameraBounds"> = {}): string {
+export function tourScript(bounds: readonly [number, number, number, number], options: TourOptions & { readonly lighting?: string } = {}): string {
   const [left, bottom, right, top] = bounds;
   const cameras = options.cameras;
   const cameraOf = (n: number): string => {

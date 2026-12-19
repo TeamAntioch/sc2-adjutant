@@ -21,6 +21,7 @@
 
 import { blueprintCatalog, layerSource } from "../catalog/catalog-layer.js";
 import { isKnownTexture, textureStarkness, textureTone } from "../catalog/tileset-textures.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
 import { type MissionBlueprint, type PaletteBand, paletteBands, paletteTextures, type TexturePalette } from "../domain/mission-blueprint.js";
 import { blueprintPlugins, type CliffTexturePair, type StyleRuleSlots } from "../plugins/plugin-api.js";
 import { applyPaintRegions, ditherThreshold, quantizeDithered, rasterisePaintRegions, type RasterisedRegion } from "./paint-regions.js";
@@ -148,7 +149,7 @@ export function mainLevelOf(syncCliff: Uint16Array): number {
  * `owner` is each cell's Zone ({@link zoneOwners}), as paintTextures takes it: a texture set's
  * palette finds its main level from the cells its Zones paint.
  */
-export function texturePlan(blueprint: MissionBlueprint, textures: readonly string[], syncCliff: Uint16Array, owner: Int16Array, sets?: TextureSetLayout): TexturePlan {
+export function texturePlan(blueprint: GroundBlueprint, textures: readonly string[], syncCliff: Uint16Array, owner: Int16Array, sets?: TextureSetLayout): TexturePlan {
   const plan = setZeroPlan(blueprint, textures, syncCliff, (id) => (sets?.setOfZone.get(id) ?? 0) !== 0);
   return sets ? withSets(blueprint, plan, sets, syncCliff, owner) : plan;
 }
@@ -159,7 +160,7 @@ export function texturePlan(blueprint: MissionBlueprint, textures: readonly stri
  * setZeroPlan gives them under the map's, counting bands from the set's main level; else the set's
  * first, with no variety patches.
  */
-function withSets(blueprint: MissionBlueprint, plan: TexturePlan, sets: TextureSetLayout, syncCliff: Uint16Array, owner: Int16Array): TexturePlan {
+function withSets(blueprint: GroundBlueprint, plan: TexturePlan, sets: TextureSetLayout, syncCliff: Uint16Array, owner: Int16Array): TexturePlan {
   if (plan.layerNames.length !== 8) throw new Error(`Texture sets need the Mission's 8 textures as set 0, not ${plan.layerNames.length}`);
   const names = Array.from({ length: 8 }, (_, set) => Array.from({ length: 8 }, (_, layer) => sets.slots[set * 8 + layer] ?? ""));
   const layerNames = [...plan.layerNames];
@@ -280,7 +281,7 @@ function paletteZonePainter(
 }
 
 /** The plan over the Mission's own 8 textures (set 0), as above; a Zone `onOtherSet` gets layer 0 here, for withSets to give it its own. */
-function setZeroPlan(blueprint: MissionBlueprint, textures: readonly string[], syncCliff: Uint16Array, onOtherSet: (id: string) => boolean): TexturePlan {
+function setZeroPlan(blueprint: GroundBlueprint, textures: readonly string[], syncCliff: Uint16Array, onOtherSet: (id: string) => boolean): TexturePlan {
   const layerOf = (name: string, what: string): number => {
     const index = textures.indexOf(name);
     if (index < 0) throw new Error(`${what}: texture ${name} isn't one of ${textures.filter(Boolean).join(", ")}`);
@@ -333,7 +334,7 @@ function setZeroPlan(blueprint: MissionBlueprint, textures: readonly string[], s
  * onto another set's block is that block's set's textures, which no palette's band chose, so it
  * counts for none; the snap warning covers it.
  */
-function cliffWarnings(blueprint: MissionBlueprint, plan: TexturePlan, layers: Int8Array, zone: Int16Array, syncCliff: Uint16Array): readonly string[] {
+function cliffWarnings(blueprint: GroundBlueprint, plan: TexturePlan, layers: Int8Array, zone: Int16Array, syncCliff: Uint16Array): readonly string[] {
   const advise = plan.rules.cliffTextureWarnings;
   if (!advise) return [];
   const width = blueprint.mapSize.width;
@@ -355,7 +356,7 @@ function cliffWarnings(blueprint: MissionBlueprint, plan: TexturePlan, layers: I
 }
 
 /** The cell pairs across each cliff whose two cells `counts` takes, by the levels it joins, and how many of them share a texture. */
-function cliffPairs(blueprint: MissionBlueprint, plan: TexturePlan, layers: Int8Array, syncCliff: Uint16Array, counts: (cell: number) => boolean): CliffTexturePair[] {
+function cliffPairs(blueprint: GroundBlueprint, plan: TexturePlan, layers: Int8Array, syncCliff: Uint16Array, counts: (cell: number) => boolean): CliffTexturePair[] {
   const { width, height } = blueprint.mapSize;
   // "lower|upper" -> cell pairs across the cliff, and how many share a texture, by texture.
   const pairs = new Map<string, { total: number; same: Map<number, number> }>();
@@ -417,7 +418,7 @@ export function zoneOwners(blueprint: Pick<MissionBlueprint, "mapSize" | "zones"
  * Zone ({@link paintingZones}). `owner` is each cell's zone ({@link zoneOwners}).
  */
 export function cellTextureLayers(
-  blueprint: MissionBlueprint,
+  blueprint: GroundBlueprint,
   plan: TexturePlan,
   syncCliff: Uint16Array,
   owner: Int16Array,
@@ -758,7 +759,7 @@ function bilinear(grid: Float32Array, c: number, width: number, dx: number, ax: 
 }
 
 /** The Blueprint's Paint Regions rasterised over a generated map: each cell on its block's set, set 0 the map's textures. */
-function paintRegionsOver(blueprint: MissionBlueprint, plan: TexturePlan, owner: Int16Array, symmetric: boolean): RasterisedRegion[] {
+function paintRegionsOver(blueprint: GroundBlueprint, plan: TexturePlan, owner: Int16Array, symmetric: boolean): RasterisedRegion[] {
   if (!blueprint.paintRegions?.length) return [];
   // A melee map's two halves are one paint turned (turnWeights), so a region on one side would be copied onto the other.
   if (symmetric) throw new Error("A melee map has no Paint Regions: its two halves are painted alike");
@@ -776,7 +777,7 @@ function paintRegionsOver(blueprint: MissionBlueprint, plan: TexturePlan, owner:
 }
 
 /** The Zones' textures, blended, then the Paint Regions over them; `owner` is each cell's Zone ({@link zoneOwners}). */
-export function paintTextures(blueprint: MissionBlueprint, plan: TexturePlan, syncCliff: Uint16Array, owner: Int16Array, symmetry?: Rot180): PaintedTextures {
+export function paintTextures(blueprint: GroundBlueprint, plan: TexturePlan, syncCliff: Uint16Array, owner: Int16Array, symmetry?: Rot180): PaintedTextures {
   const { width, height } = blueprint.mapSize;
   const { layers, built, zone, shares: layerShares } = cellTextureLayers(blueprint, plan, syncCliff, owner, symmetry);
   if (plan.sets) {

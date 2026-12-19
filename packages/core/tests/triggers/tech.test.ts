@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const raw = JSON.parse(await readFile(new URL("../fixtures/trigger-test/blueprint.json", import.meta.url), "utf8")) as Record<string, unknown>;
 const withTech = (tech: unknown) => MissionBlueprintSchema.parse({ ...raw, tech });

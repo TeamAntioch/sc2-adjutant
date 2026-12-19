@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { compileMission } from "../../src/map/compile-mission.js";
 import { loadWorkspace } from "../../src/plugins/workspace.js";
-import { libraryItems } from "../../src/triggers/splice-triggers.js";
+import { libraryItems } from "../../src/triggers/map-triggers.js";
 import { copyOf, fixture, tempFolder } from "../mcp/harness.js";
 
 type Filed = { readonly type: string; readonly name: string; readonly folder: string; readonly label?: string };

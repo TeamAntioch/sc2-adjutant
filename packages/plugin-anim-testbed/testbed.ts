@@ -99,11 +99,10 @@ async function main(): Promise<void> {
   const { frames, end } = await runBrokeredCapture(
     host,
     {
-      kind: "map",
+      kind: "capture",
       source: result.outMap,
       label: result.name,
-      copy: true,
-      bank: TOUR_BANK,
+      copy: { script: "own", bank: TOUR_BANK },
       settings: { frameDigits: 2, width: 1600, quality: 88, startSeconds: 300, pressSpaceAfterSeconds: 90 },
       outputDir,
     },

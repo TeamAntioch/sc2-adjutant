@@ -13,10 +13,11 @@ import type { CompileRecordEntry } from "../domain/compile-record.js";
 import { type GuiStatement, isComment } from "../domain/library-interface.js";
 import type { KeptReference } from "../domain/mission-blueprint.js";
 import type { AuthoredTrigger } from "./blueprint-triggers.js";
-import { keptElementSpan } from "./splice-map-script.js";
+import { MapScriptElements } from "./map-script-elements.js";
+import { TriggerElements } from "./trigger-elements.js";
 import { NTVE_FUNCTIONS as F } from "./trigger-catalog.js";
 import { editorTriggerName } from "./trigger-model.js";
-import { child, children, elementKey, elementOf, readTriggersFile, referenced, refKey, type TriggerXmlElement, type TriggersFile } from "./triggers-file.js";
+import { child, children, elementKey, elementOf, referenced, refKey, type TriggerXmlElement, type TriggersFile } from "./triggers-file.js";
 
 /** A Kept trigger as a hold names it: its element Id, the Editor's name and its Galaxy name. */
 export type HeldTrigger = { readonly id: string; readonly name: string; readonly scriptName: string };
@@ -30,6 +31,8 @@ export type KeptHoldEntry = Extract<CompileRecordEntry, { kind: "kept-hold" }>;
 export type KeptHoldResult = {
   readonly triggers: string;
   readonly script: string;
+  /** The same Triggers and MapScript, as their elements. */
+  readonly elements: { readonly triggers: TriggerElements; readonly script: MapScriptElements };
   /** Every call held now, for the record. */
   readonly entries: readonly KeptHoldEntry[];
   /** What changed, and what a hold leaves, for the compile's report. */
@@ -90,26 +93,25 @@ function runs(file: TriggersFile, call: TriggerXmlElement, id: string): boolean 
 /** The Editor's name for a trigger, by element Id. */
 const nameOf = (names: ReadonlyMap<string, string>, id: string): string => names.get(`Trigger/${id}`) ?? id;
 
-/** `text` with the call `id`'s Disabled flag set or cleared, as the Editor writes it: the first line of its body. */
-function setDisabled(text: string, id: string, disabled: boolean): string {
-  const file = readTriggersFile(text);
+/** `triggers` with the call `id`'s Disabled flag set or cleared, as the Editor writes it: the first line of its body. */
+function setDisabled(triggers: TriggerElements, id: string, disabled: boolean): TriggerElements {
+  const file = triggers.file();
   const element = elementOf(file, "FunctionCall", id);
-  if (!element || Boolean(child(element, "Disabled")) === disabled) return text;
-  const bodyStart = text.indexOf("\n", element.start) + 1;
-  if (disabled) return `${text.slice(0, bodyStart)}        <Disabled/>${file.eol}${text.slice(bodyStart)}`;
+  if (!element || Boolean(child(element, "Disabled")) === disabled) return triggers;
+  const text = file.text.slice(element.start, element.end);
+  const bodyStart = text.indexOf("\n") + 1;
   const flag = `        <Disabled/>${file.eol}`;
+  if (disabled) return triggers.edited(new Map([[element, text.slice(0, bodyStart) + flag + text.slice(bodyStart)]]));
   const at = text.indexOf(flag, bodyStart);
-  if (at < 0 || at >= element.end) return text;
-  return text.slice(0, at) + text.slice(at + flag.length);
+  if (at < 0) return triggers;
+  return triggers.edited(new Map([[element, text.slice(0, at) + text.slice(at + flag.length)]]));
 }
 
 /** Changes the lines of a Kept trigger's section of the script. */
-function editSection(script: string, scriptName: string, what: string, edit: (lines: string[]) => string[]): string {
-  const span = keptElementSpan(script, scriptName);
-  if (!span) throw new Error(`MapScript.galaxy has no ${scriptName} for ${what}: save the map in the Editor so it writes one, then compile again`);
-  const eol = script.includes("\r\n") ? "\r\n" : "\n";
-  const lines = script.slice(span.start, span.end).split(eol);
-  return script.slice(0, span.start) + edit(lines).join(eol) + script.slice(span.end);
+function editSection(script: MapScriptElements, scriptName: string, what: string, edit: (lines: string[]) => string[]): MapScriptElements {
+  const edited = script.withKeptEdit(scriptName, (text) => edit(text.split(script.eol)).join(script.eol));
+  if (!edited) throw new Error(`MapScript.galaxy has no ${scriptName} for ${what}: save the map in the Editor so it writes one, then compile again`);
+  return edited;
 }
 
 /**
@@ -119,8 +121,8 @@ function editSection(script: string, scriptName: string, what: string, edit: (li
  * triggers it changes.
  */
 export function applyKeptHolds(
-  triggers: string,
-  script: string,
+  triggers: string | TriggerElements,
+  script: string | MapScriptElements,
   names: ReadonlyMap<string, string>,
   holds: readonly KeptHold[],
   previous: readonly KeptHoldEntry[],
@@ -135,7 +137,7 @@ export function applyKeptHolds(
 ): KeptHoldResult {
   const notes: string[] = [];
   const entries: KeptHoldEntry[] = [];
-  const file = readTriggersFile(triggers);
+  const file = TriggerElements.of(triggers).file();
   // Each hold's calls: the ones to switch off now and the ones a hold switched off before.
   const plans = holds.flatMap((hold) => {
     if (blueprint.has((hold.from ?? hold.trigger).id)) return [];
@@ -163,12 +165,12 @@ export function applyKeptHolds(
   const heldNow = new Set(plans.flatMap((plan) => plan.calls.map((found) => found.element.id)));
 
   // Releases first: a call no hold keeps goes back on, and its line back between the two it sat between.
-  let xml = triggers;
-  let galaxy = script;
+  let xml = TriggerElements.of(triggers);
+  let galaxy = MapScriptElements.of(script);
   for (const entry of previous) {
     // A call in a Blueprint trigger is its body's, written as the Blueprint has it now.
     if (heldNow.has(entry.id) || blueprint.has(entry.trigger)) continue;
-    const call = elementOf(readTriggersFile(xml), "FunctionCall", entry.id);
+    const call = elementOf(xml.file(), "FunctionCall", entry.id);
     // Gone, or switched back on in the Editor (which wrote its line again on save): nothing to put back.
     if (!call || !child(call, "Disabled")) continue;
     xml = setDisabled(xml, entry.id, false);
@@ -222,7 +224,7 @@ export function applyKeptHolds(
       .map((element) => nameOf(names, element.id));
     if (others.length > 0) notes.push(`${hold.trigger.name} is also run by ${others.join(", ")}, which its hold leaves as it is`);
   }
-  return { triggers: xml, script: galaxy, entries, notes };
+  return { triggers: xml.write(), script: galaxy.write(), elements: { triggers: xml, script: galaxy }, entries, notes };
 }
 
 /**

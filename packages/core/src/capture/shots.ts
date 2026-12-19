@@ -19,9 +19,10 @@ import { hostContext } from "../host/machine-config.js";
 import { missionMapPackage } from "../map/mission-package.js";
 import { coverageOf, FIRST_PACKAGE_STAGE } from "../session/evidence-coverage.js";
 import { readMapInfo } from "../map/read-map-info.js";
-import type { CaptureTourResult, GameProcess } from "../plugins/plugin-api.js";
+import type { RunLogReport } from "../host/game-run-report.js";
+import type { CaptureTourResult } from "../plugins/plugin-api.js";
 import { type FittedCamera, fitRect, HIGH_PITCH, PLAYER_CAMERA } from "./area-tour.js";
-import { checkCaptureName, defaultName, nameFrames, refuseUsedFolder, runStopTour, tourSummary } from "./stop-tour.js";
+import { checkCaptureName, defaultName, nameFrames, refuseUsedFolder, runCaptureTour, tourSummary } from "./capture-tour-run.js";
 
 /** The most Shots one capture takes: frames are numbered in two digits. */
 const MAX_SHOTS = 99;
@@ -53,6 +54,8 @@ export type CaptureShotsOptions = {
   readonly name?: string;
   /** A lighting to set: the copy's triggers are the tour's, so the map's own lighting triggers don't run. */
   readonly lighting?: string;
+  /** The Workspace's root, whose known-error list (and a Mission's own) the game's logs are read against. */
+  readonly workspaceRoot?: string;
   readonly log?: (line: string) => void;
   /** Called with the Editor Broker's id for the job once it is queued: its status lists the job by that id. */
   readonly onQueued?: (id: string) => void;
@@ -77,6 +80,40 @@ export type CapturedShot = {
   readonly whole: boolean;
 };
 
+/** A Shot as shots.json holds it, read back: what a Still Review reads. */
+export const CapturedShotSchema = z
+  .object({
+    shot: z.number().int(),
+    frame: z.string().nullable(),
+    late: z.literal(true).optional(),
+    rect: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+    pitch: z.number(),
+    yaw: z.number(),
+    label: z.string().optional(),
+    // A capture from before Shots kept their camera has none; one that can't be read is taken as none,
+    // since only a Mark's ground needs it.
+    camera: z
+      .object({ target: z.tuple([z.number(), z.number()]), distance: z.number(), pitch: z.number(), yawOffset: z.number(), fov: z.number() })
+      .optional()
+      .catch(undefined),
+    whole: z.boolean().optional(),
+  })
+  .passthrough();
+export type ReadShot = z.infer<typeof CapturedShotSchema>;
+
+/** shots.json, read back. */
+export const ShotsRecordSchema = z.object({ mission: z.string().optional(), map: z.string().optional(), shots: z.array(CapturedShotSchema) }).passthrough();
+export type ShotsRecord = z.infer<typeof ShotsRecordSchema>;
+
+/** A capture_shots folder's shots.json, checked. */
+export async function readShotsRecord(folder: string): Promise<ShotsRecord> {
+  const file = path.join(folder, "shots.json");
+  if (!existsSync(file)) throw new Error(`${folder} has no shots.json: give a capture_shots folder`);
+  const parsed = ShotsRecordSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
+  if (!parsed.success) throw new Error(`${file} isn't a capture_shots record: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
+  return parsed.data;
+}
+
 export type CaptureShotsResult = {
   readonly summary: string;
   readonly end: CaptureTourResult["end"];
@@ -92,8 +129,8 @@ export type CaptureShotsResult = {
   readonly outputDir: string;
   /** The capture copy the tour ran on. */
   readonly copy: string;
-  /** The games the capture started, and when it began: what the run's GameLogs are found by (host/game-run-report.ts). */
-  readonly run: { readonly games: readonly GameProcess[]; readonly startedAt?: string };
+  /** The game's logs for this capture, read after it quit (host/game-run-report.ts). */
+  readonly logs: RunLogReport;
 };
 
 /** A label as a file name's tail: lower case, runs of anything else as one dash. */
@@ -140,16 +177,18 @@ export async function captureShots(source: ShotsSource, shots: readonly Shot[], 
 
   // Through the Editor Broker, which names the copy for the job and removes it once the tour is
   // done; one that stopped early stays, to open and debug.
-  const result = await runStopTour(options.host, {
+  const result = await runCaptureTour(options.host, {
     source: mapPackage,
     label: `shots-${name}`,
     copy: {
+      script: "generated",
       stops: planned.map((shot) => shot.camera.target),
       cameras: planned.map(({ camera: { distance, pitch, yawOffset } }) => ({ distance, pitch, yawOffset })),
       playableCameraBounds: true,
       ...(options.lighting ? { lighting: options.lighting } : {}),
     },
     outputDir,
+    ...(options.workspaceRoot ? { knownErrors: { workspaceRoot: options.workspaceRoot, ...("blueprintPath" in source ? { missionDir: path.dirname(source.blueprintPath) } : {}) } } : {}),
     log,
     ...(options.onQueued ? { onQueued: options.onQueued } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
@@ -170,5 +209,5 @@ export async function captureShots(source: ShotsSource, shots: readonly Shot[], 
   const partial = planned.filter((shot) => !shot.whole).map(named);
   const summary = tourSummary(`Captured ${frames.length} Shot${frames.length === 1 ? "" : "s"} in ${outputDir}`, result.end, missing, partial, { its: "rectangle", why: "too big for the camera, or at the map's edge" }, { names: late, noun: "Shot" });
   log(summary);
-  return { summary, end: result.end, shots: captured, frames, missing, late, partial, outputDir, copy, run: { games: result.games, ...(result.startedAt ? { startedAt: result.startedAt } : {}) } };
+  return { summary, end: result.end, shots: captured, frames, missing, late, partial, outputDir, copy, logs: result.logs };
 }

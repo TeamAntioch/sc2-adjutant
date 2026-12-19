@@ -7,13 +7,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { compileMission } from "../../src/map/compile-mission.js";
-import { regionIdForZone } from "../../src/map/write-regions-xml.js";
+import { regionIdForZone } from "../../src/map/region-ids.js";
 import { loadWorkspace } from "../../src/plugins/workspace.js";
 import { keptMaskWarnings, revealShape, revealWarnings, widestCircleInside } from "../../src/triggers/beat-reveals.js";
 import { objectIdOf } from "../../src/triggers/kept-ids.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { formatFixed, writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
+import { formatFixed } from "../../src/triggers/trigger-model.js";
 import { copyOf, tempFolder } from "../mcp/harness.js";
 import { CrossingBlueprintSchema, crossingRaw, crossingScript } from "../support/workspaces.js";
 

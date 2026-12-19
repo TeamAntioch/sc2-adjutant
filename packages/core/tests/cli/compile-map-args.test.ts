@@ -24,6 +24,11 @@ describe("compile-map's arguments", () => {
     expect(() => parseCompileMapArgs(["b.json", "--copy"])).toThrow(/--copy needs an output folder/);
   });
 
+  it("take --refresh, to close the map in the Editor for the compile and open it again", () => {
+    expect(parseCompileMapArgs(["b.json", "--refresh"])).toEqual({ blueprintPath: "b.json", refresh: true, decisions: {} });
+    expect(parseCompileMapArgs(["b.json", "out/1/A.SC2Map", "--refresh", "--copy"])).toEqual({ blueprintPath: "b.json", outputDir: "out/1/A.SC2Map", copy: true, refresh: true, decisions: {} });
+  });
+
   it("refuse --keep-all with --discard-all, a flag with no entry, an unknown flag, and no Blueprint", () => {
     expect(() => parseCompileMapArgs(["b.json", "--keep-all", "--discard-all"])).toThrow(/--keep-all or --discard-all .*not both/);
     expect(() => parseCompileMapArgs(["b.json", "--keep"])).toThrow(/--keep needs an entry/);

@@ -13,7 +13,7 @@ import { afterEach } from "vitest";
 import { compileMission } from "../../src/map/compile-mission.js";
 import { importMap } from "../../src/map/import-map.js";
 import { loadWorkspace, type Workspace } from "../../src/plugins/workspace.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 
 const FIXTURES = fileURLToPath(new URL("../fixtures/", import.meta.url));
 const CROSSING = path.join(FIXTURES, "workspaces", "crossing");

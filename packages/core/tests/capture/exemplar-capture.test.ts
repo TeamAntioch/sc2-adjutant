@@ -101,8 +101,8 @@ describe("captureExemplarTours", () => {
     const lines: string[] = [];
     const results = await captureExemplarTours(host, tours, { capturesRoot: captures, log: (line) => lines.push(line) });
     expect(results).toEqual([
-      { id: "1-1", label: "default", outcome: "done", frames: 2 },
-      { id: "1-1", label: "places-Night", outcome: "done", frames: 2 },
+      { id: "1-1", label: "default", outcome: "done", frames: 2, logs: expect.objectContaining({ sessions: [] }) },
+      { id: "1-1", label: "places-Night", outcome: "done", frames: 2, logs: expect.objectContaining({ sessions: [] }) },
     ]);
     expect(await requests()).toEqual([
       {
@@ -124,6 +124,8 @@ describe("captureExemplarTours", () => {
     expect((await readdir(path.join(captures, "1-1", "captures", "default"))).sort()).toEqual(["001.jpg", "002.jpg", "stops.txt"]);
     expect(await readFile(path.join(captures, "1-1", "captures", "default", "stops.txt"), "utf8")).toBe("1 1.5 1.5\n2 1.5 1.5\n");
     expect(lines).toContain("1-1/default: stop 1");
+    // Each tour reports its game's logs, as capture_shots does: here, that the host names no folder for them.
+    expect(lines).toContain("1-1/default: game logs: the machine's Host Adapter doesn't name the game's log folder, so its logs weren't read");
 
     expect(await captureExemplarTours(host, tours, { capturesRoot: captures })).toEqual([
       { id: "1-1", label: "default", outcome: "already captured", frames: 0 },

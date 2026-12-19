@@ -26,7 +26,7 @@ import { LIBRARY_ITEM_TYPES } from "../domain/library-interface.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { libraryStringKey } from "../mods/library-xml.js";
 import { ANGLE_TOLERANCE, angleApart, HEIGHT_TOLERANCE, POSITION_TOLERANCE } from "../sync/sync-shared.js";
-import { compileFolderText, isSplicedKind, libraryItems, recordedItemKey, recordedItemKeys, type TriggersScope, triggerItemTexts } from "../triggers/splice-triggers.js";
+import { compileFolderText, isSplicedKind, recordedItemKey, recordedItemKeys, TriggerElements, type TriggersScope } from "../triggers/map-triggers.js";
 import { canonicalXml } from "../util/xml.js";
 import { catalogEntries } from "./catalog-entries.js";
 import { LIGHTING_MAP, withTgaFooter } from "./light-regions.js";
@@ -308,8 +308,10 @@ export async function editorChanges(
       case "structure":
       case "comment":
       case "custom-script": {
-        const existing = once("package:Triggers", async () => triggerItemTexts((await read("Triggers")) ?? "", triggersScope));
-        const generated = once("fresh:Triggers", () => triggerItemTexts(freshText("Triggers") ?? "", triggersScope));
+        // The package's Triggers read into elements once, for its items and their filing.
+        const packageTriggers = once("package:Triggers", async () => TriggerElements.parse((await read("Triggers")) ?? ""));
+        const existing = once("package:Triggers:items", async () => (await packageTriggers).itemTexts(triggersScope));
+        const generated = once("fresh:Triggers", () => TriggerElements.parse(freshText("Triggers") ?? "").itemTexts(triggersScope));
         const type = LIBRARY_ITEM_TYPES[entry.kind];
         const name =
           triggersScope.library !== undefined ? libraryStringName(await read(TRIGGER_STRINGS), triggersScope.library, type, entry.id) : entry.kind === "trigger" || entry.kind === "variable" ? triggerStringName(await read(TRIGGER_STRINGS), type as "Trigger" | "Variable", entry.id) : undefined;
@@ -320,7 +322,7 @@ export async function editorChanges(
           const { compiled, authorFiled } = await once("own:Triggers", async () => {
             const compiled = recordedItemKeys(record.entries);
             const folders = new Set(record.entries.flatMap((each) => (each.kind === "category" ? [each.id] : [])));
-            const filing = libraryItems((await read("Triggers")) ?? "", triggersScope);
+            const filing = (await packageTriggers).items(triggersScope);
             return { compiled, authorFiled: new Set([...filing].flatMap(([key, item]) => (item.folder !== undefined && !folders.has(item.folder) ? [key] : []))) };
           });
           if (now !== undefined) now = compileFolderText(now, (key) => compiled.has(key));
@@ -387,7 +389,7 @@ export async function keptFunctions(root: string, record: CompileRecord, decisio
   const compiled = record.entries.filter((entry): entry is Extract<CompileRecordEntry, { kind: "function" }> => entry.kind === "function" && keeps(entryName(entry)));
   if (compiled.length === 0) return out;
   const full = path.join(root, "Triggers");
-  const items = triggerItemTexts(existsSync(full) ? await readFile(full, "utf8") : "", triggersScope);
+  const items = TriggerElements.parse(existsSync(full) ? await readFile(full, "utf8") : "").itemTexts(triggersScope);
   for (const entry of compiled) {
     const now = items.get(recordedItemKey(entry))?.text;
     if (now === undefined || !matches(now, entry.fingerprint)) out.add(entry.id);

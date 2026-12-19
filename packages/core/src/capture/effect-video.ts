@@ -2,7 +2,7 @@
 // video-stops.txt) into one short clip per effect, and picks the frames where most is on screen.
 // A screenshot misses what's over before it's taken: Heroes impacts, and SC2's own, burst 30-100 ms
 // into Birth, and their particles live a few tenths of a second (sc2-research
-// docs/research/hots-effects/particles.md). The host notes stop times only to a tenth of a second
+// docs/research/hots-effects/particles.md). The watch notes Stop times only to a tenth of a second
 // or so, too coarse to aim at a burst, so the frames are picked by what they show: the most changed
 // from a frame of the host on the pad just before the effect was attached.
 
@@ -10,58 +10,45 @@ import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 
-import type { EffectPlan, EffectShot, EffectShotLabel } from "./effect-tour.js";
-import { runBounded } from "../host/derive.js";
+import type { VideoTimeline } from "./capture-tour-run.js";
+import type { EffectCue, EffectEvent, EffectPlan, EffectShot } from "./effect-tour.js";
+import { cutLimits, type CutOptions, encodeClip, joinFilter, runFfmpeg } from "./video-cut.js";
 
-/** A recording's timeline, from video-stops.txt: each stop's time into the video, and each mark's (`m<n>`, saved once the pad is reset for effect n - 1, a second before it is attached). */
-export type VideoTimeline = { readonly stops: ReadonlyMap<number, number>; readonly marks: ReadonlyMap<number, number> };
-
-/** Reads video-stops.txt: `<stop> <seconds>` and `m<mark> <seconds>` lines; the first time of each wins. */
-export function parseVideoStops(text: string): VideoTimeline {
-  const stops = new Map<number, number>();
-  const marks = new Map<number, number>();
-  for (const line of text.split("\n")) {
-    const match = /^(m?)(\d+)\s+([0-9.]+)$/.exec(line.trim());
-    if (!match) continue;
-    const into = match[1] ? marks : stops;
-    const key = Number(match[2]);
-    if (!into.has(key)) into.set(key, Number(match[3]));
-  }
-  return { stops, marks };
-}
+export { CLIP_QUALITY, type CutOptions } from "./video-cut.js";
 
 /**
  * One effect's place in the video, in seconds: `base` is a frame of the host on the pad before the
  * effect is attached; frames are searched from `base` to `searchEnd`, before the host moves; the
- * clip runs from `base` to `end`.
+ * clip runs from `base` to `end`. An `open` segment's end is its last stop's hold, not the next
+ * effect's reset Cue: the last effect placed, whose events can come after the last stop the watch noted.
  */
-export type EffectSegment = { readonly effect: number; readonly base: number; readonly searchEnd: number; readonly end: number };
+export type EffectSegment = { readonly effect: number; readonly base: number; readonly searchEnd: number; readonly end: number; readonly open?: true };
 
 /**
- * How long after its mark an effect's base frame is. The tour saves the mark once the pad is reset
- * and attaches the effect a second later; the host notices the mark a little late (a poll, more
- * when its loop stalls), so the base is a little after the noted time and still a bare pad as long
- * as the host is under 0.8 s late.
+ * How long after its Cue an effect's base frame is. The tour Cues once the pad is reset and attaches
+ * the effect a second later; the watch notes the Cue a little late (a 0.1 s poll, more when a pass
+ * runs long), so the base is a little after the noted time and still a bare pad as long as the
+ * Cue is noted under 0.8 s late.
  */
-export const BASE_AFTER_MARK = 0.2;
+export const BASE_AFTER_CUE = 0.2;
 
-/** The tour's wait on the bare pad before each attach (FxTour_Reset), in real seconds. */
+/** The tour's wait on the bare pad before each attach (FxTour_Reset), in real seconds, in a recording made before the tour saved any Cue. */
 const RESET_WAIT = 0.5;
 
 /**
- * Where each effect is in the video. Its mark (saved once its pad is reset) places it: the base
- * frame is BASE_AFTER_MARK later. A recording without marks places it by the previous effect's
+ * Where each effect is in the video. Its Cue (saved once its pad is reset) places it: the base
+ * frame is BASE_AFTER_CUE later. A recording without Cues places it by the previous effect's
  * last stop instead: after that frame's hold, the tour resets the pad and waits
  * RESET_WAIT, and the base is the middle of that wait. The first effect of such a recording has
  * no previous one: its base is `leadIn(effect)` seconds before its first stop, the time the tour
  * spends from the attach to that frame, plus half the reset wait. The search ends at its stand
  * frame's stop (the host moves only after it), else its last stop; the clip ends at the next
- * effect's base, or `hold` after its own last stop. An effect with no
- * timed stop has no segment.
+ * effect's reset Cue (its base, without Cues), or `hold` after its own last stop, open then. An
+ * effect with no timed stop has no segment.
  */
 export function effectSegments(shots: readonly EffectShot[], timeline: VideoTimeline, hold: number, leadIn: (effect: number) => number = () => 4): EffectSegment[] {
   const effects = [...new Set(shots.map((shot) => shot.effect))].sort((a, b) => a - b);
-  const placed: { effect: number; base: number; searchEnd: number; last: number }[] = [];
+  const placed: { effect: number; base: number; reset: number | undefined; searchEnd: number; last: number }[] = [];
   let previousLast: number | undefined;
   for (const effect of effects) {
     const timed = shots.filter((shot) => shot.effect === effect && timeline.stops.has(shot.stop));
@@ -72,21 +59,22 @@ export function effectSegments(shots: readonly EffectShot[], timeline: VideoTime
     const times = timed.map((shot) => timeline.stops.get(shot.stop)!);
     const first = Math.min(...times);
     const last = Math.max(...times);
-    const mark = timeline.marks.get(effect + 1);
+    const cue = timeline.cues.get(effect + 1);
     const base =
-      mark !== undefined
-        ? mark + BASE_AFTER_MARK
+      cue !== undefined
+        ? cue + BASE_AFTER_CUE
         : previousLast !== undefined
           ? previousLast + hold + RESET_WAIT / 2
           : first - leadIn(effect) - RESET_WAIT / 2;
     const stand = timeline.stops.get(timed.find((shot) => shot.label === "stand")?.stop ?? -1);
-    placed.push({ effect, base: Math.max(0, Math.min(base, first)), searchEnd: stand ?? last, last });
+    placed.push({ effect, base: Math.max(0, Math.min(base, first)), reset: cue, searchEnd: stand ?? last, last });
     previousLast = last;
   }
   return placed.map((each, n) => {
     const next = placed[n + 1];
-    const end = next && next.effect === each.effect + 1 ? next.base : each.last + hold;
-    return { effect: each.effect, base: each.base, searchEnd: Math.max(each.base, each.searchEnd), end: Math.max(each.searchEnd, end) };
+    const bounded = next !== undefined && next.effect === each.effect + 1;
+    const end = bounded ? (next.reset ?? next.base) : each.last + hold;
+    return { effect: each.effect, base: each.base, searchEnd: Math.max(each.base, each.searchEnd), end: Math.max(each.searchEnd, end), ...(bounded ? {} : { open: true as const }) };
   });
 }
 
@@ -106,83 +94,68 @@ export type EffectCut = { readonly spans: readonly ClipSpan[]; readonly searchEn
 /** The whole segment as one span, searched to its searchEnd: the cut before phases. */
 export const wholeCut = (segment: EffectSegment): EffectCut => ({ spans: [{ parts: ["attach", "move", "destroy", "death"], from: segment.base, to: segment.end }], searchEnd: segment.searchEnd });
 
-/** The tour's wait before it saves a frame's stop (FxTour_Shot), in real seconds. */
-const SHOT_WAIT = 0.25;
-/** The effect is attached a second after its mark (FxTour_Reset), so this long after its base. */
-const ATTACH_AFTER_BASE = 1 - BASE_AFTER_MARK;
-/** How long after a plain Destroy the after-destroy frame is taken (FxTour_Film's wait), in game seconds. */
-const DESTROY_WAIT = 0.5;
-/** The death copy's wait after it is attached, past its Birth (FxTour_Film), in game seconds. */
-const DEATH_SETTLE = 0.75;
-/** The reset's wait on the bare pad when the tour is recorded (FxTour_Reset), in real seconds. */
-const RESET_WAIT_VIDEO = 1;
-/** How late the host notes a stop at most: a stop is the frame's moment plus up to this. */
-const NOTED_LATE = 0.45;
 /** How much of a looping Stand a clip keeps after Birth. */
 const STAND_KEEP = 0.8;
-/** How long a clip keeps before an event the stops place, past NOTED_LATE, and after one ends. */
-const LEAD = 0.1;
+/**
+ * How long a clip keeps before an event's Cue, and after the event ends. A Cue is noted up to a
+ * poll late (0.1 s while recording, capture-tour.ts), more when a pass runs long: the move's start
+ * and the Destroy are Cued as a frame's hold ends, when the watch can still be finishing that
+ * frame's capture. So a span opens LEAD before its Cue, and a long Death ends LEAD before the next
+ * effect's reset Cue, as its copy is removed then.
+ */
+const LEAD = 0.4;
 const TAIL = 0.3;
-/** How long a clip keeps after a plain Destroy: the after-destroy frame is 0.75 s in, lingering particles a little longer. */
+/**
+ * How much bare pad a clip opens on before the attach's Cue: the frame the picks are scored
+ * against, so it has to be bare even when the Cue is noted late. The tour waits a second on the
+ * bare pad before the attach when it records (FxTour_Reset, effect-tour.ts's WAIT.padRecorded),
+ * which this must stay under.
+ */
+const BARE_LEAD = 0.5;
+/** How long a clip keeps after a plain Destroy, for particles that linger. */
 const DESTROY_KEEP = 1.25;
 
 /**
- * The phases of one effect's clip, from the tour's script (effectTourScript) and the stops it was
- * filmed at: the attach and Birth, then STAND_KEEP of a looping Stand (all of one that plays once);
- * the whole move; the Destroy and what lingers after it; the Death. The holds between, where the
- * stills are taken and little moves, are dropped. Each event's time is reckoned back from the stop
- * of the frame that follows it (the frame's wait, from `plan`), and a window opens NOTED_LATE early
- * since the host notes a stop late; a stop missing from the recording is reckoned on from the one
- * before. The attach window opens at the base, the frame known to show the bare pad. Windows that
- * touch are joined, and none leaves the segment or runs into the next reset. Game seconds are taken as real ones, as Test
- * Document runs them. A missile's or ribbon model's frames are searched through its move, where its
- * trail is; others' up to the stand frame, as before.
+ * The phases of one effect's clip, each from the Cue the tour saved just before its event
+ * (effectTourScript, batch `cues`): the attach and Birth, then STAND_KEEP of a looping Stand (all
+ * of one that plays once); the whole move, from its start's Cue to its end's; the Destroy and what
+ * lingers after it; the Death. The holds between, where the stills are taken and little moves, are
+ * dropped. Each span opens LEAD before its Cue (BARE_LEAD for the attach) and ends TAIL after its
+ * event; how long an animation runs comes from `plan`, its game seconds taken as real ones, as
+ * Test Document runs them. A move whose end's Cue is missing ends `plan.move` after its start; an
+ * event whose Cue is missing is left out. Without the attach's Cue (a recording made before the
+ * tour Cued each event) the clip is the whole segment. Windows that touch are joined, and none
+ * leaves the segment, but an open one's end gives way to its events: a Death or Destroy Cued after
+ * the last stop the watch noted is kept whole. A missile's or ribbon model's frames are searched through its move, where its
+ * trail is; others' up to the stand frame.
  */
-export function effectCut(segment: EffectSegment, shots: readonly EffectShot[], plan: Pick<EffectPlan, "birth" | "standShot" | "standLoops" | "move" | "death" | "fast">, timeline: VideoTimeline, hold: number): EffectCut {
-  const own = shots.filter((shot) => shot.effect === segment.effect).sort((a, b) => a.stop - b.stop);
-  const attach = segment.base + ATTACH_AFTER_BASE;
-  // Each frame's stop: as noted, else reckoned on from the frame before.
-  const at = new Map<EffectShotLabel, number>();
-  let previous: { label: EffectShotLabel; time: number } | undefined;
-  for (const shot of own) {
-    const gap = (from: EffectShotLabel | undefined): number => {
-      if (shot.label === "birth") return plan.birth + SHOT_WAIT;
-      if (shot.label === "stand") return from === "birth" ? hold + plan.birth + plan.standShot + SHOT_WAIT : plan.standShot + SHOT_WAIT;
-      if (shot.label === "moving") return hold + plan.move + SHOT_WAIT;
-      if (shot.label === "after-destroy") return hold + DESTROY_WAIT + SHOT_WAIT;
-      return hold + RESET_WAIT_VIDEO + 2 * plan.birth + DEATH_SETTLE + plan.death + SHOT_WAIT;
-    };
-    const time = timeline.stops.get(shot.stop) ?? (previous ? previous.time : attach) + gap(previous?.label);
-    at.set(shot.label, time);
-    previous = { label: shot.label, time };
+export function effectCut(segment: EffectSegment, cues: readonly EffectCue[], plan: Pick<EffectPlan, "birth" | "standShot" | "standLoops" | "move" | "death" | "fast">, timeline: VideoTimeline): EffectCut {
+  const at = new Map<EffectEvent, number>();
+  for (const each of cues) {
+    const time = each.effect === segment.effect ? timeline.cues.get(each.cue) : undefined;
+    if (time !== undefined) at.set(each.event, time);
   }
+  const attach = at.get("attach");
+  if (attach === undefined) return wholeCut(segment);
   const windows: ClipSpan[] = [];
   const keep = plan.standLoops ? STAND_KEEP : Math.max(STAND_KEEP, 2 * plan.standShot + TAIL);
-  windows.push({ parts: ["attach"], from: segment.base, to: attach + 2 * plan.birth + keep });
-  const stand = at.get("stand");
-  const moving = at.get("moving");
+  windows.push({ parts: ["attach"], from: attach - BARE_LEAD, to: attach + 2 * plan.birth + keep });
+  const started = at.get("move-start");
   let trail: ClipSpan | undefined;
-  if (plan.move > 0 && moving !== undefined) {
-    const stopped = moving - SHOT_WAIT;
-    const started = Math.min(stopped - plan.move, stand !== undefined ? stand + hold : Infinity);
-    trail = { parts: ["move"], from: started - NOTED_LATE - LEAD, to: stopped + TAIL };
+  if (plan.move > 0 && started !== undefined) {
+    trail = { parts: ["move"], from: started - LEAD, to: (at.get("move-end") ?? started + plan.move) + TAIL };
     windows.push(trail);
   }
-  const afterDestroy = at.get("after-destroy");
-  if (afterDestroy !== undefined) {
-    const destroyed = afterDestroy - SHOT_WAIT - DESTROY_WAIT;
-    windows.push({ parts: ["destroy"], from: destroyed - NOTED_LATE - LEAD, to: destroyed + DESTROY_KEEP });
-  }
-  const death = at.get("death");
-  if (plan.death > 0 && death !== undefined) {
-    const dies = death - SHOT_WAIT - plan.death;
-    // The copy is removed and the pad reset (the camera with it) a hold after the death frame, a
-    // long Death cut short: the window ends before then, however late the stop was noted.
-    windows.push({ parts: ["death"], from: dies - NOTED_LATE - LEAD, to: Math.min(dies + 2 * plan.death + TAIL, death + hold - NOTED_LATE) });
-  }
+  const destroyed = at.get("destroy");
+  if (destroyed !== undefined) windows.push({ parts: ["destroy"], from: destroyed - LEAD, to: destroyed + DESTROY_KEEP });
+  const dies = at.get("death");
+  // The copy is removed and the next effect's pad reset a hold after the death frame, a long Death
+  // cut short: the window ends before that reset's Cue.
+  if (plan.death > 0 && dies !== undefined) windows.push({ parts: ["death"], from: dies - LEAD, to: segment.open ? dies + 2 * plan.death + TAIL : Math.min(dies + 2 * plan.death + TAIL, segment.end - LEAD) });
+  const end = segment.open ? Math.max(segment.end, ...windows.map((each) => each.to)) : segment.end;
   const spans: ClipSpan[] = [];
   for (const window of windows
-    .map((each) => ({ ...each, from: Math.max(segment.base, each.from), to: Math.min(segment.end, each.to) }))
+    .map((each) => ({ ...each, from: Math.max(segment.base, each.from), to: Math.min(end, each.to) }))
     .filter((each) => each.to > each.from)
     .sort((a, b) => a.from - b.from)) {
     const last = spans[spans.length - 1];
@@ -299,27 +272,6 @@ export type EffectVideoResult = {
   readonly peaks: readonly { readonly file: string; readonly seconds: number }[];
 };
 
-/** How cutEffect runs ffmpeg: `nice` runs it at a lower priority, for a machine busy with something else. */
-export type CutOptions = { readonly nice?: boolean };
-
-/** The filter that trims `spans` out of a stream seeked to `start` and joins them, ending in [joined]. */
-function joinFilter(spans: readonly ClipSpan[], start: number): string {
-  const trims = spans.map((span, n) => `[0:v]trim=start=${(span.from - start).toFixed(3)}:end=${(span.to - start).toFixed(3)},setpts=PTS-STARTPTS[s${n}]`);
-  return `${trims.join(";")};${spans.map((_, n) => `[s${n}]`).join("")}concat=n=${spans.length}:v=1:a=0[joined]`;
-}
-
-const limits = (seconds: number, maxOutputBytes: number) => ({ timeoutMs: (60 + seconds * 4) * 1000, maxOutputBytes });
-
-/**
- * A clip's HEVC quality (hevc_videotoolbox's -q:v, 0-100): as high as the recording's, so the
- * second encode loses next to nothing more. The clips are masters, which a gallery encodes for the
- * web itself.
- */
-export const CLIP_QUALITY = 90;
-
-/** The largest clip written, in bytes: a clip of an effect is seconds long, a few MB at CLIP_QUALITY. */
-const CLIP_MAX_BYTES = 200 * 1024 * 1024;
-
 /** How long a trail's clip keeps of its host before the trail first shows. */
 const TRAIL_LEAD = 0.3;
 
@@ -377,13 +329,12 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
   const probe = cut.trail ? [...planned] : searched.length ? searched : [{ ...planned[0]!, to: Math.min(planned[0]!.to, start + 0.1) }];
   const probeReach = probe[probe.length - 1]!.to - start;
   const probeSeconds = Math.max(0.1, probe.reduce((sum, span) => sum + span.to - span.from, 0));
-  const run = (args: string[], limit: ReturnType<typeof limits>) => (options.nice ? runBounded("nice", ["-n", "10", "ffmpeg", ...args], limit) : runBounded("ffmpeg", args, limit));
   const clips = path.join(outDir, "clips");
   const peaksDir = path.join(outDir, "peaks");
   await mkdir(clips, { recursive: true });
   await mkdir(peaksDir, { recursive: true });
   const clip = path.join(clips, `${name}.mp4`);
-  const partial = path.join(clips, `${name}.mp4.partial`);
+  let encoded = false;
   const peaks: { file: string; seconds: number }[] = [];
 
   const scratch = await mkdtemp(path.join(os.tmpdir(), "effect-video-"));
@@ -394,14 +345,15 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
     // One decode for both: the small grey frames that are scored and the full frames to keep, from
     // the same resampled stream, so a picked frame is the one scored. Seeking for each picked frame
     // instead can land a frame off in a recording whose frames come unevenly, and a burst lasts three.
-    await run(
+    await runFfmpeg(
       [
         "-v", "error", "-y", "-ss", start.toFixed(3), "-t", probeReach.toFixed(3), "-i", video, "-an",
         "-filter_complex", `${joinFilter(probe, start)};[joined]fps=${PROBE_FPS},split=2[probe][full];[probe]scale=${PROBE_WIDTH}:${PROBE_HEIGHT},format=gray[grey]`,
         "-map", "[grey]", "-f", "rawvideo", raw,
         "-map", "[full]", "-q:v", "3", path.join(scratch, "%05d.jpg"),
       ],
-      limits(probeReach, frameCount * (frameBytes + 2 * 1024 * 1024)),
+      cutLimits(probeReach, frameCount * (frameBytes + 2 * 1024 * 1024)),
+      options,
     );
     const frames = new Uint8Array(await readFile(raw));
     const scores = changeScores(frames, frameBytes);
@@ -424,9 +376,9 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
     } else {
       picked = pickPeaks(scores, PEAKS, gap, CHANGE_FLOOR);
     }
-    const clipStart = spans[0]!.from;
-    const reach = spans[spans.length - 1]!.to - clipStart;
-    await run(["-v", "error", "-y", "-ss", clipStart.toFixed(3), "-t", reach.toFixed(3), "-i", video, "-an", "-filter_complex", joinFilter(spans, clipStart), "-map", "[joined]", "-c:v", "hevc_videotoolbox", "-q:v", String(CLIP_QUALITY), "-tag:v", "hvc1", "-fs", String(CLIP_MAX_BYTES), "-f", "mp4", partial], limits(reach, CLIP_MAX_BYTES));
+    // Encoded before the peaks are kept, so a cut that fails leaves neither.
+    await encodeClip(video, spans, clip, "master", options);
+    encoded = true;
     for (const [n, frame] of picked.entries()) {
       const file = path.join(peaksDir, `${name}-${n + 1}.jpg`);
       // Into the clip as cut: the same as into the probe unless a trail's spans were trimmed.
@@ -434,10 +386,10 @@ export async function cutEffect(video: string, segment: EffectSegment, outDir: s
       peaks.push({ file, seconds: joinedPlace(spans, time, time + 1e-6)[0] });
       await rename(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file).catch(() => copyFile(path.join(scratch, `${String(frame + 1).padStart(5, "0")}.jpg`), file));
     }
-    await rename(partial, clip);
     return { effect: segment.effect, clip, spans, peaks };
   } catch (error) {
-    for (const file of [partial, ...peaks.map((peak) => peak.file)]) await rm(file, { force: true });
+    // A clip there from before stays whole unless this cut replaced it.
+    for (const file of [...(encoded ? [clip] : []), ...peaks.map((peak) => peak.file)]) await rm(file, { force: true });
     throw error;
   } finally {
     await rm(scratch, { recursive: true, force: true });

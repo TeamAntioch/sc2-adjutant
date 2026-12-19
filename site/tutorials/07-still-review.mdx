@@ -182,7 +182,7 @@ On the page:
 
 - **Side by side** shows each Shot's versions in a row. **Flip** shows one version at a time in the same place, so a change stands out: the buttons, or keys 1 to 9, pick the version. Click a frame to see it full size.
 - **Lift shadows** brightens every frame. It changes only how the page shows them.
-- Under each Shot, pick its **best** version, or **No change**, choose any **tags** (Too busy, Too flat, Seams, Wrong colour, Good) and write a **note**.
+- Under each Shot, pick its **verdict**: its **best** version, or **No change** (with one version, **Good** or **Needs work**). Choose any **tags** (Too busy, Too flat, Seams, Wrong colour) and write a **note**.
 - To point at one place in a Shot, **mark** it: click a frame to open it full size, drag a rectangle over the place, and say what to do there in the note box beside it. A Shot can have several **Marks**, numbered in the order you drew them. They show on every version's frame of the Shot, since every version frames it through the same camera, and under the Shot, where you can change a Mark's note or remove it.
 - Under **Overall**, a note on the whole round. Then press **Done reviewing**.
 
@@ -225,7 +225,7 @@ Claude reads the page's database with its ArtifactData tool, every document in `
       {
         path: "shots/2",
         data: {
-          best: "washes",
+          verdict: "washes",
           tags: ["seams"],
           note: "TODO(author): the author's own note on the flats Shot",
           marks: [{ box: [0.62, 0.3, 0.84, 0.58], note: "TODO(author): the author's own note on the marked place", version: "washes" }],

@@ -1,12 +1,12 @@
 // Trigger Folders in the trigger document, written as the Editor saves them, on synthetic triggers.
 import { describe, expect, it } from "vitest";
 
-import { libraryItems } from "../../src/triggers/splice-triggers.js";
+import { libraryItems } from "../../src/triggers/map-triggers.js";
 import { NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
 import type { Trigger, TriggerDocument, TriggerVariable } from "../../src/triggers/trigger-model.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
 import { triggerNameStrings } from "../../src/triggers/write-trigger-strings.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const variable = (id: string, name: string): TriggerVariable => ({ id, name, type: "int", initial: { id: `${id.slice(0, 7)}F`, value: { kind: "int", value: 1 } } });
 const trigger = (id: string, name: string): Trigger => ({ id, name, events: [{ id: `${id.slice(0, 6)}E${id.slice(-1)}`, def: F.mapInit, params: {} }], actions: [] });

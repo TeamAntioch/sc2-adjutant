@@ -38,7 +38,7 @@ import { parseSetLooks } from "../cutscene/set-looks.js";
 import { lightings, lightVariants, type TestLight, testLightData } from "../cutscene/light-test.js";
 import { hostContext, loadMachineConfig } from "../host/machine-config.js";
 import { readDocumentHeader, withDocumentHeaderDependencies } from "../map/read-document-header.js";
-import { withCustomScript } from "../triggers/custom-script.js";
+import { MapTriggers } from "../triggers/map-triggers.js";
 
 const MAP_NAME = "cinematic-set-sheet.SC2Map";
 
@@ -149,6 +149,8 @@ async function main(): Promise<void> {
   await cp(base, map, { recursive: true });
   await rm(path.join(map, "MapScript.galaxy"), { force: true });
   // Data errors would print over every frame; and the story campaigns hold Blizzard's set models.
+  // Set here, not only by a capture copy's recipe: capture-sets --attach films the author's own Test
+  // Document of this map, with no copy.
   await writeFile(path.join(map, "MapInfo"), hideErrorsDuringTest(await readFile(path.join(map, "MapInfo"))));
   const header = await readFile(path.join(map, "DocumentHeader"));
   const dependencies = sheetDependencies(readDocumentHeader(header).dependencies);
@@ -156,7 +158,7 @@ async function main(): Promise<void> {
   const info = await readFile(path.join(map, "DocumentInfo"), "utf8");
   const listed = `<Dependencies>\n${dependencies.map((dependency) => `        <Value>${dependency}</Value>\n`).join("")}    </Dependencies>`;
   await writeFile(path.join(map, "DocumentInfo"), /<Dependencies>[\s\S]*?<\/Dependencies>/.test(info) ? info.replace(/<Dependencies>[\s\S]*?<\/Dependencies>/, listed) : info.replace("</DocInfo>", `    ${listed}\n</DocInfo>`));
-  await writeFile(path.join(map, "Triggers"), withCustomScript(undefined, "C5500001", sheet.script, "Cs_Init"));
+  await MapTriggers.of({}).withCustomScript({ id: "C5500001", script: sheet.script, init: "Cs_Init" }).saveTo(map);
   const components = await readFile(path.join(map, "ComponentList.SC2Components"), "utf8");
   if (!components.includes('Type="cuts"')) {
     await writeFile(path.join(map, "ComponentList.SC2Components"), components.replace("</Components>", '    <DataComponent Type="cuts">Cutscenes/Index</DataComponent>\n</Components>'));

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { GameLibrary } from "../../src/mods/library-galaxy.js";
 import { librariesInReach } from "../../src/mods/library-reach.js";
 import { bindLibraryNames, KeptGalaxyRenderer } from "../../src/triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import { CORE_PRIMITIVES, type FunctionDef } from "../../src/triggers/trigger-catalog.js";
 import { elementOf, readTriggersFile, triggerStringNames } from "../../src/triggers/triggers-file.js";
 

@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import { applyKeptHolds, type KeptHoldEntry } from "../../src/triggers/kept-holds.js";
 import { KeptGalaxyRenderer } from "../../src/triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../../src/triggers/splice-map-script.js";
+import { keptElementSpan } from "../../src/triggers/map-triggers.js";
 import { call, debugMessage, runTrigger } from "../../src/triggers/trigger-builders.js";
 import { CORE_PRIMITIVES, NTVE_FUNCTIONS as F } from "../../src/triggers/trigger-catalog.js";
 import type { Trigger, TriggerDocument } from "../../src/triggers/trigger-model.js";
 import { elementOf, readTriggersFile } from "../../src/triggers/triggers-file.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
-import { writeTriggersXml } from "../../src/triggers/write-triggers-xml.js";
+import { writeTriggersXml } from "../../src/triggers/triggers-xml.js";
 
 const stealthRef = { id: "0000A002", name: "Stealth" };
 const opening: Trigger = {

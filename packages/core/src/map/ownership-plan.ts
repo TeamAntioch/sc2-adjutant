@@ -1,18 +1,21 @@
-// Who owns each part of a Map Package, decided once before writeMapPackage writes anything (ADR-0010).
+// Who owns each part of a Map Package, decided once before its orchestrator, writeMapPackage or
+// writeMeleePackage, writes anything (ADR-0010).
 //
-// A package is one of three modes: a melee map, a Mission compiled whole, or a Mission compiled
+// A package is compiled whole (a Mission's whose Zones generate all its ground, or a melee map's) or
 // beside Kept terrain (the package's terrain, map info and triggers stay as the Editor saved them).
 // The plan says, for each part of the package, whether the compile writes it, the package keeps it,
 // or the compile patches it in place, and holds the preconditions a Kept package must meet and
 // the words they are refused in. It reads no file: the caller passes what it found.
 //
-// writeMapPackage's sections ask the plan; PackageOutput (out.keep, out.remove, out.patchKept)
-// carries it out.
+// The orchestrators' sections (package-sections.ts) ask the plan, and return the operations
+// (keep, remove, patch Kept) that PackageOutput carries out.
 
-import { hasKeptTerrain, type MissionBlueprint } from "../domain/mission-blueprint.js";
+import type { GroundBlueprint } from "../domain/ground-blueprint.js";
+import { type MissionBlueprint } from "../domain/mission-blueprint.js";
+import { type MissionPackageMode } from "../domain/mission-package-mode.js";
 import { componentVersionFileName } from "./write-component-version.js";
 
-export type PackageMode = "melee" | "compiled" | "beside-kept";
+export type PackageMode = MissionPackageMode["terrain"];
 
 /** The compile writes the part, the package keeps it as the Editor saved it, or the compile changes the package's own in place. */
 export type Owner = "compile" | "package" | "patch";
@@ -31,10 +34,11 @@ export type Owner = "compile" | "package" | "patch";
 export type PackagePart = "terrain" | "pathing" | "lightingMap" | "mapInfo" | "missionData" | "doodadCatalogs" | "triggers" | "componentList";
 
 export type OwnershipInput = {
-  readonly blueprint: Pick<MissionBlueprint, "id" | "zones" | "kept">;
+  /** The map's id and Zones, and a Mission's Kept References. */
+  readonly blueprint: Pick<GroundBlueprint, "id" | "zones"> & Partial<Pick<MissionBlueprint, "kept">>;
   readonly outputDir: string;
-  /** Whether the compile writes a melee map (options.melee given). */
-  readonly melee: boolean;
+  /** How the package is compiled: a Mission's as missionPackageMode decided it, a melee map's whole. */
+  readonly packageMode: Pick<MissionPackageMode, "terrain">;
 };
 
 /** A part beside Kept terrain: who owns it, and the files the package keeps whole for it (the terrain, the map's size, players, dependencies and header). */
@@ -64,13 +68,14 @@ export const BESIDE_KEPT: Readonly<Record<PackagePart, BesideKeptPart>> = {
 
 export type OwnershipPlan = {
   readonly mode: PackageMode;
-  readonly melee: boolean;
   /** A Blueprint with Kept terrain, compiled in its own package. */
   readonly besideKept: boolean;
   /** Whether the compile writes, keeps or patches the part. */
   owner(part: PackagePart): Owner;
   /** The files the package keeps whole, for PackageOutput.keep; none unless beside Kept terrain. */
   readonly keptFiles: readonly string[];
+  /** Those of keptFiles that are the part's: what its section keeps, and never writes. */
+  keptFilesOf(part: PackagePart): readonly string[];
   /** The kind the ComponentList is written as. */
   readonly componentListKind: "components" | "kept-components";
   /** The refusal if the package can't be compiled beside: it needs a compile record and a MapInfo. */
@@ -91,23 +96,23 @@ export type OwnershipPlan = {
 
 /** Decides the ownership of the package the options describe; `table` is BESIDE_KEPT, a parameter so a test can flip an entry. */
 export function planOwnership(input: OwnershipInput, table: Readonly<Record<PackagePart, BesideKeptPart>> = BESIDE_KEPT): OwnershipPlan {
-  const { blueprint, outputDir, melee } = input;
-  const besideKept = !melee && hasKeptTerrain(blueprint);
-  const mode: PackageMode = melee ? "melee" : besideKept ? "beside-kept" : "compiled";
+  const { blueprint, outputDir, packageMode } = input;
+  const mode: PackageMode = packageMode.terrain;
+  const besideKept = mode === "beside-kept";
   const owner = (part: PackagePart): Owner => (besideKept ? table[part].owner : "compile");
   return {
     mode,
-    melee,
     besideKept,
     owner,
     keptFiles: besideKept ? Object.values(table).flatMap((part) => (part.owner === "compile" ? [] : (part.files ?? []))) : [],
+    keptFilesOf: (part) => (besideKept && table[part].owner !== "compile" ? (table[part].files ?? []) : []),
     componentListKind: owner("componentList") === "compile" ? "components" : "kept-components",
     packageRefusal: (hasRecord, hasMapInfo) =>
       besideKept && (!hasRecord || !hasMapInfo)
         ? `${blueprint.id} ${blueprint.zones.length === 0 ? "has no Zones, so every terrain cell is Kept Content" : "has Kept terrain beside its Zones"}, and ${outputDir} isn't a Map Package with a compile record to keep it from: compile the Mission in place, into its own package (no output folder), or import a map for it (import-map)`
         : undefined,
     keptReferencesRefusal: (buildsMissionTriggers, hasRecord, blueprintTriggers) =>
-      buildsMissionTriggers && !hasRecord && blueprint.kept.some((reference) => !(reference.kind === "trigger" && blueprintTriggers.has(String(reference.editorId))))
+      buildsMissionTriggers && !hasRecord && (blueprint.kept ?? []).some((reference) => !(reference.kind === "trigger" && blueprintTriggers.has(String(reference.editorId))))
         ? `${blueprint.id} has Kept References, but ${outputDir} has no compile record, so its triggers would be written whole over the Kept Content they name: compile the Mission in place, into its own package (no output folder), once it has a record (import-map writes one)`
         : undefined,
     writesTriggers: (requested, splicesAny) => requested && (owner("triggers") === "compile" || splicesAny),

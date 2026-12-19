@@ -6,7 +6,7 @@ import { MissionBlueprintSchema } from "../../src/domain/mission-blueprint.js";
 import { StyleBlueprintSchema } from "../support/workspaces.js";
 import { TEXELS_PER_CELL } from "../../src/terrain/texture-grid.js";
 import { rasterizeTerrain } from "../../src/terrain/rasterize.js";
-import { buildMissionGameData } from "../../src/triggers/build-mission-triggers.js";
+import { missionGameData } from "../../src/map/map-catalogs.js";
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
   { x: x0, y: y0 },
@@ -62,7 +62,7 @@ describe("texture palette", () => {
   });
 
   it("writes them as the tileset's blend textures in map data, since they differ from BelShir's", () => {
-    const terrainData = buildMissionGameData(parsed)["TerrainData.xml"]!;
+    const terrainData = missionGameData(parsed)["TerrainData.xml"]!;
     expect(terrainData).toContain('<CTerrain id="BelShirEx2">');
     expect(terrainData).toContain('<BlendTextures index="0" value="MarSaraDirt"/>');
     expect(terrainData).toContain('<BlendTextures index="5" value="KorhalPlatform1"/>');

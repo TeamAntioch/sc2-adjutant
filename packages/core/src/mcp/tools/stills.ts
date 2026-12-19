@@ -4,7 +4,7 @@
 import path from "node:path";
 import { z } from "zod";
 
-import { buildStillReview, NO_CHANGE, recordStillFeedback, STILL_TAGS } from "../../capture/still-review.js";
+import { buildStillReview, NO_CHANGE, recordStillFeedback, STILL_TAGS, STILL_VERDICTS } from "../../capture/still-review.js";
 import { shotsForZones, STILL_SHOT_SIZE } from "../../capture/zone-shots.js";
 import { hostContext } from "../../host/machine-config.js";
 import { missionBlueprintPath } from "../../plugins/workspace.js";
@@ -16,15 +16,19 @@ import { ADDITIVE, DESTRUCTIVE, type GroupRegistrar } from "./tool-group.js";
 const SetSchema = z.string().min(1).describe("The set's name: letters, digits, dots, dashes and underscores. A set is one comparison, its Shots fixed, reviewed over rounds");
 const FolderSchema = z.string().min(1);
 
-export function registerStillTools(tool: GroupRegistrar<"shots_for_zones" | "build_still_review" | "record_still_feedback">, ctx: CallContext): void {
-  /** A folder the tools read or write: absolute, or relative to the Workspace's root; inside the Workspace or the machine's cacheDir. */
-  const folderIn = async (folder: string, what: string): Promise<string> => {
+/** A folder a review tool reads or writes: absolute, or relative to the Workspace's root; inside the Workspace or the machine's cacheDir. */
+export const reviewFolderIn =
+  (ctx: CallContext) =>
+  async (folder: string, what: string): Promise<string> => {
     const root = await ctx.root();
     const resolved = path.resolve(root, folder);
     const { cacheDir } = hostContext(ctx.host.machine).machine;
     if ((await isInside(root, resolved, { orSame: true })) || (cacheDir && (await isInside(cacheDir, resolved, { orSame: true })))) return resolved;
     throw new Error(`${what} ${folder} must be inside the Workspace ${root}${cacheDir ? ` or the machine's cacheDir ${cacheDir}` : ""}`);
   };
+
+export function registerStillTools(tool: GroupRegistrar<"shots_for_zones" | "build_still_review" | "record_still_feedback">, ctx: CallContext): void {
+  const folderIn = reviewFolderIn(ctx);
 
   tool(
     "shots_for_zones",
@@ -54,7 +58,7 @@ export function registerStillTools(tool: GroupRegistrar<"shots_for_zones" | "bui
     {
       title: "Build a Still Review round",
       annotations: DESTRUCTIVE,
-      description: `Builds one round of a Still Review: the same Shots captured on several versions of a map (capture_shots folders), checked and laid out side by side for the author to judge. Each version is { label, note, captures }: its first capture folder holds every Shot, and later ones (retakes) fill the Shots the earlier lack, matched by place, since a retake numbers its own Shots from 1. Every frame is checked against a reference capture (the first version's first by default), which must be one whose frames you have looked at and found right, since a wrong frame there makes the right ones look wrong; where two of its frames show one place, the earlier is called wrong. Each frame is: ok; missing (no frame); late (capture_shots dropped it); wrong (it matches another Shot's place clearly better than its own); unconfirmed (nothing matches it well, as after a big repaint of the ground). Missing, late and wrong frames are left off the page with the gap labelled, and the reply and review.json's retakes name exactly the Shots to retake per version, with that version's map: capture them, then build the round again with the retake folder after the version's first. Writes missions/<id>/output/stills/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/): review.json, frames/ (the frames shown, at most 1600 px wide) and index.html, the page. Rebuilding a round replaces it, until its feedback is recorded. Publish index.html as an artifact with the capabilities { db: {}, user: {} }, with every file of frames/ beside it at frames/<file>. The page keeps the author's picks in the artifact's db: shots/<n> { best, tags, note } (best is a version's label or "${NO_CHANGE}"; tags from ${STILL_TAGS.join(", ")}), review/overall { note } and review/status { done }. Give previous, the last round's folder, once its feedback is recorded, and the page shows that feedback beside each Shot.`,
+      description: `Builds one round of a Still Review: the same Shots captured on several versions of a map (capture_shots folders), checked and laid out side by side for the author to judge. Each version is { label, note, captures }: its first capture folder holds every Shot, and later ones (retakes) fill the Shots the earlier lack, matched by place, since a retake numbers its own Shots from 1. Every frame is checked against a reference capture (the first version's first by default), which must be one whose frames you have looked at and found right, since a wrong frame there makes the right ones look wrong; where two of its frames show one place, the earlier is called wrong. Each frame is: ok; missing (no frame); late (capture_shots dropped it); wrong (it matches another Shot's place clearly better than its own); unconfirmed (nothing matches it well, as after a big repaint of the ground). Missing, late and wrong frames are left off the page with the gap labelled, and the reply and review.json's retakes name exactly the Shots to retake per version, with that version's map: capture them, then build the round again with the retake folder after the version's first. Writes missions/<id>/output/stills/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/): review.json, frames/ (the frames shown, at most 1600 px wide) and index.html, the page. Rebuilding a round replaces it, until its feedback is recorded. Publish index.html as an artifact with the capabilities { db: {}, user: {} }, with every file of frames/ beside it at frames/<file>. The page keeps the author's picks in the artifact's db: shots/<n> { verdict, tags, note, marks } (verdict is ${STILL_VERDICTS.join(" or ")} with one version; with several, the best version's label or "${NO_CHANGE}"; tags from ${STILL_TAGS.join(", ")}), review/overall { note } and review/status { done }. Give previous, the last round's folder, once its feedback is recorded, and the page shows that feedback beside each Shot.`,
       inputSchema: {
         mission: MissionSchema.optional(),
         folder: FolderSchema.optional().describe("For a map that isn't a Mission's: the folder its sets go in, inside the Workspace or the machine's cacheDir"),
@@ -63,7 +67,7 @@ export function registerStillTools(tool: GroupRegistrar<"shots_for_zones" | "bui
         versions: z
           .array(
             z.object({
-              label: z.string().min(1).describe("Short and unique, such as before or washes"),
+              label: z.string().min(1).describe(`Short and unique, such as before or washes; not ${[...STILL_VERDICTS, NO_CHANGE].join(", ")}`),
               note: z.string().optional().describe("What changed in this version"),
               captures: z.array(FolderSchema).min(1).describe("capture_shots folders, absolute or relative to the Workspace: a full capture first, then any retakes"),
             }),

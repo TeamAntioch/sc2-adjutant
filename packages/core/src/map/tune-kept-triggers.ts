@@ -12,8 +12,10 @@
 // wrong) refuses too, so the tool never writes Galaxy it can't vouch for. Every edit is checked
 // before any file is written, nothing is written while the Editor has the map open, and the files are
 // written all together or not at all.
+//
+// The package's Triggers and MapScript are read and edited through the map triggers model
+// (triggers/map-triggers.ts, ADR-0032): this module decides what an edit means and checks it.
 
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,10 +27,10 @@ import { type GameLibrary, gameTriggerLibraries } from "../mods/library-galaxy.j
 import { librariesInReach } from "../mods/library-reach.js";
 import { parseMissionBlueprint, type Workspace } from "../plugins/workspace.js";
 import { bindLibraryNames, fillLibraryNames, KeptGalaxyRenderer, SWITCH, textValueKeys, type KeptCatalog, type UnknownPart } from "../triggers/kept-trigger-galaxy.js";
-import { keptElementSpan } from "../triggers/splice-map-script.js";
+import { type CallLine, type KeptParamValue, MapTriggers, MAP_SCRIPT, TRIGGERS, TRIGGER_STRINGS } from "../triggers/map-triggers.js";
 import { CORE_PRIMITIVES, NTVE_FUNCTIONS, primitiveKey, VCMI_FUNCTIONS, type FunctionDef, type PresetDef } from "../triggers/trigger-catalog.js";
-import { formatFixed } from "../triggers/write-triggers-xml.js";
-import { child, children, elementKey, elementOf, readTriggersFile, referenced, refKey, triggerStringNames, type TriggerXmlElement, type TriggerXmlNode, type TriggersFile } from "../triggers/triggers-file.js";
+import { formatFixed } from "../triggers/trigger-model.js";
+import { child, children, elementKey, elementOf, referenced, refKey, type TriggerXmlElement, type TriggerXmlNode } from "../triggers/triggers-file.js";
 import { packageContents, type PackageContents } from "./kept-references.js";
 import { openKeptSession, withMissionPackageLock } from "./kept-session.js";
 import { outlineDiff } from "./outline-diff.js";
@@ -87,7 +89,6 @@ export type KeptTriggerTuneOptions = {
   readonly dryRun?: boolean;
 };
 
-const TRIGGER_STRINGS = "enUS.SC2Data/LocalizedData/TriggerStrings.txt";
 /** A file of the package by its path inside it, which is always written with forward slashes (as the Kept session keys files). */
 const inPackage = (dir: string, file: string): string => path.join(dir, ...file.split("/"));
 
@@ -105,8 +106,8 @@ export function keptCatalog(workspace: Workspace): KeptCatalog {
 /** The package's parts this module reads. */
 type Package = {
   readonly dir: string;
-  triggers: string;
-  script: string;
+  /** Its Triggers, MapScript and TriggerStrings, with the edits so far. */
+  model: MapTriggers;
   readonly names: ReadonlyMap<string, string>;
   /** GameStrings.txt per locale, by path in the package; a copied call's text is copied in each. */
   readonly gameStrings: Map<string, string>;
@@ -115,8 +116,9 @@ type Package = {
 };
 
 async function readPackage(dir: string): Promise<Package> {
-  for (const file of ["Triggers", "MapScript.galaxy", TRIGGER_STRINGS]) {
-    if (!existsSync(inPackage(dir, file))) throw new Error(`${dir} has no ${file}, so it has no Kept triggers to tune`);
+  const triggers = await MapTriggers.openPackage(dir);
+  for (const [file, text] of [[TRIGGERS, triggers.triggers], [MAP_SCRIPT, triggers.script], [TRIGGER_STRINGS, triggers.strings]] as const) {
+    if (text === undefined) throw new Error(`${dir} has no ${file}, so it has no Kept triggers to tune`);
   }
   const gameStrings = new Map<string, string>();
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -126,15 +128,19 @@ async function readPackage(dir: string): Promise<Package> {
   }
   return {
     dir,
-    triggers: await readFile(path.join(dir, "Triggers"), "utf8"),
-    script: await readFile(path.join(dir, "MapScript.galaxy"), "utf8"),
-    names: triggerStringNames(await readFile(inPackage(dir, TRIGGER_STRINGS), "utf8")),
+    model: triggers,
+    names: triggers.names(),
     gameStrings,
     placed: await packageContents(dir, new Set(["unit", "point", "camera", "region"])),
   };
 }
 
-/** The libraries the map's Kept triggers can call: the game's, and those of the Workspace mods its DocumentInfo depends on. */
+/**
+ * The libraries the map's Kept triggers can call: the game's, and those of the Workspace mods its
+ * DocumentInfo depends on. Not missionLibraries, which reads the Blueprint's dependencies: tuning
+ * rewrites the package as the Editor saved it, whose Kept triggers were written against the
+ * dependencies it holds, which may not be the Blueprint's until the next compile writes them.
+ */
 const mapLibraries = async (workspace: Workspace, pkg: Package): Promise<Readonly<Record<string, GameLibrary>>> => librariesInReach(workspace, await readDependencies(pkg.dir));
 
 /** The text parameters' string keys that GameStrings gives text, in any locale: a text parameter without one is empty. */
@@ -143,7 +149,8 @@ const textKeys = (pkg: Package): ReadonlyMap<string, string> => textValueKeys(pk
 /** A Kept trigger or function, resolved. */
 type Target = { readonly id: string; readonly type: "Trigger" | "FunctionDef"; readonly name: string };
 
-function resolveTarget(file: TriggersFile, names: ReadonlyMap<string, string>, kept: readonly { id: string; kind: string; editorId: string | number }[], target: string): Target {
+function resolveTarget(triggers: MapTriggers, names: ReadonlyMap<string, string>, kept: readonly { id: string; kind: string; editorId: string | number }[], target: string): Target {
+  const file = triggers.file();
   const reference = kept.find((item) => item.id === target && item.kind === "trigger");
   // A Kept Reference names a trigger; an element Id may be a trigger's and a function's both, in an older map.
   const byId = reference ? [elementOf(file, "Trigger", String(reference.editorId))] : [elementOf(file, "Trigger", target), elementOf(file, "FunctionDef", target)];
@@ -162,23 +169,6 @@ function resolveTarget(file: TriggersFile, names: ReadonlyMap<string, string>, k
   }
   const element = candidates[0]!;
   return { id: element.id, type: element.type as Target["type"], name: names.get(`${element.type}/${element.id}`) ?? element.id };
-}
-
-/** The Param, FunctionCall and Comment elements an element's body holds, nested, in the order it reaches them. */
-function subtree(file: TriggersFile, root: TriggerXmlElement): TriggerXmlElement[] {
-  const found = new Map<string, TriggerXmlElement>();
-  const visit = (element: TriggerXmlElement): void => {
-    for (const node of element.children) {
-      // Calls, comments and parameters; references to functions, variables and triggers aren't held.
-      if (!["Param", "FunctionCall", "Comment"].includes(node.attrs.Type ?? "")) continue;
-      const nested = referenced(file, node);
-      if (!nested || found.has(elementKey(nested.type, nested.id))) continue;
-      found.set(elementKey(nested.type, nested.id), nested);
-      visit(nested);
-    }
-  };
-  visit(root);
-  return [...found.values()];
 }
 
 /** The element of `type` with `id` among `elements`. */
@@ -224,35 +214,35 @@ class ElementGalaxy {
     private readonly libraries: Readonly<Record<string, GameLibrary>>,
   ) {}
 
-  private render(triggers: string): { text: string | undefined; unknown: readonly UnknownPart[]; galaxyName: string } {
-    const renderer = new KeptGalaxyRenderer(readTriggersFile(triggers), this.names, this.catalog, this.texts(), this.libraries);
+  private render(triggers: MapTriggers): { text: string | undefined; unknown: readonly UnknownPart[]; galaxyName: string } {
+    const renderer = new KeptGalaxyRenderer(triggers.file(), this.names, this.catalog, this.texts(), this.libraries);
     const text = this.target.type === "Trigger" ? renderer.renderTrigger(this.target.id) : renderer.renderFunction(this.target.id);
     const galaxyName = this.target.type === "Trigger" ? renderer.triggerName(this.target.id) : renderer.functionName(this.target.id);
     return { text, unknown: [...renderer.unknown], galaxyName };
   }
 
   /**
-   * Where the element's Galaxy is in `script`, which `text` is its render of: undefined for a disabled
-   * trigger (rendered as nothing), which has no section, as the Editor writes it, so its edits change
-   * no Galaxy. Throws where the script lacks the section, or holds one for a disabled trigger.
+   * The element's Galaxy section in the script, which `text` is its render of: undefined for a
+   * disabled trigger (rendered as nothing), which has no section, as the Editor writes it, so its
+   * edits change no Galaxy. Throws where the script lacks the section, or holds one for a disabled trigger.
    */
-  private section(script: string, galaxyName: string, text: string): { readonly start: number; readonly end: number } | undefined {
-    const span = keptElementSpan(script, galaxyName);
+  private section(triggers: MapTriggers, galaxyName: string, text: string): string | undefined {
+    const section = triggers.keptSection(galaxyName);
     if (text === "") {
-      if (span) throw new Error(`MapScript.galaxy has a ${galaxyName} for ${this.target.name}, which is disabled, so the Editor writes none: save the map in the Editor, then tune it`);
+      if (section !== undefined) throw new Error(`MapScript.galaxy has a ${galaxyName} for ${this.target.name}, which is disabled, so the Editor writes none: save the map in the Editor, then tune it`);
       return undefined;
     }
-    if (!span) throw new Error(`MapScript.galaxy has no ${galaxyName} for ${this.target.name}: save the map in the Editor, then tune it`);
-    return span;
+    if (section === undefined) throw new Error(`MapScript.galaxy has no ${galaxyName} for ${this.target.name}: save the map in the Editor, then tune it`);
+    return section;
   }
 
   /** Checks the unedited element renders as the script has it, and learns its library names. */
-  check(triggers: string, script: string): void {
+  check(triggers: MapTriggers): void {
     const { text, unknown, galaxyName } = this.render(triggers);
     if (text === undefined) throw new Error(describeUnknown(this.target, unknown));
-    const span = this.section(script, galaxyName, text);
-    if (!span) return;
-    const saved = script.slice(span.start, span.end).replace(/\r?\n/g, "\r\n");
+    const section = this.section(triggers, galaxyName, text);
+    if (section === undefined) return;
+    const saved = section.replace(/\r?\n/g, "\r\n");
     // A section saved without the blank line between conditions (a compile's, or an earlier tune's, before #968) is
     // the Editor's otherwise: it is accepted, and the splice writes the Editor's layout.
     const names = bindLibraryNames(text, saved) ?? bindLibraryNames(withoutConditionGaps(text), withoutConditionGaps(saved));
@@ -271,90 +261,74 @@ class ElementGalaxy {
     this.libraryNames = names;
   }
 
-  /** The edited element's Galaxy spliced into `script` in place of its old Galaxy. */
-  splice(triggers: string, script: string): string {
+  /** The model with the edited element's Galaxy in place of its old Galaxy. */
+  splice(triggers: MapTriggers): MapTriggers {
     const { text, unknown, galaxyName } = this.render(triggers);
     if (text === undefined) {
       const why = describeUnknown(this.target, unknown).replace(/^.*? since /, "").replace(/\. (Edit it in the Editor|Fix that mod).*$/, "");
       throw new Error(`this edit leaves ${this.target.name} in a form whose Galaxy can't be written (${why})`);
     }
-    const span = this.section(script, galaxyName, text);
-    if (!span) return script;
-    const eol = script.includes("\r\n") ? "\r\n" : "\n";
-    return script.slice(0, span.start) + fillLibraryNames(text, this.libraryNames).replace(/\r\n/g, eol) + script.slice(span.end);
+    if (this.section(triggers, galaxyName, text) === undefined) return triggers;
+    return triggers.withKeptSection(galaxyName, fillLibraryNames(text, this.libraryNames));
   }
 }
 
-/** A fresh element Id, derived from `seed`, that no element of the file has yet, of any type, as the Editor numbers them. */
-function freshId(file: TriggersFile, taken: Set<string>, seed: string): string {
-  for (let turn = 0; ; turn++) {
-    const id = createHash("sha256").update(`${seed}#${turn}`).digest("hex").slice(0, 8).toUpperCase();
-    if (!file.ids.has(id) && !taken.has(id)) {
-      taken.add(id);
-      return id;
+/**
+ * `value` checked against the form the Param `param` has, as the model sets it: refused, naming the
+ * parameter by `id` (its own, or its copy's), where the form takes no such value.
+ */
+function paramValue(triggers: MapTriggers, param: TriggerXmlElement, id: string, value: KeptTriggerValue, target: Target, context: EditContext): KeptParamValue {
+  const where = `parameter ${id} of ${target.name}`;
+  const form = triggers.paramForm(param);
+  switch (form.form) {
+    case "preset": {
+      if (typeof value !== "object" || !("preset" in value)) throw new Error(`The ${where} is a preset: give { "preset": "<library>/<id>" }`);
+      if (!context.catalog.presets.has(value.preset)) throw new Error(`the trigger catalog doesn't know the preset ${value.preset}, so its Galaxy can't be written`);
+      const [library, presetId] = value.preset.split("/") as [string, string];
+      return { preset: { library, id: presetId } };
     }
-  }
-}
-
-/** `text` with `element`'s lines replaced by `body` (its whole text). */
-const replaceElement = (file: TriggersFile, element: TriggerXmlElement, body: string): string => file.text.slice(0, element.start) + body + file.text.slice(element.end);
-
-/** A Param element's text with its value set to `value`, in the form it already has. */
-function setParamValue(file: TriggersFile, param: TriggerXmlElement, value: KeptTriggerValue, target: Target, context: EditContext): string {
-  const text = file.text.slice(param.start, param.end);
-  const type = child(param, "ValueType")?.attrs.Type;
-  const where = `parameter ${param.id} of ${target.name}`;
-  const encode = (raw: string): string => raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  // Replacers, so a `$` in the value is written as it is.
-  const swap = (pattern: RegExp, replacement: string): string => text.replace(pattern, () => replacement);
-  const withValue = (raw: string): string => swap(/<Value>[^<]*<\/Value>/, `<Value>${encode(raw)}</Value>`);
-  const presetNode = child(param, "Preset") ?? (child(param, "ValueElement")?.attrs.Type === "Preset" ? child(param, "ValueElement") : undefined);
-  if (presetNode) {
-    if (typeof value !== "object" || !("preset" in value)) throw new Error(`The ${where} is a preset: give { "preset": "<library>/<id>" }`);
-    if (!context.catalog.presets.has(value.preset)) throw new Error(`the trigger catalog doesn't know the preset ${value.preset}, so its Galaxy can't be written`);
-    const [library, id] = value.preset.split("/");
-    return presetNode.tag === "Preset"
-      ? swap(/<Preset Type="PresetValue" Library="\w+" Id="[0-9A-F]{8}"\/>/, `<Preset Type="PresetValue" Library="${library}" Id="${id}"/>`)
-      : swap(/<ValueElement Type="Preset" Library="\w+" Id="[0-9A-F]{8}"\/>/, `<ValueElement Type="Preset" Library="${library}" Id="${id}"/>`);
-  }
-  if (child(param, "ValueId") && type !== "abilcmd") {
-    if (typeof value !== "object" || !("id" in value)) throw new Error(`The ${where} is a placed ${type}: give { "id": <its Editor id> }`);
-    const kind = PLACED_KINDS[type ?? ""];
-    if (!kind) throw new Error(`The ${where} is a ${type ?? "typeless"} value, which this tool doesn't set: tune it in the Editor`);
-    const id = String(value.id);
-    if (!context.placed.get(kind)?.has(id)) {
-      const other = (["unit", "point", "camera", "region"] as const).find((item) => context.placed.get(item)?.has(id));
-      throw new Error(`The ${where} is a ${kind}, and the map has no ${kind} ${id} in ${kind === "region" ? "Regions" : "Objects"}${other ? ` (${id} is a ${other})` : ""}`);
+    case "placed": {
+      const { type } = form;
+      if (typeof value !== "object" || !("id" in value)) throw new Error(`The ${where} is a placed ${type}: give { "id": <its Editor id> }`);
+      const kind = PLACED_KINDS[type ?? ""];
+      if (!kind) throw new Error(`The ${where} is a ${type ?? "typeless"} value, which this tool doesn't set: tune it in the Editor`);
+      const placed = String(value.id);
+      if (!context.placed.get(kind)?.has(placed)) {
+        const other = (["unit", "point", "camera", "region"] as const).find((item) => context.placed.get(item)?.has(placed));
+        throw new Error(`The ${where} is a ${kind}, and the map has no ${kind} ${placed} in ${kind === "region" ? "Regions" : "Objects"}${other ? ` (${placed} is a ${other})` : ""}`);
+      }
+      return { placed };
     }
-    return swap(/<ValueId Id="[^"]*"\/>/, `<ValueId Id="${value.id}"/>`);
-  }
-  if (type === "trigger" && child(param, "ValueElement")) {
-    if (typeof value !== "object" || !("trigger" in value)) throw new Error(`The ${where} is a trigger: give { "trigger": <its name or element Id> }`);
-    return swap(/<ValueElement Type="Trigger" Id="[0-9A-F]{8}"\/>/, `<ValueElement Type="Trigger" Id="${context.resolveTrigger(value.trigger)}"/>`);
+    case "trigger":
+      if (typeof value !== "object" || !("trigger" in value)) throw new Error(`The ${where} is a trigger: give { "trigger": <its name or element Id> }`);
+      return { trigger: context.resolveTrigger(value.trigger) };
+    case "other":
+      throw new Error(`The ${where} isn't a literal, a preset, a placed object or a trigger (it's ${form.holds}): tune it in the Editor`);
+    case "literal":
+      break;
   }
   // Text Galaxy takes in a string literal as written: one line, no control characters.
   const plain = (raw: string): boolean => !/[\u0000-\u001f\u007f]/.test(raw);
-  if (!child(param, "Value")) throw new Error(`The ${where} isn't a literal, a preset, a placed object or a trigger (it's ${child(param, "FunctionCall") ? "a call" : child(param, "Variable") ? "a variable" : "another form"}): tune it in the Editor`);
-  switch (type) {
+  switch (form.type) {
     case "int":
       if (typeof value !== "number" || !Number.isInteger(value) || Math.abs(value) > 2 ** 31 - 1) throw new Error(`The ${where} is an integer (a 32-bit one)`);
-      return withValue(String(value));
+      return { literal: String(value) };
     case "fixed":
       // Galaxy's fixed is 20.12 bits: a value it can hold, written without an exponent.
       if (typeof value !== "number" || Math.abs(value) >= 524288 || /e/i.test(formatFixed(value))) throw new Error(`The ${where} is a number, and needs one a number Galaxy writes plainly (under 524288, without an exponent)`);
-      return withValue(formatFixed(value));
+      return { literal: formatFixed(value) };
     case "bool":
       if (typeof value !== "boolean") throw new Error(`The ${where} is true or false`);
-      return withValue(String(value));
+      return { literal: String(value) };
     case "string":
     case "gamelink":
-      if (typeof value !== "string" || !plain(value)) throw new Error(`The ${where} is ${type === "gamelink" ? "a game data id" : "a string"}: one line of plain text`);
-      return withValue(value);
+      if (typeof value !== "string" || !plain(value)) throw new Error(`The ${where} is ${form.type === "gamelink" ? "a game data id" : "a string"}: one line of plain text`);
+      return { literal: value };
     case "modelanim":
       if (typeof value !== "string" || !/^\w+$/.test(value)) throw new Error(`The ${where} is an animation name, such as Talk: one line of plain text`);
-      return withValue(`"${value}"`);
+      return { literal: `"${value}"` };
     default:
-      throw new Error(`The ${where} is a ${type ?? "typeless"} value, which this tool doesn't set: tune it in the Editor`);
+      throw new Error(`The ${where} is a ${form.type ?? "typeless"} value, which this tool doesn't set: tune it in the Editor`);
   }
 }
 
@@ -369,26 +343,6 @@ function refuseParamValue(line: { holder: TriggerXmlElement }, callId: string, o
   if (line.holder.type === "Param") throw new Error(`${callId} is the value of parameter ${line.holder.id}, not a call in a list, so it can't be ${op}: ${op} the call that holds it, or change the parameter in the Editor`);
 }
 
-type ReferenceLine = { readonly holder: TriggerXmlElement; readonly tag: string; readonly element: TriggerXmlElement; readonly start: number; readonly end: number };
-
-/**
- * The first line in `holders` (a trigger's Action, a body's or block's FunctionCall) that refers to
- * a call or comment `callId` of one of `types` and that `accept` takes, with its holder and the
- * element it names. In an older map a comment and a call can share an Id, so each line is tried.
- */
-function referenceLine(file: TriggersFile, holders: readonly TriggerXmlElement[], callId: string, types: readonly string[] = ["FunctionCall", "Comment"], accept: (line: ReferenceLine) => boolean = () => true): ReferenceLine | undefined {
-  const pattern = new RegExp(`^ +<(Action|Condition|Event|FunctionCall) Type="(${types.join("|")})" Id="${callId}"/>\\r?\\n`, "gm");
-  for (const holder of holders) {
-    for (const match of file.text.slice(holder.start, holder.end).matchAll(pattern)) {
-      const element = elementOf(file, match[2]!, callId);
-      const line = element && { holder, tag: match[1]!, element, start: holder.start + match.index, end: holder.start + match.index + match[0].length };
-      if (line && accept(line)) return line;
-    }
-  }
-  return undefined;
-}
-
-/** Applies one edit to `pkg.triggers` (and GameStrings for a copy), returning what changed. */
 /** What an edit resolves against: the catalog its presets must be in, the file's triggers by name, and the package's placed objects. */
 type EditContext = { readonly catalog: KeptCatalog; readonly resolveTrigger: (name: string) => string; readonly placed: PackageContents };
 
@@ -402,37 +356,34 @@ const wordsLine = (id: string): RegExp => new RegExp(`^(?<bom>\\uFEFF?)Param/(?<
 /** The placed object a ValueId parameter of each type names. */
 const PLACED_KINDS: Partial<Record<string, "unit" | "point" | "camera" | "region">> = { unit: "unit", point: "point", region: "region", camerainfo: "camera" };
 
+/** Applies one edit to `pkg.model` (and GameStrings for a removed or copied call), returning what changed. */
 function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, target: Target, context: EditContext): string {
-  const file = readTriggersFile(pkg.triggers);
-  const root = elementOf(file, target.type, target.id)!;
-  const inside = subtree(file, root);
+  const triggers = pkg.model;
+  const { root, inside } = triggers.keptBody(target.type, target.id);
   const holders = [root, ...inside];
   /** The call's line or the comment's, whichever `id` names; refused when, in an older map, a call and a comment there both have it. */
-  const oneOf = (id: string, call: ReferenceLine | undefined, comment: ReferenceLine | undefined): ReferenceLine | undefined => {
+  const oneOf = (id: string, call: CallLine | undefined, comment: CallLine | undefined): CallLine | undefined => {
     if (call && comment) throw new Error(`${id} is the element Id of both a call and a comment in ${target.name}, so which is meant isn't known; edit it in the Editor`);
     return call ?? comment;
   };
   /** The line naming the call (or, for `types` with Comment, the comment) `id` in the target. */
-  const lineOf = (id: string, types: readonly string[]): ReferenceLine | undefined => {
-    const inTarget = (line: ReferenceLine): boolean => inside.includes(line.element);
-    return oneOf(id, referenceLine(file, holders, id, ["FunctionCall"], inTarget), types.includes("Comment") ? referenceLine(file, holders, id, ["Comment"], inTarget) : undefined);
+  const lineOf = (id: string, types: readonly string[]): CallLine | undefined => {
+    const inTarget = (line: CallLine): boolean => inside.includes(line.element);
+    return oneOf(id, triggers.callLine(holders, id, ["FunctionCall"], inTarget), types.includes("Comment") ? triggers.callLine(holders, id, ["Comment"], inTarget) : undefined);
   };
   switch (edit.op) {
     case "set": {
       const param = among(inside, "Param", edit.param);
       if (!param) throw new Error(`${edit.param} isn't a parameter in ${target.name}`);
-      pkg.triggers = replaceElement(file, param, setParamValue(file, param, edit.value, target, context));
+      pkg.model = triggers.withParam(param, paramValue(triggers, param, param.id, edit.value, target, context));
       return `${target.name}: parameter ${edit.param} set to ${JSON.stringify(edit.value)}`;
     }
     case "remove": {
       const line = lineOf(edit.call, ["FunctionCall", "Comment"]);
       if (!line) throw new Error(`${edit.call} isn't a call or comment in ${target.name}`);
       refuseParamValue(line, edit.call, "removed");
-      const removed = [line.element, ...subtree(file, line.element)];
-      const spans = [{ start: line.start, end: line.end }, ...removed].sort((a, b) => b.start - a.start);
-      let text = file.text;
-      for (const span of spans) text = text.slice(0, span.start) + text.slice(span.end);
-      pkg.triggers = text;
+      const { model, elements: removed } = triggers.withoutCall(line);
+      pkg.model = model;
       // A removed text parameter's or text expression's words go too, in every locale.
       for (const [stringsFile, strings] of pkg.gameStrings) {
         let next = strings;
@@ -447,36 +398,23 @@ function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, ta
       const source = line.element;
       refuseParamValue(line, edit.call, "copied");
       // The same list: the same holder, the same kind (event, condition, action or call) and, in a block, the same slot.
-      const after = edit.after ? oneOf(edit.after, referenceLine(file, [line.holder], edit.after, ["FunctionCall"]), referenceLine(file, [line.holder], edit.after, ["Comment"])) : line;
+      const after = edit.after ? oneOf(edit.after, triggers.callLine([line.holder], edit.after, ["FunctionCall"]), triggers.callLine([line.holder], edit.after, ["Comment"])) : line;
       if (!after || after.tag !== line.tag || (edit.after && slotOf(after.element) !== slotOf(source))) {
         throw new Error(`${edit.after} isn't in the same list as ${edit.call} in ${target.name}`);
       }
-      const copied = [source, ...subtree(file, source)];
+      const copied = [source, ...triggers.heldBy(source)];
       const taken = new Set<string>();
       // Each copied element's new Id, by its type and old Id: one no element of any type has.
-      const ids = new Map(copied.map((element) => [elementKey(element.type, element.id), freshId(file, taken, `${target.id}/${element.id}/${edit.after ?? ""}`)]));
+      const ids = new Map(copied.map((element) => [elementKey(element.type, element.id), triggers.freshId(taken, `${target.id}/${element.id}/${edit.after ?? ""}`)]));
       const paramId = (id: string): string => ids.get(elementKey("Param", id))!;
       for (const param of Object.keys(edit.set ?? {})) if (!among(copied, "Param", param)) throw new Error(`${param} isn't a parameter of the copied call ${edit.call}`);
-      // The copy's elements: the originals with every reference to a copied element renamed, by its type, each with its new value.
-      let blocks = "";
-      for (const element of copied) {
-        let body = file.text.slice(element.start, element.end).replace(/ Type="(\w+)" Id="([0-9A-F]{8})"/g, (match, type: string, old: string) => {
-          const fresh = ids.get(elementKey(type, old));
-          return fresh ? ` Type="${type}" Id="${fresh}"` : match;
-        });
-        const value = element.type === "Param" ? edit.set?.[element.id] : undefined;
-        if (value !== undefined) {
-          const renamed = readTriggersFile(body);
-          body = setParamValue(renamed, elementOf(renamed, "Param", paramId(element.id))!, value, target, context);
-        }
-        blocks += body;
+      // Each value checked in the copied element's form, in the order the copy reaches them.
+      const values = new Map<string, KeptParamValue>();
+      for (const param of copied) {
+        const value = param.type === "Param" ? edit.set?.[param.id] : undefined;
+        if (value !== undefined) values.set(param.id, paramValue(triggers, param, paramId(param.id), value, target, context));
       }
-      const end = Math.max(...copied.map((element) => element.end));
-      const fresh = ids.get(elementKey(source.type, source.id))!;
-      const reference = file.text.slice(line.start, line.end).replace(edit.call, () => fresh);
-      // The reference after `after`, the elements after the copied ones; the later one first, so each index holds.
-      const inserts = [{ at: after.end, text: reference }, { at: end, text: blocks }].sort((a, b) => b.at - a.at);
-      pkg.triggers = inserts.reduce((text, insert) => text.slice(0, insert.at) + insert.text + text.slice(insert.at), file.text);
+      pkg.model = triggers.withCallCopied(line, after, ids, values);
       // A copied text parameter's or text expression's words are copied under the new key, after the original's line.
       for (const [stringsFile, strings] of pkg.gameStrings) {
         let next = strings;
@@ -491,6 +429,7 @@ function applyEdit(pkg: Package, edit: z.infer<typeof KeptTriggerEditSchema>, ta
         }
         pkg.gameStrings.set(stringsFile, next);
       }
+      const fresh = ids.get(elementKey(source.type, source.id))!;
       return `${target.name}: copied ${edit.call} as ${fresh}${edit.set ? ` (${Object.keys(edit.set).map((id) => `${id} as ${paramId(id)}`).join(", ")})` : ""}`;
     }
   }
@@ -518,7 +457,7 @@ async function tuneKeptTriggersLocked(workspace: Workspace, blueprintPath: strin
   const compiled = new Set(record.entries.flatMap((entry) => (entry.kind === "trigger" ? [entry.id] : [])));
 
   const pkg = await readPackage(mapPackage);
-  const original = { triggers: pkg.triggers, script: pkg.script, gameStrings: new Map(pkg.gameStrings) };
+  const original = { model: pkg.model, gameStrings: new Map(pkg.gameStrings) };
   const catalog = keptCatalog(workspace);
   const libraries = await mapLibraries(workspace, pkg);
   const kept = blueprint.kept ?? [];
@@ -528,36 +467,36 @@ async function tuneKeptTriggersLocked(workspace: Workspace, blueprintPath: strin
   const texts = (): ReadonlyMap<string, string> => textKeys(pkg);
   parsed.forEach((edit, index) => {
     try {
-      const file = readTriggersFile(pkg.triggers);
-      const target = resolveTarget(file, pkg.names, kept, edit.trigger);
+      const current = pkg.model;
+      const target = resolveTarget(current, pkg.names, kept, edit.trigger);
       refuseCompiled(target, compiled);
       touched.set(elementKey(target.type, target.id), target);
       // By type and Id: an older map's trigger and function can share an Id.
       const galaxyKey = elementKey(target.type, target.id);
       if (!galaxies.has(galaxyKey)) {
         const galaxy = new ElementGalaxy(target, catalog, pkg.names, texts, libraries);
-        galaxy.check(original.triggers, original.script);
+        galaxy.check(original.model);
         galaxies.set(galaxyKey, galaxy);
       }
       const resolveTrigger = (name: string): string => {
-        const trigger = resolveTarget(file, pkg.names, kept, name);
+        const trigger = resolveTarget(current, pkg.names, kept, name);
         if (trigger.type !== "Trigger") throw new Error(`${name} is a function, not a trigger`);
         return trigger.id;
       };
       changed.push(applyEdit(pkg, edit, target, { catalog, resolveTrigger, placed: pkg.placed }));
       // Rendered after each edit, so an edit that leaves the element unwritable is the one named.
-      pkg.script = galaxies.get(galaxyKey)!.splice(pkg.triggers, pkg.script);
+      pkg.model = galaxies.get(galaxyKey)!.splice(pkg.model);
     } catch (error) {
       throw new Error(`Edit ${index + 1} (${edit.op}): ${error instanceof Error ? error.message : String(error)}. Nothing was written`, { cause: error });
     }
   });
 
-  if (options.dryRun) return { changed, files: [], mapPackage, diffs: await dryRunDiffs(workspace, blueprintPath, [...touched.values()], original.triggers, pkg) };
+  if (options.dryRun) return { changed, files: [], mapPackage, diffs: await dryRunDiffs(workspace, blueprintPath, [...touched.values()], original.model, pkg) };
 
   // Only the files the edits changed, written together so the XML, the script and the strings never disagree.
   const candidates: readonly (readonly [string, string, string | undefined])[] = [
-    ["Triggers", pkg.triggers, original.triggers],
-    ["MapScript.galaxy", pkg.script, original.script],
+    [TRIGGERS, pkg.model.triggers!, original.model.triggers],
+    [MAP_SCRIPT, pkg.model.script!, original.model.script],
     ...[...pkg.gameStrings].map(([file, text]) => [file, text, original.gameStrings.get(file)] as const),
   ];
   const changedFiles = candidates.filter(([, text, was]) => text !== was).map(([file, text]) => [file, text] as const);
@@ -570,12 +509,12 @@ async function tuneKeptTriggersLocked(workspace: Workspace, blueprintPath: strin
  * Each trigger edited, as the Editor shows it after the edits with its changed lines marked
  * (outline-diff.ts). A trigger the Editor's form can't read is named with why; a function has none.
  */
-async function dryRunDiffs(workspace: Workspace, blueprintPath: string, targets: readonly Target[], was: string, now: Package): Promise<{ readonly trigger: string; readonly diff: string }[]> {
+async function dryRunDiffs(workspace: Workspace, blueprintPath: string, targets: readonly Target[], was: MapTriggers, now: Package): Promise<{ readonly trigger: string; readonly diff: string }[]> {
   const reach = await missionTriggerReach(workspace, blueprintPath);
   return targets.map((target) => {
     if (target.type !== "Trigger") return { trigger: target.name, diff: `${target.name} is a function: outline_trigger reads triggers, so its change isn't shown in the Editor's form` };
     try {
-      return { trigger: target.name, diff: outlineDiff(outlineKeptTriggerFrom(reach, target.id, was, reach.gameStrings), outlineKeptTriggerFrom(reach, target.id, now.triggers, now.gameStrings)) };
+      return { trigger: target.name, diff: outlineDiff(outlineKeptTriggerFrom(reach, target.id, was, reach.gameStrings), outlineKeptTriggerFrom(reach, target.id, now.model, now.gameStrings)) };
     } catch (error) {
       return { trigger: target.name, diff: `${target.name}: no Editor-form diff: ${error instanceof Error ? error.message : String(error)}` };
     }
@@ -590,8 +529,8 @@ export async function outlineKeptTrigger(workspace: Workspace, blueprintPath: st
   const blueprint = await parseMissionBlueprint(workspace, blueprintPath);
   const pkg = await readPackage(await missionMapPackage(blueprintPath));
   const record = await readCompileRecord(blueprintPath);
-  const file = readTriggersFile(pkg.triggers);
-  const target = resolveTarget(file, pkg.names, blueprint.kept ?? [], trigger);
+  const file = pkg.model.file();
+  const target = resolveTarget(pkg.model, pkg.names, blueprint.kept ?? [], trigger);
   const catalog = keptCatalog(workspace);
   const texts = textKeys(pkg);
   // The game's alone where the map's can't be read: the outline is still shown, the reason with it.
@@ -603,7 +542,7 @@ export async function outlineKeptTrigger(workspace: Workspace, blueprintPath: st
     const galaxy = new ElementGalaxy(target, catalog, pkg.names, () => texts, libraries);
     if (!record) throw new Error(`${blueprintPath} has no compile record yet: compile the Mission in place, or import its map, before tuning it`);
     refuseCompiled(target, new Set(record.entries.flatMap((entry) => (entry.kind === "trigger" ? [entry.id] : []))));
-    galaxy.check(pkg.triggers, pkg.script);
+    galaxy.check(pkg.model);
     names = galaxy.libraryNames;
   } catch (error) {
     reason = error instanceof Error ? error.message : String(error);
