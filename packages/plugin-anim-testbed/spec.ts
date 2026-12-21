@@ -76,6 +76,12 @@ const UnitSequenceSchema = z
   })
   .strict();
 
+/** An air unit's height when its "fly" gives none: the game's own air units fly at 3.75. */
+export const FLY_HEIGHT = 3.75;
+/** The highest a "fly" height goes, well above anything the camera frames. */
+export const MAX_FLY_HEIGHT = 32;
+const FLY_ERROR = `"fly" is true or { "height": a number above 0, up to ${MAX_FLY_HEIGHT} }`;
+
 const NewUnitSchema = z
   .object({
     /** The CUnit, CActorUnit and CModel id it gets. */
@@ -88,6 +94,15 @@ const NewUnitSchema = z
     /** The model's FaceFX file (.fxa): its CModel's FacialController, so a voice element moves its mouth. */
     facial: z.string().min(1).optional(),
     alias: z.string().default("_UnitLarge"),
+    /**
+     * Makes it an air unit: it flies at a height, over unpathable ground, and UnitSetPosition can put it
+     * anywhere. `true` flies at FLY_HEIGHT; `{ "height": n }` sets the height.
+     */
+    fly: z
+      .union([z.literal(true), z.object({ height: z.number().positive({ error: FLY_ERROR }).max(MAX_FLY_HEIGHT, { error: FLY_ERROR }) }).strict()], {
+        error: FLY_ERROR,
+      })
+      .optional(),
   })
   .strict();
 
@@ -181,6 +196,7 @@ export const SpecSchema = z
 export type Spec = z.infer<typeof SpecSchema>;
 export type SpecElement = SpecUnit["sequences"][string]["variations"][number]["elements"][number];
 export type SpecUnit = Spec["units"][number];
+export type NewUnit = NonNullable<SpecUnit["new"]>;
 
 /** A spec's text as JSON, with // comments allowed on their own lines and after a value. */
 export function parseSpecText(text: string): unknown {
@@ -209,9 +225,15 @@ const MOVED: Record<string, string> = {
   clear: 'an animation\'s clear is now the "stop" of the element that plays it',
 };
 
+/** What a key given in the wrong place means, where it goes. */
+const MISPLACED: Record<string, string> = {
+  fly: 'only a "new" unit can fly, as "new": { …, "fly": true }: the build writes its CUnit, and a stock unit\'s is the game\'s',
+  height: 'an air unit\'s height goes in its "fly": { "height": 3.75 }',
+};
+
 function hint(issue: z.core.$ZodIssue): string {
   if (issue.code === "unrecognized_keys") {
-    const moved = issue.keys.map((key) => MOVED[key]).filter(Boolean);
+    const moved = issue.keys.map((key) => MOVED[key] ?? MISPLACED[key]).filter(Boolean);
     return moved.length ? ` (${moved.join("; ")})` : "";
   }
   return "";
