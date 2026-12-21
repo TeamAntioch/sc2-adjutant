@@ -384,6 +384,48 @@ describe("buildTestbed", () => {
     expect(result.report.errors).toEqual([expect.stringMatching(/more than one file .* is named grunt_01\.wav/)]);
   });
 
+  it("makes a new unit an air unit at the height its fly gives, 3.75 by default", async () => {
+    const { root, spec, outMap } = await mission();
+    await writeFile(path.join(root, "tests", "lefty.m3"), "not a model");
+    await editSpec(spec, (s) => {
+      s.units.push({ key: "walker", new: { id: "TestWalker", model: "lefty.m3" } });
+      s.units.push({ key: "flier", new: { id: "TestFlier", model: "lefty.m3", fly: true } });
+      s.units.push({ key: "high", new: { id: "TestHigh", model: "lefty.m3", fly: { height: 6.5 } } });
+    });
+    const result = await buildTestbed(spec, { workspace: null });
+    expect(result.report.errors).toEqual([]);
+    expect(result.report.notes).toEqual(expect.arrayContaining(["flier: an air unit, flying at 3.75", "high: an air unit, flying at 6.5"]));
+    expect(result.report.notes.filter((n) => n.startsWith("walker:") && /air unit/.test(n))).toEqual([]);
+    const units = await readFile(path.join(outMap, "Base.SC2Data", "GameData", "UnitData.xml"), "utf8");
+    const cunit = (id: string) => units.slice(units.indexOf(`<CUnit id="${id}">`), units.indexOf("</CUnit>", units.indexOf(`<CUnit id="${id}">`)));
+    const air = (height: string) =>
+      `        <Mover value="Fly"/>\n        <Height value="${height}"/>\n        <PlaneArray index="Ground" value="0"/>\n        <PlaneArray index="Air" value="1"/>\n        <Collide index="Ground" value="0"/>\n        <Collide index="Flying" value="1"/>\n`;
+    expect(cunit("TestFlier")).toContain(air("3.75"));
+    expect(cunit("TestHigh")).toContain(air("6.5"));
+    expect(cunit("TestWalker")).toContain('<Collide index="Ground" value="0"/>');
+    expect(cunit("TestWalker")).not.toMatch(/Mover|Height|PlaneArray|Flying/);
+  });
+
+  it("refuses a fly on a stock unit, a height outside fly, and a height that isn't above 0", async () => {
+    const { spec } = await mission();
+    await editSpec(spec, (s) => {
+      s.units[0].fly = true;
+      s.units.push({ key: "a", new: { id: "TestA", model: "a.m3", height: 3 } });
+      s.units.push({ key: "b", new: { id: "TestB", model: "b.m3", fly: { height: 0 } } });
+      s.units.push({ key: "c", new: { id: "TestC", model: "c.m3", fly: false } });
+    });
+    const result = await buildTestbed(spec, { workspace: null, check: true });
+    expect(result.built).toBe(false);
+    expect(result.report.errors).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^units\.0: .*"fly".* \(only a "new" unit can fly/),
+        expect.stringMatching(/^units\.\d+\.new: .*"height".* \(an air unit's height goes in its "fly"/),
+        expect.stringMatching(/^units\.\d+\.new\.fly\.height: "fly" is true or \{ "height"/),
+      ]),
+    );
+    expect(result.report.errors).toEqual(expect.arrayContaining([expect.stringMatching(/^units\.\d+\.new\.fly: "fly" is true or \{ "height"/)]));
+  });
+
   it("refuses a control character, a repeated key, a new unit named as a stock one, an unclosed data element and a tour variation the unit lacks", async () => {
     const { root, spec } = await mission();
     await writeFile(path.join(root, "tests", "bad.xml"), '<Catalog>\n    <CModel id="Open">\n        <Model value="x"/>\n</Catalog>\n');

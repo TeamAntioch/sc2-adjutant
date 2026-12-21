@@ -127,7 +127,13 @@ an element's `at`.
 **A unit.** It has a `key` (its name in the dropdown) and either `unit` (a CUnit id) or `new`.
 `new` is `{ "id", "model", "anims": [.m3a], "textures": [folders], "scale", "facial", "alias" }`: the build
 copies the files in and adds a CModel, CUnit and CActorUnit for it. `facial` is the model's FaceFX `.fxa`,
-which its CModel names as its `FacialController`, so a `voice` element moves its mouth. Then come `reach` (where the target stands),
+which its CModel names as its `FacialController`, so a `voice` element moves its mouth. `fly` makes it
+an air unit: `"fly": true` flies at 3.75, the game's air units' height, and `"fly": { "height": 6 }` at
+another, above 0 and up to 32. Its CUnit gets a `Fly` mover, the height, the air plane and flying
+collision, so it hovers, and a script's `UnitSetPosition` can put it over unpathable ground, where a
+ground unit is pushed back to the nearest ground it can stand on. Only a `new` unit can fly: a stock
+unit's CUnit is the game's, and the build refuses `fly` on it. `--check` refuses a `height` outside
+`fly`, and lists each air unit with its height. Then come `reach` (where the target stands),
 `idle`, `respawn` (4), `animations` and `sequences`. A unit's `sequences` are its action sequences,
 not its model's clips (an `.m3` file's own sequences), which are its `animations`.
 

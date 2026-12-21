@@ -22,7 +22,7 @@ import {
   writeMapScript,
 } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
-import { EASES, ELEMENT_KINDS, type Spec, type SpecElement, type SpecUnit, readSpec } from "./spec.ts";
+import { EASES, ELEMENT_KINDS, FLY_HEIGHT, type NewUnit, type Spec, type SpecElement, type SpecUnit, readSpec } from "./spec.ts";
 import { type ElementKey, sectionNames, tuneBankName } from "./tune.ts";
 
 /** The runtime the spec's data is put into. */
@@ -183,6 +183,25 @@ export function variationTags(elements: readonly Element[]): string {
 }
 
 /** The action sequences' names in dropdown order: the spec's list, else the order the units first name them. */
+/**
+ * A new unit's CUnit movement: walking, it collides with nothing on the ground, so the row stands close;
+ * flying (its "fly"), it's an air unit at its height, which UnitSetPosition can put over unpathable ground.
+ */
+export function unitMovement(fly: NewUnit["fly"]): string {
+  if (!fly) return '        <Collide index="Ground" value="0"/>\n';
+  const height = fly === true ? FLY_HEIGHT : fly.height;
+  return [
+    '<Mover value="Fly"/>',
+    `<Height value="${height}"/>`,
+    '<PlaneArray index="Ground" value="0"/>',
+    '<PlaneArray index="Air" value="1"/>',
+    '<Collide index="Ground" value="0"/>',
+    '<Collide index="Flying" value="1"/>',
+  ]
+    .map((line) => `        ${line}\n`)
+    .join("");
+}
+
 export function sequenceNames(spec: Pick<Spec, "sequences" | "units">): { names: string[]; problems: string[] } {
   const named = [...new Set(spec.units.flatMap((u) => Object.keys(u.sequences)))];
   if (!spec.sequences) return { names: named, problems: [] };
@@ -568,6 +587,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
         copies.push({ from: fxa, to: `${folderRel}/${path.basename(fxa)}` });
         facial = `        <FacialController value="${xesc(`${folderRel}/${path.basename(fxa)}`.replace(/\//g, "\\"))}"/>\n        <Flags index="Facial" value="1"/>\n`;
       }
+      if (nw.fly) report.notes.push(`${unit.key}: an air unit, flying at ${nw.fly === true ? FLY_HEIGHT : nw.fly.height}`);
       const s = nw.scale;
       addFrag(
         "ModelData.xml",
@@ -575,7 +595,7 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
       );
       addFrag(
         "UnitData.xml",
-        `    <CUnit id="${xesc(nw.id)}">\n        <LifeStart value="10000"/>\n        <LifeMax value="10000"/>\n        <Speed value="1.75"/>\n        <Sight value="0"/>\n        <FlagArray index="NoPortrait" value="1"/>\n        <Collide index="Ground" value="0"/>\n    </CUnit>\n`,
+        `    <CUnit id="${xesc(nw.id)}">\n        <LifeStart value="10000"/>\n        <LifeMax value="10000"/>\n        <Speed value="1.75"/>\n        <Sight value="0"/>\n        <FlagArray index="NoPortrait" value="1"/>\n${unitMovement(nw.fly)}    </CUnit>\n`,
       );
       addFrag(
         "ActorData.xml",
