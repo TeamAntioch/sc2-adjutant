@@ -2,6 +2,12 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.6.0 (2026-12-21)
+
+### Features
+
+- **Air units in the anim testbed.** A testbed spec's `new` unit can fly: `"fly": true` makes it an air unit at height 3.75, and `"fly": { "height": n }` at another height. A test script's `UnitSetPosition` can then put it over unpathable ground ([#284](https://github.com/TeamAntioch/sc2-adjutant/pull/284)).
+
 ## 0.5.1 (2026-12-19)
 
 ### Fixes
