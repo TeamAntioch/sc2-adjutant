@@ -30,7 +30,7 @@ A Workspace describes and pictures its Campaign Mod's doodads to the same standa
 
 ## Building it
 
-1. Run `index-mod-doodads`: the MCP tool `index_mod_doodads`, or `npm run index-mod-doodads -- [<workspace>] [--only <id>,…] [--force]`. It needs a Host Adapter with `model.render`, plus ImageMagick's `montage` for the sheets. It renders doodads that are new, whose model changed, whose last render failed, or whose sheet isn't on this machine. It writes their entries and drops entries for doodads the mod no longer covers. It lists the pending entries.
+1. Run `index-mod-doodads`: the MCP tool `index_mod_doodads`, or `npm run index-mod-doodads -- [<workspace>] [--only <id>,…] [--force]`. It needs a Host Adapter with `model.render`, plus ImageMagick's `montage` for the sheets. It renders doodads that are new, whose model changed, whose last render failed, or whose sheet isn't on this machine. A rebuilt renderer isn't noticed, so pass `--force` after rebuilding the model viewer. It writes their entries and drops entries for doodads the mod no longer covers. It lists the pending entries.
 2. Describe each pending entry. Read its sheet (`asset_catalog` gives the absolute path) and write `description` in core's words, the ones the exemplar-design skill's DRESSING.md "Finding doodads" lists:
    - `look`: what it looks like, in a phrase someone could search for. Say what it would read as on a map.
    - `kind`: `natural`, `built` or `creature`.

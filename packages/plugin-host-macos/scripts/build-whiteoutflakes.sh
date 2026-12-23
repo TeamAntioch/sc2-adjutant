@@ -2,17 +2,20 @@
 # Build the WhiteoutFlakes model viewer (github.com/FernandoS27/WhiteoutFlakes), which the macOS
 # Host Adapter renders Asset Catalog thumbnails and exports models with (model.render,
 # model.export). Vulkan via MoltenVK only: its Metal backend renders black on macOS 27 (see
-# docs/reference/related-repos.md).
+# docs/reference/related-repos.md). It carries one patch, vulkan-resize-srgb.patch: a resized window
+# keeps its sRGB format, without which exported pictures lose their dark tones.
 #
 #   packages/plugin-host-macos/scripts/build-whiteoutflakes.sh [dir]     # default ~/.cache/sc2-adjutant/whiteoutflakes
 #
 # Needs Xcode (with `xcodebuild -downloadComponent MetalToolchain`), Homebrew, git and the GitHub CLI
-# (`gh`, signed in; it downloads Slang). Re-running
-# skips the steps that are already done. The app lands at <dir>/stage/WhiteoutFlakes.app; point the
-# machine config's `modelViewerPath` at <dir>/stage/WhiteoutFlakes.app/Contents/MacOS/WhiteoutFlakes.
+# (`gh`, signed in; it downloads Slang). Re-running skips the steps that are already done, and
+# patches and rebuilds a viewer built before the patch. The app lands at
+# <dir>/stage/WhiteoutFlakes.app; point the machine config's `modelViewerPath` at
+# <dir>/stage/WhiteoutFlakes.app/Contents/MacOS/WhiteoutFlakes.
 set -euo pipefail
 
 DIR="${1:-$HOME/.cache/sc2-adjutant/whiteoutflakes}"
+PATCH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vulkan-resize-srgb.patch"
 # Pins proven together on macOS 27.2 / Xcode 27.1 (2026-10-27). Newer Slang rejects the bundled
 # WC3 shaders; the headers match the LunarG SDK upstream CI uses.
 WF_COMMIT=d2756ce
@@ -34,6 +37,14 @@ if [[ ! -d src ]]; then
   git clone --filter=blob:none https://github.com/FernandoS27/WhiteoutFlakes src
   git -C src checkout -q "$WF_COMMIT"
   git -C src submodule update --init --recursive --depth 1
+fi
+
+# Outside the clone step, so a src from before the patch gets it too, and the build below recompiles
+# what it changed. Once upstream has the fix, delete the patch and this step and move WF_COMMIT; an
+# existing src stays at the old commit, so that change has to move it as well.
+if ! git -C src apply --check --reverse "$PATCH" 2>/dev/null; then
+  git -C src apply "$PATCH"
+  echo "Patched src with $(basename "$PATCH")"
 fi
 
 if [[ ! -x slang/bin/slangc ]]; then
