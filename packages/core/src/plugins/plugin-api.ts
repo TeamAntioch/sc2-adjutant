@@ -632,6 +632,13 @@ export type CaptureTourResult = {
 };
 
 /**
+ * What `editor.checkClosed` rejects with when it couldn't tell whether the Editor has the map open
+ * (it timed out, say): an Error with this `code`. Read by its code, not its class, since a Host
+ * Adapter may be loaded with another copy of core.
+ */
+export type EditorCheckFailed = Error & { readonly code: "EDITOR_CHECK_FAILED" };
+
+/**
  * Each capability's request and result. A capability resolves when it has done its job and rejects
  * with a reason the author can act on; a tool in the co-design loop then falls back to a manual
  * hand-off.
@@ -642,6 +649,8 @@ export type HostCapabilities = {
   /**
    * Rejects, saying why, when the Editor has the Map Package open: rewriting a map the Editor has
    * open can crash it, and it keeps the copy it loaded. Run before a compile that replaces it.
+   * Rejects too when it can't tell, with an EditorCheckFailed, so a tool writing a throwaway map can
+   * go on with a warning; any other rejection means open.
    */
   readonly "editor.checkClosed": (request: { readonly mapPath: string }, context: HostContext) => Promise<void>;
   /**

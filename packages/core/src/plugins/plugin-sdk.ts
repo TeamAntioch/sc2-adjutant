@@ -15,6 +15,7 @@ export {
   type GameProcess,
   type CaptureTourRequest,
   type CaptureTourResult,
+  type EditorCheckFailed,
   type HostContext,
   modelNotFound,
   type ChoosePieces,

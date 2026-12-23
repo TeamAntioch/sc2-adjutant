@@ -21,7 +21,7 @@ import os, { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import type { HostContext, PluginCode } from "@team-antioch/sc2-adjutant/plugin-sdk";
+import type { EditorCheckFailed, HostContext, PluginCode } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { fragmentFor, refusalFor, windowState } from "./refresh.ts";
 import { banksDir, captureScreen, captureTour, closeCaptureCopies, gameRunning, listGames, quitGame, recordTour } from "./capture-tour.ts";
@@ -85,13 +85,21 @@ on run argv
 end run
 `;
 
+/**
+ * How long the Editor may take to list its windows, in seconds. AppleScript's own limit is two
+ * minutes, past an MCP client's usual 60 s request timeout, so a busy Editor would lose the reply.
+ */
+const WINDOW_NAMES_SECONDS = 10;
+
 /** The Editor's window titles, one per line; nothing when the Editor isn't running. */
 const WINDOW_NAMES = `
-tell application "System Events"
-  if not (exists process "StarCraft II Editor") then return ""
-  set AppleScript's text item delimiters to linefeed
-  return (name of windows of process "StarCraft II Editor") as text
-end tell
+with timeout of ${WINDOW_NAMES_SECONDS} seconds
+  tell application "System Events"
+    if not (exists process "StarCraft II Editor") then return ""
+    set AppleScript's text item delimiters to linefeed
+    return (name of windows of process "StarCraft II Editor") as text
+  end tell
+end timeout
 `;
 
 /**
@@ -107,7 +115,14 @@ async function editorHasOpen(mapPath: string): Promise<boolean> {
 }
 
 async function checkClosed({ mapPath }: { readonly mapPath: string }): Promise<void> {
-  if (await editorHasOpen(mapPath)) {
+  let open: boolean;
+  try {
+    open = await editorHasOpen(mapPath);
+  } catch (error) {
+    const failed = new Error(`couldn't tell whether the Editor has ${path.basename(mapPath)} open: ${(error as Error).message}`, { cause: error });
+    throw Object.assign(failed, { code: "EDITOR_CHECK_FAILED" } as const) satisfies EditorCheckFailed;
+  }
+  if (open) {
     throw new Error(`the Editor has ${path.basename(mapPath)} open; close it there without saving first, since rewriting a map the Editor has open can crash it`);
   }
 }
@@ -174,10 +189,17 @@ async function saveInEditor(request: { readonly mapPath: string; readonly second
   }
 }
 
-/** The Editor's window titles, one string each. */
+/** The Editor's window titles, one string each; rejects when System Events doesn't answer in time or refuses. */
 async function editorWindowTitles(): Promise<string[]> {
-  const { stdout } = await run("osascript", ["-e", WINDOW_NAMES]);
-  return stdout.split("\n").filter(Boolean);
+  try {
+    // Killed a little after the script's own limit, for an osascript that hangs without reaching it.
+    const { stdout } = await run("osascript", ["-e", WINDOW_NAMES], { timeout: (WINDOW_NAMES_SECONDS + 2) * 1000, killSignal: "SIGKILL" });
+    return stdout.split("\n").filter(Boolean);
+  } catch (error) {
+    const { killed, stderr, message } = error as { killed?: boolean; stderr?: string; message: string };
+    const reason = killed ? `no answer within ${WINDOW_NAMES_SECONDS + 2} s` : stderr?.trim() || message;
+    throw new Error(`System Events couldn't list the Editor's windows (${reason})`, { cause: error });
+  }
 }
 
 /**

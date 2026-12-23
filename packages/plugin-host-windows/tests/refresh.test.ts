@@ -308,6 +308,23 @@ describe("editor.refresh on Windows", () => {
   });
 });
 
+describe("editor.checkClosed", () => {
+  const MAP = path.resolve("/maps/campaign/missions/m1/Spike.SC2Map");
+  const check = () => plugin.capabilities!["editor.checkClosed"]!({ mapPath: MAP }, { machine: {}, requirePath: () => "" } as unknown as HostContext);
+
+  it("says the map is open, with no code", async () => {
+    fake.editor.open(MAP);
+    const error = await check().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: expect.stringContaining("the Editor has Spike.SC2Map open") });
+    expect(error).not.toHaveProperty("code");
+  });
+
+  it("says by its code that it couldn't tell when the Editor's menus don't read", async () => {
+    fake.editor.menuFailsOn = [1];
+    await expect(check()).rejects.toMatchObject({ code: "EDITOR_CHECK_FAILED", message: expect.stringContaining("couldn't tell whether the Editor has Spike.SC2Map open") });
+  });
+});
+
 describe("compile_map with refresh through the Windows host", () => {
   const FIELD = fileURLToPath(new URL("../../core/tests/fixtures/workspaces/field/", import.meta.url));
 

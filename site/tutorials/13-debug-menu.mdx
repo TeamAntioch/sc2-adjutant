@@ -87,11 +87,15 @@ The panel floats at the right of the screen. Hover over a button to read its des
 
 <You>Add a button for ten.</You>
 
-Claude adds a button to `rush.json`, and asks you to close the test map in the Editor, since rewriting a map the Editor has open can crash it.
+Claude adds a button to `rush.json`, and asks whether it may close the test map in the Editor, since rewriting a map the Editor has open can crash it. Only that map has to close: the Mission's own map and anything else you have open can stay.
+
+<You>Yes, close it.</You>
 
 <Claude>
-<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", play: true }}>builds the test map again, with the new button</ToolCall>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", play: true, refresh: true }}>closes the test map in the Editor, builds the test map again, with the new button</ToolCall>
 </Claude>
+
+With `refresh`, a map with unsaved changes is never closed: Claude tells you, and you close it yourself. On a Mac, the Editor comes to the front for a moment. If the Editor is too busy to say what it has open, Claude builds the map and passes on a warning.
 
 <You>The panel is getting long. Make Enemies a dropdown.</You>
 

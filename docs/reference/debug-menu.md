@@ -1,6 +1,6 @@
 # Debug Menus
 
-A **Debug Menu** is a floating panel in a test map with a button per thing to try. Hovering over a button shows its description. It takes the place of chat commands in tests ([ADR-0030](../adr/0030-debug-menus-in-place-of-chat-commands.md)). `build_test_map`, or `npm run build-test-map -- <spec.json>`, builds a map with one from a spec file. The `debug-menu` skill says how to write a good one, and [tutorial 13](../../site/tutorials/13-debug-menu.mdx) builds one.
+A **Debug Menu** is a floating panel in a test map with a button per thing to try. Hovering over a button shows its description. It takes the place of chat commands in tests ([ADR-0030](../adr/0030-debug-menus-in-place-of-chat-commands.md)). `build_test_map`, or `npm run build-test-map -- <spec.json>`, builds a map with one from a spec file. The tool refuses while the Editor has the test map or its clip copy open, unless `refresh` closes it; the base map and other maps may stay open, and a check that can't tell only warns. The command makes no check. The `debug-menu` skill says how to write a good one, and [tutorial 13](../../site/tutorials/13-debug-menu.mdx) builds one.
 
 ## The spec
 

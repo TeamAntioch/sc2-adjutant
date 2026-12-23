@@ -115,7 +115,7 @@ Two rules can't fill one slot. Only the rules of the Plugin named as the Workspa
 | Capability | What it does |
 |---|---|
 | `editor.open` | Opens a Map Package in the Galaxy Editor. |
-| `editor.checkClosed` | Rejects when the Editor has the Map Package open, since rewriting an open map can crash it. |
+| `editor.checkClosed` | Rejects when the Editor has the Map Package open, since rewriting an open map can crash it. When it can't tell, it rejects with an error whose `code` is `"EDITOR_CHECK_FAILED"` (the type `EditorCheckFailed`): `build_test_map` then goes on with a warning, and every other tool still refuses. |
 | `editor.refresh` | Closes the author's own map in the Editor so a compile can rewrite it. It never saves, and it never discards unsaved changes. |
 | `editor.testDocument` | Opens a Map Package and runs File > Test Document. |
 | `editor.save` | Opens a throwaway copy of a map, saves it in the Editor, and closes it. |
