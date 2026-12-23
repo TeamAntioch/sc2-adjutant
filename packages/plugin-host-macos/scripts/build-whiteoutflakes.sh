@@ -66,6 +66,11 @@ fi
 # Flags follow upstream's .github/workflows/macos-dmg.yml, except: Metal and WebGPU off; the GLFW
 # include path (upstream only adds it through the WebGPU target); deployment target 26.0 (Xcode
 # 27's libc++ marks floating-point std::from_chars as macOS 26+).
+# CMake refuses a build folder configured at another path, so one that has moved is built afresh.
+if [[ -f build/CMakeCache.txt && ! "$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' build/CMakeCache.txt)" -ef src ]]; then
+  echo "The build folder was configured at another path: building it afresh"
+  rm -rf build
+fi
 if [[ ! -f build/build.ninja ]]; then
   cmake -S src -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
