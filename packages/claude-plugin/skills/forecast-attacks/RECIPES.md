@@ -153,6 +153,7 @@ Each marker is created on `Effect.<Unit><Attack>CP.Start` and destroyed on `.Sto
 | Circle | `CActorModel` | `HostSiteOps` SOpTargetPoint SOpShadow with HoldPosition and HoldRotation. On creation `AnimBracketStart BSD Birth Stand Death`; `AnimBracketStop BSD` on `Effect.<search>.Start` and on `ActorOrphan`; `Destroy` on `AnimBracketState.*.AfterClosing; AnimName BSD`; a 5 s timer as a backstop |
 
 - **Circle marker, stock options:** `Ravager_Artillery_Marker_Long` (native radius 0.5) and the Void campaign's `Aiur_VoidTendril_VoidZone_Missile_Cursor_Effect`. Scale each to the hit radius in its `CModel`.
+- **A different marker per attack:** markers of different attacks must look different, not only differ in size. Use a different actor or model per attack (an arc, a lane, a circle; two circle models), and where two attacks need the same shape, set them apart by model or colour.
 - **Recolouring:** a marker in another colour needs a recoloured copy of the model and its textures. sc2-adjutant has no Blueprint step for this yet.
 
 ## Show
