@@ -34,12 +34,22 @@ Ask each, one at a time, with the default:
 | New unit types, or edit the stock ones? | New types, with `parent` the stock unit, so stock units elsewhere are untouched |
 | Keep the unit's normal weapon beside the forecast? | Remove it (`WeaponArray` index removed). Keeping it means the unit still auto-hits; only keep it when the forecast is a special move on top of a normal attack |
 | Which shape per attack? | Melee: arc in front (90–120°, 1.75–2 cells). Ranged: a lane of projectiles, or a lobbed circle |
+| How does each unit type's attack feel different from every other's? | No two unit types' attacks feel the same. Each differs in more than numbers: in shape, windup, marker model, sound, and what the strike leaves behind (knockback, projectiles a cover unit can block, a lingering patch, an opening for the player). Markers of different attacks look different, not only different in size. Write each attack's answer to all five down beside the others' |
 | How many forecasts per unit? | One. A unit with a close and a far attack gets two, split by distance on the commit |
 | Windup length | 1.75 s, the same for every melee forecast that can land on one target (see the gap gotcha) |
 | How many melee windups on one target at once (N), how far apart (gap), and how long a quiet? | N = 2, gap 0.8 s, quiet 1.5 s. Take the trio as one decision per Workspace: every melee unit shares it |
 | What do held-back melee units do? | Circle the target at about 3 cells while every melee slot is taken or the quiet runs; close in while only the gap runs |
 | Does dodging stagger the attacker? | Yes, when the Workspace has a dodge behaviour on its heroes; name it |
 | Aimed or area, for each attack? (only when AI-driven units fight beside the player's hero) | Aimed for quick, narrow attacks (a pounce, a lane, a swipe); area for anything that lands on the ground (a lobbed circle). Name the controlled hero's behaviour |
+
+A forecast is the player's whole read of an attack, so if two unit types' attacks share a marker, a windup and a hit, the player can't tell which one is coming. A marine's shot and a hydralisk's must play differently. One fight's four attacks, for example:
+
+- a light melee unit's **lunge**: a narrow line about 2.5 cells long, the quickest windup in the fight (about 1 s), light damage; dodging through it staggers him;
+- a gunman's **burst**: a thin lane through the target's spot, three projectiles about 0.15 s apart, and a cover unit in the lane takes them;
+- a heavy's **barge**: a long, wide line, a 2 s windup, and everything in it is flung aside (the target, his own side, the cover), then he stands winded for about 2 s, the player's opening;
+- the same heavy's **slam**: a small circle just in front of him, heavy damage at short reach.
+
+No two share a shape, a windup or what the strike leaves behind, and each gets its own marker model and sound.
 
 This step is done when every row has an answer.
 
@@ -59,6 +69,8 @@ Per attack, in this order ([RECIPES.md § Forecast](RECIPES.md#forecast)):
 6. **Hit switch**: dodging → stagger the caster; otherwise damage.
 7. **Marker actor**, created on the persistent's start and destroyed on its stop ([RECIPES.md § Markers](RECIPES.md#markers)).
 8. **Sounds and launch point** ([RECIPES.md § Show](RECIPES.md#show)).
+
+Build each attack to the answer it got for how it feels (step 1): its own marker model, its own sounds, and what its strike leaves behind. Don't copy another unit type's marker or sounds and change only the radius and the damage.
 
 Done when each attack's chain compiles and its marker, windup, strike and hit are all named entries.
 
@@ -95,6 +107,7 @@ Place the units against a hero in a flat test Mission and play it. Anything the 
 - melee: with N + 2 attackers on one target, never more than N windups at once, commits and strikes at least a gap apart, and no commit from a strike (within 0.1 s, the hold's period) until the quiet ends;
 - melee: killing an attacker mid-windup frees only its slot, with no quiet, and the others go on attacking;
 - ranged units hold one cell inside range.
+- with two or more unit types: each attack can be told from every other unit type's by its marker and its windup sound before it lands, and it plays differently (a different answer, or something different left behind), not only harder or wider.
 
 Temporary debug flashes (a different stock model per step, since tint doesn't show on cursor splats) and a raised life pool on the test units help; keep them out of the Mod. Done when the author has seen every check pass.
 
