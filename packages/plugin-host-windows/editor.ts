@@ -21,7 +21,7 @@ import { existsSync } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import path from "node:path";
 
-import type { HostContext } from "@team-antioch/sc2-adjutant/plugin-sdk";
+import type { EditorCheckFailed, HostContext } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import {
   documentsOf,
@@ -153,8 +153,14 @@ export async function openInEditor(request: { readonly mapPath: string }, contex
 
 export async function checkClosed(request: { readonly mapPath: string }, context: HostContext): Promise<void> {
   const mapPath = path.resolve(request.mapPath);
-  const state = await readEditor(await editorHelper(context));
-  refuseUnreadable(state, mapPath);
+  let state: EditorState;
+  try {
+    state = await readEditor(await editorHelper(context));
+    refuseUnreadable(state, mapPath);
+  } catch (error) {
+    const failed = new Error(`couldn't tell whether the Editor has ${path.basename(mapPath)} open: ${(error as Error).message}`, { cause: error });
+    throw Object.assign(failed, { code: "EDITOR_CHECK_FAILED" } as const) satisfies EditorCheckFailed;
+  }
   const open = documentsOf(state, mapPath);
   if (open.length > 0) {
     throw new Error(

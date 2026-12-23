@@ -39,9 +39,9 @@ export async function editorHasOpen(
 export const closeAndAskAgain = (tool: string): string[] => ["Close the map in the StarCraft II Editor without saving.", `Ask for ${tool} again.`];
 
 /**
- * The text (for `ctx.fail`) of a compile that compileMission refused because of the Editor
- * (editor-refresh.ts): its reason, the author's steps, then what became of a map a refresh closed.
+ * The text (for `ctx.fail`) of a compile, or a test map's build, refused because of the Editor
+ * (editor-refresh.ts): `refusal` and its reason, the author's steps, then what became of a map a refresh closed.
  */
-export function editorOpenText(error: EditorOpenError, tool: string): string {
-  return [`Not compiled: ${error.reason}`, ...describeHandoff({ automated: [], steps: closeAndAskAgain(tool) }), ...(error.reopened ? [error.reopened] : [])].join("\n");
+export function editorOpenText(error: EditorOpenError, tool: string, refusal = "Not compiled"): string {
+  return [`${refusal}: ${error.reason}`, ...describeHandoff({ automated: [], steps: closeAndAskAgain(tool) }), ...(error.reopened ? [error.reopened] : [])].join("\n");
 }

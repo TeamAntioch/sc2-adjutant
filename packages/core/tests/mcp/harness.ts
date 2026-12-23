@@ -33,12 +33,14 @@ export type ConnectOptions = {
    * it the client declares no roots capability.
    */
   readonly roots?: () => readonly string[];
+  /** The machine and its Host Adapter; by default the server's own. */
+  readonly host?: Host;
 };
 
 /** A client connected to a server for the Workspace at `root`. */
-export async function connect(root: string, { followRoots, roots }: ConnectOptions = {}): Promise<Client> {
+export async function connect(root: string, { followRoots, roots, host }: ConnectOptions = {}): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await createServer({ workspaceRoot: root, ...(followRoots ? { followRoots } : {}) }).connect(serverTransport);
+  await createServer({ workspaceRoot: root, ...(followRoots ? { followRoots } : {}), ...(host ? { host } : {}) }).connect(serverTransport);
   const client = new Client({ name: "test", version: "0.0.0" }, roots ? { capabilities: { roots: { listChanged: true } } } : {});
   if (roots) client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: roots().map((folder) => ({ uri: pathToFileURL(folder).href })) }));
   await client.connect(clientTransport);
