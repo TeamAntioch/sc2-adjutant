@@ -1,7 +1,7 @@
 // Renders Asset Catalog thumbnails on this machine, through its Host Adapter's model.render: for
 // each doodad in core's data/doodads.json, four turntable angles as transparent 512×512 PNGs. They are
 // never committed. A manifest records what was rendered, so unchanged doodads are skipped on later
-// runs; pass --force after rebuilding the renderer. --terrain-objects renders each model in
+// runs, and a rebuilt renderer draws them all again. --terrain-objects renders each model in
 // data/terrain-object-catalog.json once instead, named after the model file, into
 // data/thumbnails/terrain-objects. `npm run catalog-sheets` then makes the
 // reference sheets agents read. The data/ paths are core's package folder (packages/core/data in
