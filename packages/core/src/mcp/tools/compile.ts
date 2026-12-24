@@ -675,6 +675,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         spec: z.string().min(1).describe("The spec file, inside the Workspace"),
         play: z.boolean().optional().describe("Run Test Document on the map once it's built"),
         refresh: z.boolean().optional().describe("Close the test map (and its clip copy) in the Editor first when it is open there with no unsaved changes, build, then open the test map again, instead of refusing"),
+        film: z.array(z.string().min(1)).min(1).optional().describe("The labels of the only clips the clip copy plays, for filming a change again: the clips expected to change. The rest are listed as skipped, and a Clip Review doesn't call them gaps. The test map and its buttons are the same either way. Left out, every clip is filmed"),
       },
       outputSchema: {
         map: z.string(),
@@ -682,12 +683,13 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         clips: z.number(),
         clipMap: z.string().optional(),
         clipList: z.string().optional(),
+        skipped: z.array(z.string()).optional().describe("The clips film left out"),
         warnings: z.array(z.string()),
         automated: z.array(z.string()),
         steps: z.array(z.string()),
       },
     },
-    async ({ spec, play, refresh = false }) => {
+    async ({ spec, play, refresh = false, film }) => {
       const started = Date.now();
       const root = await ctx.root();
       const plan = await readTestMapSpec(await insideWorkspace(root, spec, "The spec", "a file inside"));
@@ -704,7 +706,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         const { closed, warning } = await closeTestMaps(ctx.host, [plan.map, clipMap], refresh);
         const wasOpen = closed.includes(plan.map);
         try {
-          const result = await buildTestMap(plan);
+          const result = await buildTestMap(plan, film !== undefined ? { film } : {});
           const refreshed = [
             // Test Document opens the map itself, and refuses one already open.
             ...(wasOpen ? [play ? "The Editor had the test map open: it was closed before the build." : await reopenMap(ctx.host, plan.map, true, "build")] : []),
@@ -735,6 +737,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         clips,
         ...(built.clipMap !== undefined ? { clipMap: built.clipMap } : {}),
         ...(built.clipList !== undefined ? { clipList: built.clipList } : {}),
+        ...(built.skipped !== undefined ? { skipped: [...built.skipped] } : {}),
         warnings: [...warnings],
         automated: [...handoff.automated],
         steps: [...handoff.steps],

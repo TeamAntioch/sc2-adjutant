@@ -36,6 +36,8 @@ A spec with clips builds a second map beside the test map, its **clip copy** `<N
   "clips": [{ "mark": 1, "label": "…", "description": "…", "seconds": 6 }] }
 ```
 
+`build_test_map`'s `film`, a list of labels, builds a clip copy that plays only those clips, for filming a change again. They keep the spec's order and are numbered from 1, and the list gains `skipped`, the labels left out, which `clips.json` carries to the Clip Review. A filmed clip after skipped ones is given whatever of their cameras (the point or unit, distance, pitch, yaw) it doesn't set, so it is framed as in a full run. What a skipped clip's `setup` or `run` would have left behind isn't there, so each clip's own `setup` has to put in place what it needs.
+
 A build without clips removes any clip copy and list an earlier build left, so a capture never films a stale run.
 
 The Clip Run lives only in the clip copy so that the test map the author plays in Test Document is never taken over by it. A flag in a bank could start it in the test map instead, but the capture would have to write the game's bank before the game starts, and a flag left behind by a capture that failed would start the Clip Run the next time the author played. A capture runs a copy of a map in its own cache anyway (`CaptureTourRequest.mapPath`), so it copies the clip copy.

@@ -61,6 +61,38 @@ export type ClipListing = { readonly mark: number; readonly label: string; reado
 
 export const clipListing = (clips: readonly Clip[]): ClipListing[] => clips.map(({ label, description, seconds }, index) => ({ mark: index + 1, label, description, seconds }));
 
+/**
+ * The clips to film, by label, in the spec's order, and the labels skipped. The camera stays where
+ * the last clip left it, so a filmed clip after skipped ones is given what they would have set and
+ * it doesn't. Throws on a label no clip has.
+ */
+export function filmedClips(clips: readonly Clip[], film: readonly string[]): { readonly filmed: Clip[]; readonly skipped: string[] } {
+  const unknown = film.filter((label) => !clips.some((clip) => clip.label === label));
+  if (unknown.length > 0) throw new Error(`No clip is labelled ${unknown.join(", ")}: the spec's clips are ${clips.map((clip) => clip.label).join(", ") || "none"}`);
+  const filmed: Clip[] = [];
+  const skipped: string[] = [];
+  let carried: ClipCamera | undefined;
+  for (const clip of clips) {
+    const camera = cameraAfter(carried, clip.camera);
+    if (film.includes(clip.label)) {
+      filmed.push(camera !== undefined ? { ...clip, camera } : clip);
+      carried = undefined;
+    } else {
+      skipped.push(clip.label);
+      carried = camera;
+    }
+  }
+  return { filmed, skipped };
+}
+
+/** Where the camera is after `next`, set over `before`: a point or a unit replaces either. */
+function cameraAfter(before: ClipCamera | undefined, next: ClipCamera | undefined): ClipCamera | undefined {
+  if (before === undefined || next === undefined) return next ?? before;
+  const { point, unit, ...view } = before;
+  const aimed = next.point !== undefined || next.unit !== undefined;
+  return { ...(aimed || point === undefined ? {} : { point }), ...(aimed || unit === undefined ? {} : { unit }), ...view, ...next };
+}
+
 /** Galaxy wants a decimal point in a fixed literal. */
 const fixed = (value: number): string => value.toFixed(2);
 

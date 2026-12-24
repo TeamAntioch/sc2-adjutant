@@ -10,7 +10,9 @@
 //
 // Each card is a clip: its label and description, a looping video per version (its poster until
 // played, preload metadata; muted unless it has sound, #224) or a gap saying why there is none, the
-// verdict, tags and a note, and the last round's feedback on the clip of that label. J and K move
+// verdict, tags and a note, and the last round's feedback on the clip of that label. When the round
+// says which clips are expected to change, they come first and the rest are in a closed <details>
+// below, which J and K pass over until it is opened. J and K move
 // to the next and previous clip, and Space plays or pauses the clip's videos together, from the
 // start, with the sound of the first video that has any, so two tracks never play over each
 // other; paused, each has its own sound back. The helpers and the db's writing are
@@ -69,6 +71,10 @@ const STYLE = `
 figure { margin: 0; display: grid; gap: 4px; min-width: 0; }
 figcaption { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
 figcaption b { color: var(--fg); font-family: var(--mono); font-weight: 600; }
+.part { margin: 0 0 12px; }
+.rest { margin-top: 24px; }
+.rest > summary { cursor: pointer; font-size: 1.2rem; font-weight: 600; margin-bottom: 12px; }
+.rest > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 video { width: 100%; height: auto; aspect-ratio: 16 / 9; display: block; border-radius: 4px; background: #000; }
 `;
 
@@ -80,7 +86,7 @@ const SCRIPT = `
   var VERDICT_NAMES = { "good": "Good", "needs-work": "Needs work" };
   VERDICT_NAMES[NO_CHANGE] = "No change";
   // Why a version has no video of a clip, for its gap and the summary.
-  var WHY = { missing: "the run's mark for it wasn't seen", failed: "its cut failed", absent: "not in this version's captures" };
+  var WHY = { missing: "the run's mark for it wasn't seen", failed: "its cut failed", absent: "not in this version's captures", skipped: "not filmed for this version, as it wasn't expected to change" };
   var verdictName = function (verdict) { return VERDICT_NAMES[verdict] || verdict; };
   var clipName = function (clip) { return "Clip " + clip.clip + " (" + clip.label + ")"; };
   var seconds = function (value) { return (Math.round(value * 10) / 10) + " s"; };
@@ -103,9 +109,24 @@ const SCRIPT = `
     summary.appendChild(el("ul", null, data.gaps.map(function (gap) {
       return el("li", { text: gap.version + ": " + clipName(gap) + ": " + WHY[gap.status] });
     })));
-  } else summary.appendChild(el("p", { text: data.versions.length > 1 ? "Every version has a video of every clip." : "Every clip has its video." }));
+  }
+  // Clips left out of a version's filming on purpose: said, so a change there isn't taken as ruled out.
+  var skips = 0;
+  data.versions.forEach(function (version, v) {
+    var count = data.clips.filter(function (clip) { return clip.versions[v].status === "skipped"; }).length;
+    if (!count) return;
+    skips += count;
+    summary.appendChild(el("p", { text: version.label + ": " + count + " clip(s) weren't filmed, as they weren't expected to change." }));
+  });
+  if (!data.gaps.length && !skips) summary.appendChild(el("p", { text: data.versions.length > 1 ? "Every version has a video of every clip." : "Every clip has its video." }));
 
-  // The cards.
+  // The cards: those expected to change first, when the round says which, the rest closed below.
+  var restCount = data.clips.filter(function (clip) { return clip.notExpected; }).length;
+  var rest = null;
+  if (restCount) {
+    $("clips").appendChild(el("h2", { class: "part", text: "Expected to change (" + (data.clips.length - restCount) + ")" }));
+    rest = el("details", { class: "rest" }, [el("summary", { text: "Not expected to change (" + restCount + ")" })]);
+  }
   data.clips.forEach(function (clip) {
     var c = { videos: [], verdict: {}, tags: {}, note: null };
     controls[clip.clip] = c;
@@ -114,7 +135,7 @@ const SCRIPT = `
     clip.versions.forEach(function (entry) {
       var caption = el("figcaption", null, [el("b", { text: entry.version })]);
       if (!entry.video) { videos.appendChild(el("figure", null, [el("div", { class: "gap", text: "No video: " + (WHY[entry.status] || "none was cut") }), caption])); return; }
-      var props = { src: entry.video, loop: "", controls: "", playsinline: "", preload: "metadata", "aria-label": clipName(clip) + ", " + entry.version };
+      var props = { src: entry.video, loop: "", controls: "", playsinline: "", preload: clip.notExpected ? "none" : "metadata", "aria-label": clipName(clip) + ", " + entry.version };
       if (!entry.audio) props.muted = "";
       if (entry.poster) props.poster = entry.poster;
       var video = el("video", props);
@@ -154,11 +175,13 @@ const SCRIPT = `
       if (clip.previous.note) before.push(clip.previous.note);
       if (before.length) parts.push(el("p", { class: "prev", text: "Round " + (data.previous ? data.previous.round : "before") + ": " + before.join(" · ") }));
     }
-    $("clips").appendChild(el("section", { class: "clip", id: "clip-" + clip.clip, tabindex: "-1", "aria-label": clipName(clip) }, parts));
+    (clip.notExpected ? rest : $("clips")).appendChild(el("section", { class: "clip", id: "clip-" + clip.clip, tabindex: "-1", "aria-label": clipName(clip) }, parts));
   });
+  if (rest) $("clips").appendChild(rest);
 
   // Keys: J and K move between cards, Space plays or pauses the current card's videos together.
-  var cards = function () { return Array.prototype.slice.call(document.querySelectorAll(".clip")); };
+  // A card in the closed part is passed over.
+  var cards = function () { return Array.prototype.slice.call(document.querySelectorAll(".clip")).filter(function (card) { return !card.closest("details:not([open])"); }); };
   var current = null;
   function setCurrent(card) {
     if (current) current.classList.remove("current");
@@ -194,7 +217,7 @@ const SCRIPT = `
   // J and K work from a verdict or a tag just picked, but not while typing; Space leaves a focused
   // control (a tag, a radio, a video's own controls) to do its own thing.
   var typing = function (target) { return target && (target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && target.type !== "radio" && target.type !== "checkbox")); };
-  var control = function (target) { return target && (target.tagName === "BUTTON" || target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "VIDEO"); };
+  var control = function (target) { return target && (target.tagName === "BUTTON" || target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "SUMMARY" || target.tagName === "VIDEO"); };
   document.addEventListener("keydown", function (event) {
     var target = event.target;
     if (typing(target) || event.metaKey || event.ctrlKey || event.altKey) return;

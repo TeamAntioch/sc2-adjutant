@@ -39,13 +39,15 @@ Keep each version's change on its own git branch, as the `still-review` skill's 
 
 Reuse every capture already on disk: a version captured in an earlier round keeps its folder, so only new versions are captured.
 
-Done when each version is captured already or its test map is built from its own committed branch.
+**Film only what should change.** The set's first capture films every clip. For each version after it, name the clips its change should alter: the ones the feedback asked to change, and every other clip that shows the same unit, attack, effect or function, since a shared edit changes them too. Give the author the list, one line per clip with why, and how many clips are left out. Once they OK it, build that version's test map with `film`, those labels. When the change could touch any clip (a map-wide setting, lighting, a Mod everything uses), leave `film` out and film them all. A clip left out can't show a side effect nobody expected, so say so with the list.
+
+Done when each version is captured already, or its test map is built from its own committed branch with the clips the author OK'd.
 
 ## 4. Capture
 
 Before the first capture, tell the author three things, and wait for their go-ahead:
 
-- It takes about two minutes per version, plus the clips' seconds: the game loads, then a 12-second lead, then every clip in turn.
+- It takes about two minutes per version, plus the filmed clips' seconds: the game loads, then a 12-second lead, then each clip in turn.
 - The Editor comes to the front and runs the clip copy.
 - The screen must be left alone until it's done: a click or a key press lands in the game.
 
@@ -59,9 +61,9 @@ Done when every version has a capture folder, and you have each one's `missing` 
 
 Open each clip's poster with your file-reading tool, and watch any clip whose poster doesn't settle it with the `video-frames` skill: the camera on the right place, the thing happening within the clip, the last clip's units gone. A clip that shows the wrong thing is a spec to fix (step 2), then a capture again.
 
-A clip in `missing` (its Cue was never seen, as when the map script stopped) or `failed` (its cut failed) has no video. Offer to film that version again. A later capture fills only the clips the earlier ones lack, matched by label, so pass it after the first in that version's `captures`.
+A clip in `missing` (its Cue was never seen, as when the map script stopped) or `failed` (its cut failed) has no video. Offer to film that version again. A later capture fills only the clips the earlier ones lack, matched by label, so pass it after the first in that version's `captures`. Build with `film` naming just those clips to film them alone. A clip the capture skipped isn't missing: don't offer to film it, and never fill it from another version's capture.
 
-Build the round with `build_clip_review`: `mission` (or `folder` for a test map that isn't a Mission's), `set`, `round` (`r1`, `r2`, …), `versions` in order (`{ label, note, captures: [first capture folder, ...later ones] }`), and `previous`, the last round's folder, once its feedback is recorded. It writes `review.json`, `clips/` and `index.html` in its `roundDir`, and returns the `files` to publish and the `gaps`. State every gap plainly to the author, one line each, by version and clip, with its status. Rebuilding replaces the round until its feedback is recorded.
+Build the round with `build_clip_review`: `mission` (or `folder` for a test map that isn't a Mission's), `set`, `round` (`r1`, `r2`, …), `versions` in order (`{ label, note, captures: [first capture folder, ...later ones] }`), and `previous`, the last round's folder, once its feedback is recorded. The clips the new versions filmed come first on the page, and the rest are collapsed below as not expected to change. When every clip was filmed but only some should differ, name those in `changed`. It writes `review.json`, `clips/` and `index.html` in its `roundDir`, and returns the `files` to publish and the `gaps`. State every gap plainly to the author, one line each, by version and clip, with its status. Rebuilding replaces the round until its feedback is recorded.
 
 Done when `gaps` is empty, or the author has declined filming again.
 
@@ -69,7 +71,7 @@ Done when `gaps` is empty, or the author has declined filming again.
 
 Publish the page as a new artifact for each round: `<roundDir>/index.html` as `index.html`, and every path in the reply's `files` (each already `clips/<file>`) at that same path, with the capabilities `{ db: {}, user: {} }`. With the Artifact tool, pass `capabilities` with the publish. With the claude-artifacts server, `publish_files` the files, then `declare_capabilities` on the new artifact.
 
-Publish those files only. `review.json`, `feedback.json`, `feedback.md` and the tools' summary text name paths on this machine, so they stay local. Give the author the link, with a line on what to do: play each clip (Space plays a card's videos together from the start, with the sound of the first version that has it; J and K move between cards), pick its verdict or best version (or no change), tag it, leave a note, write an overall note and press "Done reviewing" at the end.
+Publish those files only. `review.json`, `feedback.json`, `feedback.md` and the tools' summary text name paths on this machine, so they stay local. Give the author the link, with a line on what to do: play each clip (Space plays a card's videos together from the start, with the sound of the first version that has it; J and K move between cards, and the clips not expected to change are closed at the bottom), pick its verdict or best version (or no change), tag it, leave a note, write an overall note and press "Done reviewing" at the end.
 
 Done when the author has the link.
 

@@ -189,6 +189,20 @@ One more capture, about two minutes: leave the screen alone until it's done.
 Every version has a video of every clip. Here's round 2 of `rush`.
 </Claude>
 
+This change moves every clip's camera, so every clip is filmed again. When a change should alter only some clips, Claude lists those, with why, and films just them once you OK the list. Say the next change is to the **10 Zerglings** button alone:
+
+<Claude>
+Only **10 Zerglings** should change, since no other clip runs that button. I'd leave the other 2 out, so a side effect on them wouldn't show. OK?
+</Claude>
+
+<You>OK.</You>
+
+<Claude>
+<ToolCall name="build_test_map" args={{ spec: "missions/ashfall-relay/tests/rush.json", film: ["10 Zerglings"] }}>builds the test map as before, and a clip copy that plays only that clip</ToolCall>
+</Claude>
+
+The page then opens with the clips expected to change. The rest are closed under **Not expected to change**, with their earlier videos, and J and K pass over them until you open it. To check everything, ask Claude to film every clip.
+
 Round 2's page has both versions side by side on every card. Space plays them together, so you watch the same moment in each, with the sound of the first version that has it. Under each clip is what you said in round 1, and under Overall your note on round 1. Pick the best version per clip, or No change, and press Done reviewing. Each round is its own artifact, so round 1's page stays as you left it.
 
 <figure>

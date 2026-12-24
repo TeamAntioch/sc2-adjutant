@@ -31,7 +31,7 @@ async function workspace() {
 type Filmed = { label: string; cut: string; audio?: true } | { label: string; missing: true } | { label: string; failed: string };
 
 /** A capture_clips folder of these clips, marked from 1 in order. */
-async function capture(dir: string, clips: readonly Filmed[], more: { lighting?: string } = {}): Promise<string> {
+async function capture(dir: string, clips: readonly Filmed[], more: { lighting?: string; skipped?: string[] } = {}): Promise<string> {
   await mkdir(path.join(dir, "web"), { recursive: true });
   await mkdir(path.join(dir, "clips"), { recursive: true });
   const listed = [];
@@ -55,7 +55,7 @@ async function capture(dir: string, clips: readonly Filmed[], more: { lighting?:
 }
 
 /** The data the page carries, from its JSON script. */
-function pageData(html: string): Record<string, unknown> & { clips: { clip: number; label: string; versions: { version: string; status: string; video: string | null; poster: string | null }[] }[] } {
+function pageData(html: string): Record<string, unknown> & { clips: { clip: number; label: string; notExpected?: true; versions: { version: string; status: string; video: string | null; poster: string | null }[] }[] } {
   const match = /<script type="application\/json" id="review-data">([\s\S]*?)<\/script>/.exec(html);
   if (!match) throw new Error("the page carries no review data");
   return JSON.parse(match[1]!);
@@ -145,6 +145,35 @@ describe("buildClipReview", () => {
     expect(await readFile(path.join(roundDir, "clips", "1-01.mp4"), "utf8")).toBe("web lunge-1");
     // One version: the verdict is good or needs work.
     expect(pageData(await readFile(path.join(roundDir, "index.html"), "utf8")).verdicts).toEqual(["good", "needs-work"]);
+  });
+
+  it("puts the clips a new version filmed first, and shows the ones it skipped below, not as gaps", async () => {
+    const { blueprintPath, capturesDir } = await workspace();
+    const before = await capture(path.join(capturesDir, "before"), [{ label: "Lunge", cut: "b-lunge" }, { label: "Sweep", cut: "b-sweep" }, { label: "Slam", cut: "b-slam" }]);
+    const after = await capture(path.join(capturesDir, "after"), [{ label: "Slam", missing: true }], { skipped: ["Lunge", "Sweep"] });
+    const versions = [{ label: "before", captures: [before] }, { label: "faster", captures: [after] }];
+    const { roundDir, review, summary } = await buildClipReview({ target: { blueprintPath }, set: "moves", round: "r2", versions });
+    // One expected to change stays on top though its filming failed.
+    expect(review.clips.map(({ clip, label, notExpected, versions: [, now] }) => [clip, label, notExpected, now!.status])).toEqual([
+      [1, "Slam", undefined, "missing"],
+      [2, "Lunge", true, "skipped"],
+      [3, "Sweep", true, "skipped"],
+    ]);
+    expect(review.gaps).toEqual([{ clip: 1, label: "Slam", version: "faster", status: "missing" }]);
+    expect(summary).toContain("faster: 2 clip(s) not filmed, as not expected to change: Lunge, Sweep");
+    expect(await readFile(path.join(roundDir, "clips", "1-01.mp4"), "utf8")).toBe("web b-slam");
+    expect(pageData(await readFile(path.join(roundDir, "index.html"), "utf8")).clips.map((clip) => clip.notExpected)).toEqual([undefined, true, true]);
+  });
+
+  it("puts the clips named as changed first when every clip was filmed, and refuses ones with nothing new to show", async () => {
+    const { blueprintPath, capturesDir } = await workspace();
+    const before = await capture(path.join(capturesDir, "before"), [{ label: "Lunge", cut: "1" }, { label: "Sweep", cut: "2" }, { label: "Slam", cut: "3" }]);
+    const after = await capture(path.join(capturesDir, "after"), [{ label: "Lunge", cut: "4" }, { label: "Sweep", cut: "5" }, { label: "Slam", cut: "6" }]);
+    const partial = await capture(path.join(capturesDir, "partial"), [{ label: "Lunge", cut: "7" }], { skipped: ["Sweep", "Slam"] });
+    const build = (now: string, changed: string[]) => buildClipReview({ target: { blueprintPath }, set: "moves", round: "r2", versions: [{ label: "before", captures: [before] }, { label: "now", captures: [now] }], changed });
+    expect((await build(after, ["Slam", "Sweep"])).review.clips.map((clip) => clip.label)).toEqual(["Sweep", "Slam", "Lunge"]);
+    await expect(build(after, ["Roar"])).rejects.toThrow("changed names Roar, which no capture has");
+    await expect(build(partial, ["Slam"])).rejects.toThrow("which the new captures skipped");
   });
 
   it("marks the videos filmed with sound, which the page plays unmuted, and says so in its bar", async () => {

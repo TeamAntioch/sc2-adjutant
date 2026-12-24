@@ -22,9 +22,11 @@ runs:
         cache: pnpm
     # A compile turns placeholder voices into Ogg Vorbis with ffmpeg, as on an author's machine.
     # Windows takes BtbN's newest 9.x build straight from GitHub's releases: Chocolatey's feed
-    # answered 503 often enough to fail the job before any test ran. The name is looked up in the
-    # latest release each run, since BtbN replaces the 9.0 build with 9.1 and so on (a fixed
-    # ffmpeg-n9.0-latest name went 404 on 2026-11-28).
+    # answered 503 often enough to fail the job before any test ran. It is looked up each run,
+    # in the newest release that has one: BtbN replaces the 9.0 build with 9.1 and so on (a fixed
+    # ffmpeg-n9.0-latest name went 404 on 2026-11-28), and its rolling "latest" release can be
+    # missing (it was on 2026-12-24) while the dated autobuild ones stay. The repo is BtbN's own,
+    # moved from BtbN/FFmpeg-Builds.
     - name: Install ffmpeg
       shell: bash
       env:
@@ -34,11 +36,11 @@ runs:
           Linux) sudo apt-get update -q && sudo apt-get install -y -q ffmpeg ;;
           macOS) brew install ffmpeg ;;
           Windows)
-            build=$(gh release view latest --repo BtbN/FFmpeg-Builds --json assets --jq '.assets[].name' | grep -E '^ffmpeg-n9\.[0-9]+-latest-win64-gpl-9\.[0-9]+\.zip$' | sort -V | tail -n 1)
-            build=${build%.zip}
-            test -n "$build" || { echo "No ffmpeg 9.x win64 build in BtbN's latest release"; exit 1; }
-            echo "ffmpeg build: $build"
-            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/ffmpeg.zip" "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$build.zip"
+            url=$(gh api "repos/FFmpeg-Builds/FFmpeg-Builds/releases?per_page=10" --jq '[.[] | [.assets[] | select(.name | test("^ffmpeg-n9[.][0-9]+.*-win64-gpl-9[.][0-9]+[.]zip$"))] | select(length > 0) | max_by(.name | capture("gpl-9[.](?<minor>[0-9]+)").minor | tonumber) | .browser_download_url][0] // ""')
+            test -n "$url" || { echo "No ffmpeg 9.x win64 build in BtbN's newest releases"; exit 1; }
+            build=$(basename "$url" .zip)
+            echo "ffmpeg build: $url"
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/ffmpeg.zip" "$url"
             # The windows-latest image stopped shipping unzip in Git Bash (2026-12); 7-Zip is on it.
             if command -v unzip >/dev/null; then unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP"
             elif command -v 7z >/dev/null; then 7z x -y -bd -o"$RUNNER_TEMP" "$RUNNER_TEMP/ffmpeg.zip" >/dev/null
