@@ -2,7 +2,8 @@
 // (clips.ts). Each version (a change to the map, in order) is one or more capture folders of a test
 // map's Clip Run; a later folder fills the clips the earlier ones lack (no mark seen, a failed cut),
 // and clips are matched by label, across a version's folders and across versions, since a Clip Run
-// numbers its clips by their place in the spec. The round's folder,
+// numbers its clips by their place in the spec. The clips expected to change come first; the rest,
+// which a later version's capture may have skipped, go below them. The round's folder,
 // missions/<id>/output/clips/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/), gets:
 //
 // - review.json: every clip's videos by version, with their status, the gaps and the summary;
@@ -45,9 +46,10 @@ export const CLIP_TAGS = ["no-sound", "wrong-sound", "marker-mismatch", "hit-aft
 
 /**
  * A version's video of a clip: ok (on the page), missing (the run's mark for it wasn't seen),
- * failed (its cut failed) or absent (none of the version's captures has a clip of that label).
+ * failed (its cut failed), absent (none of the version's captures has a clip of that label) or
+ * skipped (left out of the version's captures on purpose, as not expected to change: not a gap).
  */
-export type ClipStatus = "ok" | "missing" | "failed" | "absent";
+export type ClipStatus = "ok" | "missing" | "failed" | "absent" | "skipped";
 
 export type ClipVersion = RoundVersion;
 
@@ -59,6 +61,11 @@ export type BuildClipReviewOptions = {
   readonly versions: readonly ClipVersion[];
   /** The previous round's folder, whose feedback the page shows under each clip. */
   readonly previous?: string;
+  /**
+   * The labels of the clips expected to change, which come first on the page. Left out, they are
+   * the clips the later versions filmed, when one of those skipped any.
+   */
+  readonly changed?: readonly string[];
 };
 
 export type ClipVideo = {
@@ -84,11 +91,13 @@ export type ClipReviewClip = {
   readonly description: string;
   readonly seconds: number;
   readonly versions: readonly ClipVideo[];
+  /** Not expected to change, in a round that says which are: on the page, below those, collapsed. */
+  readonly notExpected?: true;
   /** The previous round's feedback on the clip of its label. */
   readonly previous?: ClipFeedbackEntry;
 };
 
-export type ClipGap = { readonly clip: number; readonly label: string; readonly version: string; readonly status: Exclude<ClipStatus, "ok">; readonly why?: string };
+export type ClipGap = { readonly clip: number; readonly label: string; readonly version: string; readonly status: Exclude<ClipStatus, "ok" | "skipped">; readonly why?: string };
 
 export type ClipReview = {
   readonly mission?: string;
@@ -140,7 +149,25 @@ async function readCapture(folder: string): Promise<ReadClipCapture> {
 }
 
 /** Which lack a version's clip shows when its captures lack it in different ways: the worst. */
-const RANK: Record<ClipGap["status"], number> = { failed: 3, missing: 2, absent: 1 };
+const RANK: Record<Exclude<ClipStatus, "ok">, number> = { failed: 3, missing: 2, absent: 1, skipped: 0 };
+
+/**
+ * The labels of the clips expected to change, as given, or as the later versions' captures show by
+ * skipping the rest; undefined when nothing says. Throws on a label no capture has, and on one that
+ * every later version skipped, which has nothing new to judge.
+ */
+function expectedToChange(options: BuildClipReviewOptions, known: readonly string[], capture: (folder: string) => ReadClipCapture): ReadonlySet<string> | undefined {
+  const { versions, changed } = options;
+  const later = (versions.length > 1 ? versions.slice(1) : versions).flatMap((version) => version.captures.map(capture));
+  const filmed = new Set(later.flatMap(({ clips }) => clips.map((clip) => clip.label)));
+  const skipped = new Set(later.flatMap((each) => each.skipped));
+  if (changed === undefined) return skipped.size > 0 ? filmed : undefined;
+  const unknown = changed.filter((label) => !known.includes(label) && !skipped.has(label));
+  if (unknown.length > 0) throw new Error(`changed names ${unknown.join(", ")}, which no capture has: the clips are ${known.join(", ")}`);
+  const unfilmed = changed.filter((label) => skipped.has(label) && !filmed.has(label));
+  if (unfilmed.length > 0) throw new Error(`changed names ${unfilmed.join(", ")}, which the new captures skipped: build the test map with film naming them, and film it again`);
+  return new Set(changed);
+}
 
 /** Builds a round's folder, as above. */
 export async function buildClipReview(options: BuildClipReviewOptions): Promise<BuildClipReviewResult> {
@@ -148,10 +175,13 @@ export async function buildClipReview(options: BuildClipReviewOptions): Promise<
   const { roundDir, capture, previous } = await openRound(CLIPS, options, readCapture);
 
   // The clips: the first version's first capture's in its order, then each label new to a later capture.
-  const order: ReadClip[] = [];
+  const listed: ReadClip[] = [];
   for (const folder of versions.flatMap((version) => version.captures)) {
-    for (const clip of capture(folder).clips) if (!order.some((known) => known.label === clip.label)) order.push(clip);
+    for (const clip of capture(folder).clips) if (!listed.some((known) => known.label === clip.label)) listed.push(clip);
   }
+  // Those expected to change go first, each part in that order.
+  const expected = expectedToChange(options, listed.map((clip) => clip.label), capture);
+  const order = expected ? [...listed.filter((clip) => expected.has(clip.label)), ...listed.filter((clip) => !expected.has(clip.label))] : listed;
   const number = new Map(order.map((clip, i) => [clip.label, i + 1]));
   // The latest wording of a clip's description and length, from the last capture that has it.
   const described = new Map<string, ReadClip>();
@@ -181,6 +211,9 @@ export async function buildClipReview(options: BuildClipReviewOptions): Promise<
             found.set(clip.label, { version: version.label, status: "failed", video: null, poster: null, capture: folder, why: clip.failedCut ?? `its web copy ${web} is gone` });
           } else found.set(clip.label, { version: version.label, status: "missing", video: null, poster: null, capture: folder });
         }
+        for (const label of capture(folder).skipped) {
+          if (wanted.has(label) && !found.has(label)) found.set(label, { version: version.label, status: "skipped", video: null, poster: null, capture: folder });
+        }
         return found;
       },
       shown: (entry) => entry.status === "ok",
@@ -192,9 +225,9 @@ export async function buildClipReview(options: BuildClipReviewOptions): Promise<
   const clips: ClipReviewClip[] = order.map((listed, i) => {
     const latest = described.get(listed.label) ?? listed;
     const before = previous?.byKey.get(listed.label);
-    return { clip: i + 1, label: listed.label, description: latest.description, seconds: latest.seconds, versions: videos[i]!, ...(before ? { previous: before } : {}) };
+    return { clip: i + 1, label: listed.label, description: latest.description, seconds: latest.seconds, versions: videos[i]!, ...(expected && !expected.has(listed.label) ? { notExpected: true as const } : {}), ...(before ? { previous: before } : {}) };
   });
-  const gaps: ClipGap[] = lacksByVersion(versions, videos, (entry) => entry.status === "ok").map(({ version, item, entry }) => ({
+  const gaps: ClipGap[] = lacksByVersion(versions, videos, (entry) => entry.status === "ok" || entry.status === "skipped").map(({ version, item, entry }) => ({
     clip: item,
     label: clips[item - 1]!.label,
     version,
@@ -258,11 +291,18 @@ const WHY: Record<ClipGap["status"], string> = {
 
 function summarise(review: Pick<ClipReview, "set" | "round" | "clips" | "gaps"> & { roundDir: string; versions: readonly ClipVersion[] }): string {
   const lines = [`Built round ${review.round} of set ${review.set} in ${review.roundDir}: ${review.clips.length} clip(s), ${review.versions.length} version(s).`];
+  const rest = review.clips.filter((clip) => clip.notExpected).length;
+  if (rest) lines.push(`${review.clips.length - rest} expected to change, first on the page; ${rest} not, collapsed below them.`);
+  const skips = review.versions.flatMap((version, v) => {
+    const labels = review.clips.filter((clip) => clip.versions[v]!.status === "skipped").map((clip) => clip.label);
+    return labels.length ? [`${version.label}: ${labels.length} clip(s) not filmed, as not expected to change: ${labels.join(", ")}`] : [];
+  });
+  lines.push(...skips);
   if (review.gaps.length) {
     lines.push("Shown as gaps on the page:");
     for (const gap of review.gaps) lines.push(`- ${gap.version}: ${named(gap)}: ${WHY[gap.status]}${gap.why ? ` (${gap.why})` : ""}`);
     lines.push("To fill a version's gaps, film its test map again with capture_clips and build the round again with the new folder after that version's.");
-  } else lines.push("Every version has a video of every clip.");
+  } else lines.push(skips.length ? "Every clip that was to be filmed has its video." : "Every version has a video of every clip.");
   return lines.join("\n");
 }
 

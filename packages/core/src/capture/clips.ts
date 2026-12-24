@@ -143,6 +143,8 @@ export type ClipCapture = {
   /** The recording, relative to the capture folder, when there is one. */
   readonly recording?: string;
   readonly clips: readonly ClipRecord[];
+  /** The labels of the spec's clips this run left out on purpose (build_test_map's `film`). */
+  readonly skipped?: readonly string[];
 };
 
 /** A clip as clips.json holds it, read back: what a Clip Review reads. */
@@ -162,7 +164,7 @@ export const ClipRecordSchema = z
 export type ReadClip = z.infer<typeof ClipRecordSchema>;
 
 /** clips.json, read back. */
-export const ClipCaptureSchema = z.object({ title: z.string().default(""), map: z.string().default(""), lighting: z.string().optional(), clips: z.array(ClipRecordSchema) }).passthrough();
+export const ClipCaptureSchema = z.object({ title: z.string().default(""), map: z.string().default(""), lighting: z.string().optional(), clips: z.array(ClipRecordSchema), skipped: z.array(z.string()).default([]) }).passthrough();
 export type ReadClipCapture = z.infer<typeof ClipCaptureSchema>;
 
 /** A capture_clips folder's clips.json, checked. */
@@ -271,6 +273,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     end: result.end,
     ...(recording ? { recording: "recording/video.mp4" } : {}),
     clips,
+    ...(list.skipped?.length ? { skipped: list.skipped } : {}),
   };
   await mkdir(outputDir, { recursive: true });
   const clipsJson = path.join(outputDir, "clips.json");
@@ -286,6 +289,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     ...(recording ? [] : ["; the Host Adapter left no recording"]),
     ...(missing.length ? [`; no Cue seen for ${missing.join(", ")}`] : []),
     ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
+    ...(list.skipped?.length ? [`; not filmed, as the clip copy was built without them: ${list.skipped.join(", ")}`] : []),
   ].join("");
   log(summary);
   return { summary, outputDir, clipsJson, capture, missing, failed: failedNames, copy, logs: result.logs };

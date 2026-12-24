@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hideErrorsDuringTest } from "../../src/capture/capture-copy.js";
-import { captureClips, clipSpans, cutClips } from "../../src/capture/clips.js";
+import { captureClips, clipSpans, cutClips, readClipCapture } from "../../src/capture/clips.js";
 import { parseVideoStops } from "../../src/capture/capture-tour-run.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
@@ -210,7 +210,7 @@ describe("captureClips", () => {
     await writeFile(path.join(map, "Triggers"), withCustomScript(undefined, "Test", "void Test_Init () {\n}", "Test_Init"));
     await writeFile(path.join(map, "MapScript.galaxy"), MAP_SCRIPT);
     const clips = [1, 2, 3].map((mark) => ({ mark, label: `Clip ${mark}`, description: `What clip ${mark} shows`, seconds: 2 }));
-    await writeFile(list, JSON.stringify({ title: "Bots", map: path.basename(map), bank: "ClipRun", leadSeconds: 12, clips }));
+    await writeFile(list, JSON.stringify({ title: "Bots", map: path.basename(map), bank: "ClipRun", leadSeconds: 12, clips, skipped: ["Clip 4"] }));
     return { host, cacheDir, testMap, map, output, seen };
   }
 
@@ -232,6 +232,9 @@ describe("captureClips", () => {
     expect(result.missing).toEqual(["2 (Clip 2)"]);
     expect(result.failed).toEqual([]);
     expect(result.summary).toContain("Cut 2 clips of 3");
+    // A clip the copy was built without is recorded, for the Clip Review, and isn't missing.
+    expect(result.capture.skipped).toEqual(["Clip 4"]);
+    expect((await readClipCapture(outputDir)).skipped).toEqual(["Clip 4"]);
     expect(result.summary).toContain("no Cue seen for 2 (Clip 2)");
     const written = JSON.parse(await readFile(path.join(outputDir, "clips.json"), "utf8"));
     expect(written).toMatchObject({ title: "Bots", map, name: "first", lighting: "UlnarInterior", end: "done", recording: "recording/video.mp4" });

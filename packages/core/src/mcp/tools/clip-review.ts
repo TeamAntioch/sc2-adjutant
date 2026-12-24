@@ -23,7 +23,7 @@ export function registerClipReviewTools(tool: GroupRegistrar<"build_clip_review"
     {
       title: "Build a Clip Review round",
       annotations: DESTRUCTIVE,
-      description: `Builds one round of a Clip Review: a test map's clips filmed by capture_clips, on one or more versions of the map, laid out one card per clip for the author to judge. Each version is { label, note, captures }: capture_clips folders, the first a whole run, later ones filling the clips it lacks. Clips are matched by label, across a version's folders and across versions, so a clip keeps its card when the spec reorders clips; the first version's clips come first, in its order, then any a later version adds. A version without a video of a clip shows a gap saying why: missing (the run's mark for it wasn't seen), failed (its cut failed) or absent (none of its captures has that label); the reply lists them. Writes missions/<id>/output/clips/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/): review.json, clips/ (each version's web copy and poster, as <version's number>-<clip>.mp4 and .jpg) and index.html, the page. Rebuilding a round replaces it, until its feedback is recorded. Publish index.html as an artifact with the capabilities { db: {}, user: {} }, with every file of clips/ (the reply's files) beside it at clips/<file>. Each card has a muted, looping video per version, a verdict (${CLIP_VERDICTS.join(" or ")} with one version; with several, the best version's label or "${NO_CHANGE}"), tags (${CLIP_TAGS.join(", ")}) and a note; the page keeps them in the artifact's db as clips/<n> { verdict, tags, note }, n the card's number, with review/overall { note } and review/status { done }. Give previous, the last round's folder, once its feedback is recorded, and each card shows that round's feedback on the clip of its label.`,
+      description: `Builds one round of a Clip Review: a test map's clips filmed by capture_clips, on one or more versions of the map, laid out one card per clip for the author to judge. Each version is { label, note, captures }: capture_clips folders, the first a whole run, later ones filling the clips it lacks. Clips are matched by label, across a version's folders and across versions, so a clip keeps its card when the spec reorders clips; the first version's clips come first, in its order, then any a later version adds. A version without a video of a clip shows a gap saying why: missing (the run's mark for it wasn't seen), failed (its cut failed) or absent (none of its captures has that label); the reply lists them. A clip a capture skipped on purpose (build_test_map's film) isn't a gap: its card says it wasn't filmed. The clips expected to change (changed) come first, and the rest are collapsed below them. Writes missions/<id>/output/clips/<set>/<round>/ for a Mission (or <folder>/<set>/<round>/): review.json, clips/ (each version's web copy and poster, as <version's number>-<clip>.mp4 and .jpg) and index.html, the page. Rebuilding a round replaces it, until its feedback is recorded. Publish index.html as an artifact with the capabilities { db: {}, user: {} }, with every file of clips/ (the reply's files) beside it at clips/<file>. Each card has a muted, looping video per version, a verdict (${CLIP_VERDICTS.join(" or ")} with one version; with several, the best version's label or "${NO_CHANGE}"), tags (${CLIP_TAGS.join(", ")}) and a note; the page keeps them in the artifact's db as clips/<n> { verdict, tags, note }, n the card's number, with review/overall { note } and review/status { done }. Give previous, the last round's folder, once its feedback is recorded, and each card shows that round's feedback on the clip of its label.`,
       inputSchema: {
         mission: MissionSchema.optional(),
         folder: FolderSchema.optional().describe("For a test map that isn't a Mission's: the folder its sets go in, inside the Workspace or the machine's cacheDir"),
@@ -40,6 +40,7 @@ export function registerClipReviewTools(tool: GroupRegistrar<"build_clip_review"
           .min(1)
           .describe("In order: the first is usually the map before the change"),
         previous: FolderSchema.optional().describe("The previous round's folder, whose recorded feedback the page shows"),
+        changed: z.array(z.string().min(1)).min(1).optional().describe("The labels of the clips expected to change, put first on the page, the rest collapsed below. Left out, they are the clips the later versions filmed, when a capture skipped any; when none did, every clip is shown alike, in order"),
       },
       outputSchema: {
         roundDir: z.string(),
@@ -49,7 +50,7 @@ export function registerClipReviewTools(tool: GroupRegistrar<"build_clip_review"
         gaps: z.array(z.object({ clip: z.number(), label: z.string(), version: z.string(), status: z.string(), why: z.string().optional() })),
       },
     },
-    async ({ mission, folder, set, round, versions, previous }) => {
+    async ({ mission, folder, set, round, versions, previous, changed }) => {
       if ((mission === undefined) === (folder === undefined)) return ctx.fail("build_clip_review takes a mission or a folder (one of them).");
       const target = mission !== undefined ? { blueprintPath: await missionBlueprintPath(await ctx.workspace(), mission) } : { folder: await folderIn(folder!, "The folder") };
       const resolved = [];
@@ -58,7 +59,7 @@ export function registerClipReviewTools(tool: GroupRegistrar<"build_clip_review"
         for (const capture of version.captures) captures.push(await folderIn(capture, "The capture folder"));
         resolved.push({ label: version.label, ...(version.note ? { note: version.note } : {}), captures });
       }
-      const { roundDir, review, summary } = await buildClipReview({ target, set, round, versions: resolved, ...(previous ? { previous: await folderIn(previous, "The previous round") } : {}) });
+      const { roundDir, review, summary } = await buildClipReview({ target, set, round, versions: resolved, ...(previous ? { previous: await folderIn(previous, "The previous round") } : {}), ...(changed ? { changed } : {}) });
       const files = (await readdir(path.join(roundDir, "clips"))).sort().map((file) => `clips/${file}`);
       const plain = JSON.parse(JSON.stringify({ gaps: review.gaps }));
       return ctx.reply(summary, { roundDir, page: path.join(roundDir, "index.html"), clips: review.clips.map(({ clip, label }) => ({ clip, label })), files, ...plain });

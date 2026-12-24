@@ -59,7 +59,7 @@ A test whose steps are "set this off and watch" gets clips as well as buttons: t
 - **`camera`** is optional: `point` (`[x, y]` in cells) or `unit` (a unit type's id, whose first unit on the map the camera follows), with `distance`, `pitch` and `yaw`. Left out, the camera stays where the last clip left it.
 - A clip's `label` and `description` follow the same rules as a button's.
 
-`build_test_map` then also writes a **clip copy**, `<Name>-clips.SC2Map`, beside the test map, and the clip list, `<Name>-clips.json`. The clip copy's Clip Run hides the Debug Menu and plays each clip in turn, for a capture to film. The test map the author plays has no Clip Run: its Debug Menu works as usual, so they can still try anything by hand. Never open the clip copy for the author.
+`build_test_map` then also writes a **clip copy**, `<Name>-clips.SC2Map`, beside the test map, and the clip list, `<Name>-clips.json`. The clip copy's Clip Run hides the Debug Menu and plays each clip in turn, for a capture to film. With `film`, a list of labels, it plays only those clips. The test map the author plays has no Clip Run: its Debug Menu works as usual, so they can still try anything by hand. Never open the clip copy for the author.
 
 ## Descriptions
 

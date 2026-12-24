@@ -8,6 +8,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildTestMap, readTestMapSpec } from "../../src/map/build-test-map.js";
+import { ClipSchema, filmedClips } from "../../src/triggers/clip-run.js";
 import { debugMenuScript, DebugMenuSchema, menuColumns, orderedButtons, titleLines } from "../../src/triggers/debug-menu.js";
 import { nativeCallFindings } from "../../src/triggers/native-calls.js";
 import { writeMapScript } from "../../src/triggers/write-map-script.js";
@@ -196,6 +197,39 @@ describe("a Clip Run", () => {
       ],
     });
   });
+  it("plays only the clips to film, numbered from 1, and lists the ones skipped", async () => {
+    const { root, spec, map } = await setup({ clips: [clip("First"), clip("Second"), clip("Third")] });
+    const result = await buildTestMap(await readTestMapSpec(spec), { film: ["Third", "Second"] });
+    expect(result).toMatchObject({ clips: 2, skipped: ["First"] });
+    const list = JSON.parse(await readFile(path.join(root, "output", "Test-clips.json"), "utf8"));
+    expect(list.clips.map(({ mark, label }: { mark: number; label: string }) => [mark, label])).toEqual([[1, "Second"], [2, "Third"]]);
+    expect(list.skipped).toEqual(["First"]);
+    expect(await readFile(path.join(root, "output", "Test-clips.SC2Map", "MapScript.galaxy"), "utf8")).not.toContain("ClipRun_Run3");
+    expect(existsSync(map)).toBe(true);
+  });
+
+  it("refuses to film a label no clip has, writing nothing", async () => {
+    const { spec, map } = await setup({ clips: [clip("First")] });
+    await expect(buildTestMap(await readTestMapSpec(spec), { film: ["Frist"] })).rejects.toThrow("No clip is labelled Frist");
+    expect(existsSync(map)).toBe(false);
+  });
+
+  it("gives a filmed clip the camera the skipped clips before it would have left", () => {
+    const clips = [
+      clip("A", { camera: { point: [1, 2], distance: 18, pitch: 50 } }),
+      clip("B", { camera: { unit: "Marine", distance: 12 } }),
+      clip("C"),
+      clip("D"),
+      clip("E", { camera: { yaw: 90 } }),
+      clip("F", { camera: { point: [3, 4] } }),
+    ].map((each) => ClipSchema.parse(each));
+    const cameras = (film: string[]) => filmedClips(clips, film).filmed.map((each) => each.camera);
+    // D has nothing skipped before it, so its camera stays as C leaves it.
+    expect(cameras(["C", "D"])).toEqual([{ unit: "Marine", distance: 12, pitch: 50 }, undefined]);
+    expect(cameras(["F"])).toEqual([{ point: [3, 4], distance: 12, pitch: 50, yaw: 90 }]);
+    expect(cameras(["A", "B", "C", "D", "E", "F"])).toEqual(clips.map((each) => each.camera));
+  });
+
   it("is removed when the spec no longer has clips, so no capture films a stale run", async () => {
     const { root, spec } = await setup({ clips: [clip("First")] });
     await build(spec);

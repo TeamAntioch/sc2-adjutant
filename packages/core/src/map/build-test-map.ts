@@ -9,7 +9,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
-import { CLIP_RUN_BANK, CLIP_RUN_INIT, CLIP_RUN_LEAD_SECONDS, type ClipListing, clipListing, clipRunScript, ClipSchema } from "../triggers/clip-run.js";
+import { CLIP_RUN_BANK, CLIP_RUN_INIT, CLIP_RUN_LEAD_SECONDS, type ClipListing, clipListing, clipRunScript, ClipSchema, filmedClips } from "../triggers/clip-run.js";
 import { DEBUG_MENU_INIT, debugMenuScript, DebugMenuSchema, GalaxyIdentifierSchema } from "../triggers/debug-menu.js";
 import { nativeCallWarnings } from "../triggers/native-calls.js";
 import { MapTriggers } from "../triggers/map-triggers.js";
@@ -50,15 +50,18 @@ export type TestMapResult = {
   /** The clip copy and its clip list, when the spec has clips. */
   readonly clipMap?: string;
   readonly clipList?: string;
+  /** The labels of the spec's clips the clip copy leaves out, when only some are filmed. */
+  readonly skipped?: readonly string[];
   readonly warnings: readonly string[];
 };
 
 /**
  * The clip list written beside a test map with clips (`<Name>-clips.json`), for the capture that
  * films its Clip Run and the Clip Review that shows the clips: the clip copy's file name, beside it,
- * the bank its Clip Run saves, how long it waits before the first clip, and each clip in mark order.
+ * the bank its Clip Run saves, how long it waits before the first clip, and each clip in mark order;
+ * and, when only some of the spec's clips are filmed, the labels of the ones skipped.
  */
-export type ClipList = { readonly title: string; readonly map: string; readonly bank: string; readonly leadSeconds: number; readonly clips: readonly ClipListing[] };
+export type ClipList = { readonly title: string; readonly map: string; readonly bank: string; readonly leadSeconds: number; readonly clips: readonly ClipListing[]; readonly skipped?: readonly string[] };
 
 /** A test map's clip copy and clip list: `<Name>-clips.SC2Map` and `<Name>-clips.json`, beside it. */
 export function clipFiles(map: string): { readonly map: string; readonly list: string } {
@@ -104,8 +107,11 @@ export async function readTestMapSpec(file: string): Promise<TestMapPlan> {
   return plan;
 }
 
-/** Builds the test map a plan describes. Nothing is written until the whole script is made. */
-export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
+/**
+ * Builds the test map a plan describes. Nothing is written until the whole script is made. With
+ * `film`, the clip copy plays only the clips of those labels.
+ */
+export async function buildTestMap(plan: TestMapPlan, { film }: { readonly film?: readonly string[] } = {}): Promise<TestMapResult> {
   const { spec, map } = plan;
   const source = plan.base ?? map;
   const replace = spec.triggers === "replace";
@@ -124,7 +130,7 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   if (missing.length > 0) throw new Error(`The map has no trigger named ${missing.join(", ")}`);
   const test = plan.script !== undefined ? (await readFile(plan.script, "utf8")).replace(/\r\n/g, "\n").trimEnd() : "";
   if (spec.init !== undefined && !new RegExp(`^void ${spec.init} ?\\(\\s*\\)`, "m").test(test)) throw new Error(`${plan.script} has no function void ${spec.init} ()`);
-  const clips = spec.clips ?? [];
+  const { filmed: clips, skipped } = film !== undefined ? filmedClips(spec.clips ?? [], film) : { filmed: spec.clips ?? [], skipped: [] };
   const clipRun = clips.length > 0 ? clipRunScript(clips, spec.buttons) : undefined;
   const scriptWith = (run: string | undefined): string => {
     const init = [`void ${SCRIPT_INIT} () {`, ...(spec.init !== undefined ? [`    ${spec.init}();`] : []), `    ${DEBUG_MENU_INIT}();`, ...(run !== undefined ? [`    ${CLIP_RUN_INIT}();`] : []), "}"].join("\n");
@@ -153,17 +159,17 @@ export async function buildTestMap(plan: TestMapPlan): Promise<TestMapResult> {
   if (clipWritten !== undefined) {
     await cp(map, clipped.map, { recursive: true });
     await clipWritten.saveTo(clipped.map);
-    const list: ClipList = { title: spec.title, map: path.basename(clipped.map), bank: CLIP_RUN_BANK, leadSeconds: CLIP_RUN_LEAD_SECONDS, clips: clipListing(clips) };
+    const list: ClipList = { title: spec.title, map: path.basename(clipped.map), bank: CLIP_RUN_BANK, leadSeconds: CLIP_RUN_LEAD_SECONDS, clips: clipListing(clips), ...(skipped.length > 0 ? { skipped } : {}) };
     await writeFile(clipped.list, `${JSON.stringify(list, null, 2)}\n`);
   }
   // Only the test's own code: the map's was checked by its own compile.
   const warnings = nativeCallWarnings(clipScript ?? script, undefined, "the test's script").filter((warning) => !definedIn(mapScript, warning));
-  return { map, buttons: spec.buttons.length, clips: clips.length, ...(clipWritten !== undefined ? { clipMap: clipped.map, clipList: clipped.list } : {}), warnings };
+  return { map, buttons: spec.buttons.length, clips: clips.length, ...(clipWritten !== undefined ? { clipMap: clipped.map, clipList: clipped.list } : {}), ...(skipped.length > 0 ? { skipped } : {}), warnings };
 }
 
 /** The line a build's report gives its clip copy; none without one. */
-export function describeClipMap({ clipMap, clipList, clips }: TestMapResult): string[] {
-  return clipMap !== undefined ? [`Wrote ${clipMap}, whose Clip Run plays ${clips} clip${clips === 1 ? "" : "s"} for a capture, and its clip list ${clipList}`] : [];
+export function describeClipMap({ clipMap, clipList, clips, skipped }: TestMapResult): string[] {
+  return clipMap !== undefined ? [`Wrote ${clipMap}, whose Clip Run plays ${clips} clip${clips === 1 ? "" : "s"} for a capture, and its clip list ${clipList}${skipped !== undefined ? `; not to be filmed: ${skipped.join(", ")}` : ""}`] : [];
 }
 
 /** Whether a warning is about a function the map's own script defines. */

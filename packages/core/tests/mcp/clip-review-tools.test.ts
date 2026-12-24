@@ -71,6 +71,16 @@ describe("the Clip Review tools", () => {
     expect(JSON.parse(await readFile(path.join(roundDir, "feedback.json"), "utf8")).clips).toEqual([{ clip: 1, label: "Lunge", verdict: "faster", tags: ["too-fast"], note: "" }]);
   });
 
+  it("puts the clips named as changed first", async () => {
+    const root = await copyOf("field");
+    const client = await connect(root);
+    const now = path.join(root, "missions", "lava-field", "output", "clip-captures", "now");
+    await capture(now, ["Lunge", "Sweep"]);
+    const built = await client.callTool({ name: "build_clip_review", arguments: { mission: "lava-field", set: "moves", round: "r1", versions: [{ label: "now", captures: [now] }], changed: ["Sweep"] } });
+    expect(built.isError).toBeFalsy();
+    expect(built.structuredContent).toMatchObject({ clips: [{ clip: 1, label: "Sweep" }, { clip: 2, label: "Lunge" }], gaps: [] });
+  });
+
   it("refuses a capture folder outside the Workspace, and a call with both mission and folder", async () => {
     const root = await copyOf("field");
     const client = await connect(root);
