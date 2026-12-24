@@ -26,4 +26,12 @@ A Cinematic's speaking cast needs its model's animations recorded, with their le
 - `check` warns about an entry in the wrong owner's file, and names the right one: a game model outside the root file, the Campaign Mod's own model outside its file, or a Mission's Kept model outside that Mission's file. A Mission whose Kept data can't be told, because of two packages or an unreadable compile record, isn't judged. It also notes each root entry that core records too. If the two are the same, the root entry can be dropped. If they differ, the Workspace's entry is used until it's dropped.
 - Once core carries a stock model, the duplicate note tells the mapper to drop their copy. A root entry is a stock model by definition, which is why recording one offers a Missing-Feature Report to add it to core (#1024).
 
+## Update, 2026-12-24: core records every game model
+
+Core's file now holds every game model a Mission on Void Story can load, read in bulk from the install's own files (`packages/core/scripts/build-model-anims.mjs`), so a root entry is no longer how a mapper casts a stock model. The files and which wins stay as they are. What changed:
+
+- A root file is for a game model core lacks: one from a mod Void Story doesn't load, or one newer than core's data. Recording one still offers a Missing-Feature Report. An existing root entry core now records too is noted by `check`, to be dropped.
+- `record_model_anims` says when core already records a model it was given, since the Workspace's copy then replaces core's.
+- A root entry recorded through the Host Adapter can be wrong where core's is right: the viewer finds a model's RequiredAnims by its file, not its id ([editor-and-engine.md](../reference/editor-and-engine.md#cutscene-walk-animations-need-their-built-in-move-speed)).
+
 How a walk's recorded move speed is set when a clip is authored: [m3-models-in-blender.md](../reference/m3-models-in-blender.md#authoring-animations); how the cutscene uses it: [editor-and-engine.md](../reference/editor-and-engine.md#cutscene-walk-animations-need-their-built-in-move-speed).

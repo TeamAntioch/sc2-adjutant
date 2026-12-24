@@ -118,7 +118,7 @@ describe("buildTestbed", () => {
     // Sequences are names; each variation is followed by its elements: kind, what, animation, place, child, at, stop, muted, a move's distance and curve.
     expect(mapScript).toContain('Tb_Seq(0, "attack");');
     expect(mapScript).toContain('Tb_Seq(3, "voice");');
-    expect(mapScript).toContain('Tb_A(0, 0, "attack", "AnimPlay Attack Attack NonLooping", 0.1, 0.15, 1.15);');
+    expect(mapScript).toContain('Tb_A(0, 0, "attack", "AnimPlay Attack Attack NonLooping", 0.1, 0.15, 1.0);');
     expect(result.script).toMatch(/Tb_V\(0, 0, "the Marine's own rifle burst", "the Marine's own rifle burst", true\);\n {4}Tb_E\(0, "attack", 0, 0, "", 0\.0, -1\.0, false, 0\.0, 0, 1, "e[0-9a-f]{8}"\);\n {4}Tb_E\(1, "Marine_AttackLaunch", -1, 0, "", 0\.1, -1\.0, false, 0\.0, 0, 1, "e[0-9a-f]{8}"\);/);
     expect(mapScript).toContain('Tb_E(1, "Marine_Stimpack", -1, 0, "", 0.0, 0.6, false, 0.0, 0, 1, "e');
     expect(mapScript).toContain('Tb_E(1, "Marine_AttackImpact", -1, 1, "", 0.15, -1.0, false, 0.0, 0, 1, "e');
@@ -176,6 +176,8 @@ describe("buildTestbed", () => {
   it("warns about a word that isn't one of SC2's animation words", async () => {
     const { spec } = await mission();
     await editSpec(spec, (s) => {
+      // A unit core has no model of the same name for, so its clips aren't known.
+      s.units[0].unit = "Colonist";
       s.units[0].animations.mega = { play: "AnimPlay Attack Attack,Mega NonLooping", strike: 1 };
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
@@ -203,6 +205,8 @@ describe("buildTestbed", () => {
     });
     const result = await buildTestbed(spec, { workspace: null, check: true });
     expect(result.report.errors).toEqual([]);
+    // The stock Marine has no Damage clip; its model is only taken to be Marine, so that's a warning.
+    expect(result.report.warnings).toEqual([expect.stringMatching(/^marine animation "flinch": .* matches none of the clips of the model Marine, taken to be the unit's by its name/)]);
     expect(result.script).toContain('Tb_A(0, 1, "flinch", "AnimPlay Damage Damage NonLooping", 0.0, 0.0, 1.0);');
     expect(result.script).toContain('Tb_E(0, "flinch", 1, 0, "", 0.0, 0.4, false, 0.0, 0, 1, "e');
   });

@@ -474,7 +474,7 @@ describe("the stock model animations case", () => {
     expect(section, "the skill's Stock model animations section").toBeDefined();
     const example = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(section!)![1]!) as Record<string, string>;
     expect(Object.keys(example).sort()).toEqual(["context", "missing", "suggestion", "title", "workaround"]);
-    expect(example.missing).toContain("SMX3_Marine");
+    expect(example.missing).toContain("<model id>");
     expect(draftProblems(example, [])).toEqual([]);
   });
 });

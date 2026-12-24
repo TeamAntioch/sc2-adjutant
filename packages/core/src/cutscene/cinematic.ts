@@ -540,10 +540,12 @@ export function cinematicProblems(loaded: LoadedCinematic, script: Script | unde
       });
     }
   });
-  // Each cast model that could have a guide and has none, once, at its first member.
+  // Each cast model that could have a guide and has none, once, at its first member. Core records every
+  // game model, so only one that acts is worth a guide: smoke, sparks and asteroids don't walk, talk or fidget.
+  const acts = (model: string): boolean => modelAnims[model]?.anims.some((anim) => /^(Walk|Talk|Fidget)\b/.test(anim.name)) ?? false;
   const noted = new Set<string>();
   cinematic.cast.forEach((member, at) => {
-    if (noted.has(member.model) || !modelAnims[member.model] || guides[member.model]) return;
+    if (noted.has(member.model) || !acts(member.model) || guides[member.model]) return;
     noted.add(member.model);
     problems.push({
       file,

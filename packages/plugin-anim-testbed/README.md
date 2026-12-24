@@ -199,7 +199,8 @@ plays nothing in the game and says nothing:
   effects, so an id outside those is a warning: make sure it's right.
 - **Animations.** An `AnimPlay` must match at least one of the model's clips, where the build knows
   them. For a new model it reads them from its `.m3` and `.m3a` files; for a stock unit, from the
-  `model-anims.json` files of core and the Workspace. Otherwise each word of the message is checked
+  `model-anims.json` files of core (every game model) and the Workspace, taking the model named as the
+  unit unless the Workspace's actor names another. A miss on a model taken that way is a warning. Otherwise each word of the message is checked
   against SC2's animation words. An invented word never plays: a clip named `Attack Mega` didn't,
   `Spell C` did.
 

@@ -5,10 +5,24 @@
 // the nearest value up its parents, an attribute on an entry (Race="Protoss") or a template's
 // <?token id="Race" value="Neutral"?> default.
 
+/** One RequiredAnims or RequiredAnimsEx element, as written: an .m3a added at the end, or put in (or removed from) a numbered place. */
+type RequiredAnimsChange = { readonly index?: number; readonly file?: string; readonly override?: true };
+
+/** An .m3a file a model loads beside its own. */
+export type RequiredAnimFile = {
+  /** Its storage path, with forward slashes. */
+  readonly file: string;
+  /** Its animations replace the model's own of the same name (RequiredAnimsEx's Override flag); otherwise it only adds the ones the model lacks. */
+  readonly override: boolean;
+};
+
 type ModelEntry = {
   readonly parent?: string | undefined;
   readonly file?: string | undefined;
-  readonly requiredAnims?: readonly string[] | undefined;
+  /** Its own changes to the .m3a files its parent loads, every catalog's in load order. */
+  readonly requiredAnims?: readonly RequiredAnimsChange[] | undefined;
+  /** It's a template (`default="1"`) that other models inherit from, which nothing can place. */
+  readonly template?: true | undefined;
   /** Its VariationCount: with more than one, its files are numbered <name>_00.m3, <name>_01.m3, … */
   readonly variations?: number | undefined;
   /** Its token values: its attributes past id and parent, then its <?token?> defaults where it has no attribute. */
@@ -18,17 +32,28 @@ type ModelEntry = {
 /** Attributes of a CModel's own that aren't tokens. */
 const NOT_TOKENS = new Set(["id", "parent", "default"]);
 
-/** Every CModel in the catalogs, later catalogs overriding earlier ones field by field. */
+/** The RequiredAnims and RequiredAnimsEx elements of a CModel's body. */
+function requiredAnimsChanges(body: string): RequiredAnimsChange[] {
+  return [...body.matchAll(/<RequiredAnims(?:Ex)?\b([^>]*?)(?:\/>|>([\s\S]*?)<\/RequiredAnims(?:Ex)?>)/g)].flatMap(([, attrs = "", flags = ""]) => {
+    const index = /\bindex="(\d+)"/.exec(attrs)?.[1];
+    const at = index !== undefined ? { index: Number(index) } : {};
+    if (/\bremoved="1"/.test(attrs)) return index !== undefined ? [at] : [];
+    const file = /\b(?:value|FilePath)="([^"]+)"/.exec(attrs)?.[1];
+    return file ? [{ ...at, file: file.replace(/\\/g, "/"), ...(/<Flags index="Override" value="1"/.test(flags) ? { override: true as const } : {}) }] : [];
+  });
+}
+
+/** Every CModel in the catalogs, later catalogs overriding earlier ones field by field. What's commented out isn't read. */
 export function readModelEntries(catalogs: readonly string[]): Map<string, ModelEntry> {
   const entries = new Map<string, ModelEntry>();
   for (const xml of catalogs) {
-    for (const match of xml.matchAll(/<CModel\b([^>]*?)(\/>|>([\s\S]*?)<\/CModel>)/g)) {
+    for (const match of xml.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<CModel\b([^>]*?)(\/>|>([\s\S]*?)<\/CModel>)/g)) {
       const attrs = match[1]!;
       const id = /\bid="([^"]+)"/.exec(attrs)?.[1];
       if (!id) continue;
       const parent = /\bparent="([^"]+)"/.exec(attrs)?.[1];
       const file = /<Model value="([^"]+)"/.exec(match[3] ?? "")?.[1];
-      const requiredAnims = [...(match[3] ?? "").matchAll(/<RequiredAnims value="([^"]+)"/g)].map((anims) => anims[1]!);
+      const requiredAnims = requiredAnimsChanges(match[3] ?? "");
       const declared = [...(match[3] ?? "").matchAll(/<\?token\s+id="([^"]+)"\s+value="([^"]*)"/g)].map((token) => [token[1]!, token[2]!] as const);
       const set = [...attrs.matchAll(/\b(\w+)="([^"]*)"/g)].filter((attr) => !NOT_TOKENS.has(attr[1]!)).map((attr) => [attr[1]!, attr[2]!] as const);
       const count = /<VariationCount value="(\d+)"/.exec(match[3] ?? "")?.[1];
@@ -38,7 +63,8 @@ export function readModelEntries(catalogs: readonly string[]): Map<string, Model
       entries.set(id, {
         parent: parent ?? known.parent,
         file: file ?? known.file,
-        requiredAnims: requiredAnims.length ? requiredAnims : known.requiredAnims,
+        requiredAnims: requiredAnims.length ? [...(known.requiredAnims ?? []), ...requiredAnims] : known.requiredAnims,
+        ...(known.template || /\bdefault="1"/.test(attrs) ? { template: true as const } : {}),
         ...(count !== undefined ? { variations: Number(count) } : known.variations !== undefined ? { variations: known.variations } : {}),
         ...(Object.keys(tokens).length ? { tokens } : {}),
       });
@@ -47,15 +73,26 @@ export function readModelEntries(catalogs: readonly string[]): Map<string, Model
   return entries;
 }
 
-/** The .m3a files a model loads beside its own (RequiredAnims), with forward slashes, from it or its nearest parent that names any. */
-export function requiredAnimFiles(entries: ReadonlyMap<string, ModelEntry>, id: string): string[] {
+/**
+ * The .m3a files a model loads beside its own, in order, each once: its parent's, then its own
+ * changes. An element without an index adds a file, in the entry's later catalogs too (SMHyperionArmorer's
+ * body animations are in one mod, its facial ones in another), and one with an index replaces or
+ * removes the file in that place.
+ */
+export function requiredAnimFiles(entries: ReadonlyMap<string, ModelEntry>, id: string): RequiredAnimFile[] {
+  const line: ModelEntry[] = [];
   const seen = new Set<string>();
   for (let current: string | undefined = id; current !== undefined && !seen.has(current); current = entries.get(current)?.parent) {
     seen.add(current);
-    const files = entries.get(current)?.requiredAnims;
-    if (files?.length) return files.map((file) => file.replace(/\\/g, "/"));
+    const entry = entries.get(current);
+    if (entry) line.unshift(entry);
   }
-  return [];
+  const places: (RequiredAnimFile | undefined)[] = [];
+  for (const { index, file, override = false } of line.flatMap((entry) => entry.requiredAnims ?? [])) places[index ?? places.length] = file !== undefined ? { file, override } : undefined;
+  const files = new Map<string, RequiredAnimFile>();
+  // Not a holed array's own methods, which skip its holes: a place never filled is one with no file.
+  for (const place of Array.from(places)) if (place && !files.has(place.file.toLowerCase())) files.set(place.file.toLowerCase(), place);
+  return [...files.values()];
 }
 
 /** The model's VariationCount, from it or its nearest parent that gives one; 1 when none does. */

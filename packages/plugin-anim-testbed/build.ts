@@ -527,6 +527,8 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
 
   // ---- Units: new ones get their files and data; each gets the clips it's checked against
   const clipsOf = new Map<number, M3Sequence[] | undefined>();
+  /** The clips read from a model only assumed to be a stock unit's, with that model: core can't list which model a unit's actor shows. */
+  const assumedModel = new Map<M3Sequence[], string>();
   const allTextureDirs = spec.units.flatMap((u) => (u.new ? u.new.textures.map(resolve) : []));
   const keys = new Set<string>();
   const newIds = new Set<string>();
@@ -608,7 +610,9 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
       // A stock unit's CModel is usually its own id; a Workspace's actor names it otherwise.
       const modelId = own.unitModel.get(id) ?? id;
       const recorded = anims[modelId];
-      clipsOf.set(ui, recorded ? [...recorded.anims] : undefined);
+      const clips = recorded ? [...recorded.anims] : undefined;
+      clipsOf.set(ui, clips);
+      if (clips && !own.unitModel.has(id)) assumedModel.set(clips, modelId);
       if (!recorded) report.notes.push(`${unit.key}: ${id}'s clips are not recorded (model ${modelId}), so its animations are checked word by word`);
     }
   }
@@ -636,7 +640,10 @@ export async function buildTestbed(specPath: string, options: BuildOptions = {})
     if (clips) {
       const hits = animMatches(props, fullMatch, clips);
       if (hits.length === 0) {
-        report.errors.push(`${where}: "${msg}" matches none of the model's clips (${[...new Set(clips.map((c) => c.name))].sort().join(", ")})`);
+        const names = [...new Set(clips.map((c) => c.name))].sort().join(", ");
+        const assumed = assumedModel.get(clips);
+        if (assumed) report.warnings.push(`${where}: "${msg}" matches none of the clips of the model ${assumed}, taken to be the unit's by its name (${names})`);
+        else report.errors.push(`${where}: "${msg}" matches none of the model's clips (${names})`);
         return undefined;
       }
       return hits[0]!.durationMs / 1000;

@@ -61,7 +61,7 @@ A file that isn't a guide list (bad JSON, a missing `why`, two default families,
 Each Cinematic is checked against its cast models' guides too. Neither of these fails the check:
 
 - **A warning** for a cast member's `anim`, or a shot's anim for a member, that the model's guide avoids.
-- **A note** for each cast model that has recorded animations but no guide, at its first cast member.
+- **A note** for each cast model that acts (its recorded animations have a Walk, Talk or Fidget) but has no guide, at its first cast member. Core records every game model, so one that only plays, such as smoke or an asteroid, isn't noted.
 
 `check_workspace` prints warnings and notes marked as such, and counts them apart from the errors.
 

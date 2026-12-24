@@ -1,10 +1,12 @@
 // Model animation lookup: each model's animations, with the length and movement speed built into
 // each, recorded in data/model-anims.json, so a generated cutscene gives an actor the same values
 // the Cutscene Editor would when its animation is picked (a walker stands still on its path without
-// the move speed). Core finds the model's file in the game's ModelData catalogs and reads the
-// animations; the Host Adapter's model.export pulls the model, with its required animation files
-// merged in, out of the game.
+// the move speed). Core's file holds every game model a Mission on Void Story can load, read from the
+// install's own files in bulk (stock-model-anims.ts, scripts/build-model-anims.mjs). A Workspace
+// records others one at a time: core finds the model's file in the ModelData catalogs and reads the
+// animations, and the Host Adapter's model.export pulls a game model out of the game.
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -14,7 +16,7 @@ import { z } from "zod";
 
 import type { Host } from "../host/host.js";
 import type { Catalog, ModelAnimsLayer } from "./catalog-layer.js";
-import { readM3Sequences, type M3Sequence } from "./m3-sequences.js";
+import { mergeM3Sequences, readM3Sequences, type M3Sequence } from "./m3-sequences.js";
 import { recordModels, type RecordModelsOptions, type RecordModelsResult } from "./record-models.js";
 
 export type ModelAnims = Record<string, { readonly file: string; readonly anims: readonly M3Sequence[] }>;
@@ -59,13 +61,48 @@ export function modelAnimsFiles(catalog: Pick<Catalog, "modelAnimsLayers">): Rea
   return Object.fromEntries(catalog.modelAnimsLayers.flatMap((layer) => Object.keys(layer.anims).map((model) => [model, layer.file])));
 }
 
-/** Where core keeps the catalog that `model-anims` writes. */
+/** Where core keeps the game's models' animations, which scripts/build-model-anims.mjs writes. */
 export const MODEL_ANIMS_PATH = fileURLToPath(new URL("../../data/model-anims.json", import.meta.url));
+
+/** An animation in core's file: its name, length in ms, move speed, and 1 when it loops, else 0. */
+type PackedAnim = readonly [name: string, durationMs: number, moveSpeed: number, looping: 0 | 1];
+
+/**
+ * Core's file, packed since most of the game's models share their animations with others: each
+ * distinct list of animations once, named by a hash of what it holds, and each model's file with its
+ * list's name. A hash, not a position, so a rebuild changes only the lines that differ. A
+ * Workspace's files stay unpacked (ModelAnimsSchema).
+ */
+type PackedModelAnims = { readonly lists: Readonly<Record<string, readonly PackedAnim[]>>; readonly models: Readonly<Record<string, readonly [file: string, list: string]>> };
+
+/** Core's file's text for `anims`: lists by name and models by id, a line for each. */
+export function packModelAnims(anims: ModelAnims): string {
+  const lists = new Map<string, string>();
+  const models = Object.keys(anims)
+    .sort((a, b) => (a < b ? -1 : 1))
+    .map((id) => {
+      const entry = anims[id]!;
+      const list = JSON.stringify(entry.anims.map((anim): PackedAnim => [anim.name, anim.durationMs, anim.moveSpeed, anim.looping ? 1 : 0]));
+      const name = createHash("sha256").update(list).digest("hex").slice(0, 10);
+      if ((lists.get(name) ?? list) !== list) throw new Error(`Two lists of animations have the hash ${name}: lengthen it`);
+      lists.set(name, list);
+      return `${JSON.stringify(id)}: ${JSON.stringify([entry.file, name])}`;
+    });
+  const named = [...lists].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, list]) => `${JSON.stringify(name)}: ${list}`);
+  return `{"lists": {\n${named.join(",\n")}\n}, "models": {\n${models.join(",\n")}\n}}\n`;
+}
+
+/** The animations in core's file's text. Models with one list share its array. */
+export function unpackModelAnims(text: string): ModelAnims {
+  const packed = JSON.parse(text) as PackedModelAnims;
+  const lists = new Map(Object.entries(packed.lists).map(([id, list]) => [id, list.map(([name, durationMs, moveSpeed, looping]): M3Sequence => ({ name, durationMs, moveSpeed, looping: looping === 1 }))]));
+  return Object.fromEntries(Object.entries(packed.models).map(([id, [file, list]]) => [id, { file, anims: lists.get(list)! }]));
+}
 
 let bundled: Promise<ModelAnims> | undefined;
 /** Core's catalog, data/model-anims.json, read once: the game's models only. */
 export function bundledModelAnims(): Promise<ModelAnims> {
-  bundled ??= readFile(MODEL_ANIMS_PATH, "utf8").then((text) => JSON.parse(text) as ModelAnims);
+  bundled ??= readFile(MODEL_ANIMS_PATH, "utf8").then(unpackModelAnims);
   return bundled;
 }
 
@@ -139,10 +176,12 @@ export function recordModelAnims(host: Host, ids: readonly string[], options: Re
     what: "Looking up model animations",
     // The model's own clips first, then each RequiredAnims file's new ones, as the game merges them
     // (an exported model has them merged in already).
-    read: async (file, own, requiredAnims) => {
-      const anims = new Map<string, M3Sequence>();
-      for (const part of [own, ...(await requiredAnims())]) for (const anim of readM3Sequences(part)) if (!anims.has(anim.name)) anims.set(anim.name, anim);
-      return { file, anims: [...anims.values()] };
-    },
+    read: async (file, own, requiredAnims) => ({
+      file,
+      anims: mergeM3Sequences(
+        readM3Sequences(own),
+        (await requiredAnims()).map(({ data, override }) => ({ anims: readM3Sequences(data), override })),
+      ),
+    }),
   });
 }
