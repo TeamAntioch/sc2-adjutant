@@ -126,7 +126,7 @@ The author played two test maps, each with copies of one melee unit on one hero.
 - killing or staggering an attacker mid-windup removes its marker and strike and frees its slot with no quiet;
 - N = 3.
 
-Waiting on the ring and making room came from a third test: a Clip Review of 2 and 5 light units and 4 heavies on one hero, at N = 2 and N = 1, with the hero holding still and chasing. The author preferred it to the version before, in which every attacker backed out after its strike, for the crowds of light units, saw no difference with two units, and approved the heavies once a unit making room could no longer strike again. A trace of each unit four times a second showed the attackers rotating in every crowd, and never more than N windups. Known limits:
+Waiting on the ring and making room came from a third test: a Clip Review of 2 and 5 light units and 4 heavies on one hero, at N = 2 and N = 1, with the hero holding still and chasing. Compared with the version before, in which every attacker backed out after its strike, it read better for the crowds of light units and the same for two units. The heavies passed once a unit making room could no longer strike again. A trace of each unit four times a second showed the attackers rotating in every crowd, and never more than N windups. Known limits:
 
 - turns aren't strictly fair: nothing tracks who has waited longest, and in 16 s with N = 1 two of five never got in;
 - an attacker backing out sometimes walks up to 1.5 cells past the ring before it comes back. The cause hasn't been found.
