@@ -8,6 +8,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildTestMap, readTestMapSpec } from "../../src/map/build-test-map.js";
+import { gameTriggerLibraries } from "../../src/mods/library-galaxy.js";
 import { ClipSchema, filmedClips } from "../../src/triggers/clip-run.js";
 import { debugMenuScript, DebugMenuSchema, menuColumns, orderedButtons, titleLines } from "../../src/triggers/debug-menu.js";
 import { nativeCallFindings } from "../../src/triggers/native-calls.js";
@@ -321,9 +322,41 @@ describe("a test map", () => {
     expect(await readFile(path.join(map, "MapScript.galaxy"), "utf8")).toBe(first);
   });
 
-  it("warns of a call nothing defines", async () => {
-    const { spec } = await setup({ buttons: [button("Missing")] });
-    expect((await build(spec)).warnings).toEqual([expect.stringContaining("Test_Missing is defined neither")]);
+  describe("whose code the game wouldn't compile", () => {
+    /** The base's mod LibTest, as a package holding `script`, and what a test of the base can call of it. */
+    const reachOf = async (root: string, script: string) => {
+      const mod = path.join(root, "Test.SC2Mod");
+      await mkdir(path.join(mod, "Base.SC2Data"), { recursive: true });
+      await writeFile(path.join(mod, "Base.SC2Data", "LibTest.galaxy"), script);
+      return { libraries: gameTriggerLibraries(), mods: [mod] };
+    };
+
+    it.each([
+      ["calls a function that doesn't exist", "ActorSend(ActorFromUnit(null), \"x\")", "ActorFromUnit doesn't exist"],
+      ["gives a native the wrong number of arguments", "Wait(1.0)", "Wait is given 1 argument but takes 2"],
+    ])("is refused when it %s, leaving the last build as it was", async (_, run, message) => {
+      const { root, spec, map } = await setup({ clips: [clip("First")] });
+      const reach = await reachOf(root, "void libTest_InitLib () {\n}\n");
+      await buildTestMap(await readTestMapSpec(spec), { reach });
+      const files = [path.join(map, "MapScript.galaxy"), path.join(root, "output", "Test-clips.SC2Map", "MapScript.galaxy")];
+      const before = await Promise.all(files.map((file) => readFile(file, "utf8")));
+      await writeFile(spec, JSON.stringify({ ...JSON.parse(await readFile(spec, "utf8")), clips: [clip("First", { run })] }));
+      await expect(buildTestMap(await readTestMapSpec(spec), { reach })).rejects.toThrow(message);
+      expect(await Promise.all(files.map((file) => readFile(file, "utf8")))).toEqual(before);
+    });
+
+    it("may call what the map and its mods' scripts define", async () => {
+      const { root, spec, base } = await setup({ buttons: [button("A", { run: "gf_OfTheMap()" }), button("B", { run: "ModHelper()" })] });
+      const script = path.join(base, "MapScript.galaxy");
+      await writeFile(script, (await readFile(script, "utf8")).replace("void InitLibs", "void gf_OfTheMap () {\r\n}\r\n\r\nvoid InitLibs"));
+      const reach = await reachOf(root, "void ModHelper () {\n}\n");
+      expect((await buildTestMap(await readTestMapSpec(spec), { reach })).warnings).toEqual([]);
+    });
+
+    it("is only warned of when a mod whose script can't be found could define the name", async () => {
+      const { spec } = await setup({ buttons: [button("Missing")] });
+      expect((await build(spec)).warnings).toEqual([expect.stringMatching(/Test_Missing was found nowhere.*Unless LibTest/)]);
+    });
   });
 
   it.each([

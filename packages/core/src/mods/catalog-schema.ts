@@ -13,6 +13,7 @@ import { type FieldStruct, type FieldValue, isCommentItem, isCommentKey } from "
 import { GAME_DATA_DIR } from "../domain/mod-blueprint.js";
 import { enumNames, NUMBER } from "./catalog-enums.js";
 import { type GenericEntry, genericEntryKey } from "./generic-entries.js";
+import { editDistance } from "../util/edit-distance.js";
 
 /** A field's shape: its attributes, each with its kind of value, and its nested fields; any when only its name is known. */
 export type FieldShape = { readonly attributes?: Readonly<Record<string, ValueKind>>; readonly fields?: Readonly<Record<string, FieldShape>>; readonly text?: ValueKind; readonly any?: true };
@@ -109,17 +110,6 @@ function closest(name: string, known: readonly string[]): string[] {
     .sort((a, b) => a.distance - b.distance || (a.other < b.other ? -1 : a.other > b.other ? 1 : 0))
     .slice(0, 3)
     .map(({ other }) => other);
-}
-
-/** Levenshtein distance: the fewest one-letter insertions, deletions and substitutions from `a` to `b`. */
-function editDistance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
-    row = next;
-  }
-  return row[b.length]!;
 }
 
 const nearest = (name: string, known: readonly string[]): string => {

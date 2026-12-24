@@ -1,6 +1,7 @@
 // The native-call check (#170, docs/reference/galaxy-natives.md): a map script's calls, each to a
-// native or a library function, against the functions the game's trigger library data
-// (data/trigger-libraries.json) and the libraries in reach of the map define. Nothing else
+// native or a library function, against the functions the game's own Galaxy gives it
+// (data/galaxy-functions.json), its trigger library data (data/trigger-libraries.json) and the
+// libraries in reach of the map define. Nothing else
 // compiles Galaxy before the game does, which it does on every map load: a call with the wrong
 // number of arguments, or to a function that doesn't exist, fails the load and shows only in the
 // game's log.
@@ -10,12 +11,13 @@
 //   - each function of a library in reach that is written as a call: a native by its identifier,
 //     any other as lib<library>_gf_<identifier> (libraryFunctionName); its parameters, and an
 //     event's trigger before them, as the Editor writes it (TriggerAddEventMapInit(gt_X))
+//   - each native, and each function of the game's own scripts, by its declaration
 //   - the natives the game's templates call (UnitGroupUnitFromEnd in Pick Each Unit,
 //     TriggerQueueEnter in Action Queue), counted from the template
 //   - the natives a value is written as, which no function definition holds (VALUE_NATIVES)
 //
-// A function the library data has no definition of (a native the Editor's function list leaves
-// out) is unknown, so a call to it is reported as one to check, not as an error. A call to a
+// Every native Blizzard's scripts call is among them, so a name that isn't doesn't exist, unless a
+// later game build added it. A call to a
 // library out of reach (VCMI, which the data doesn't hold), to a mod library's function its
 // interface doesn't list (its custom script may define it), to a library's init function and to
 // one the script defines is left alone; so is every name a script the map script includes could
@@ -23,15 +25,44 @@
 // load it; a mod's that can't be read, or whose id another mod's library has) is reported with why,
 // once per library. Not a Galaxy
 // compiler: names and argument counts only, from a token scan.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { type GameLibrary, gameTriggerLibraries, libraryFunctionName } from "../mods/library-galaxy.js";
+import { editDistance } from "../util/edit-distance.js";
 
 /** A call the check reports: its line in the script, the trigger or function it is in, and what is wrong. */
 export type NativeCallFinding = {
   readonly line: number;
   /** The trigger, custom script or function the call is in ("the trigger Landfall"); absent outside every function. */
   readonly source?: string;
+  /**
+   * arguments: a known function given a count it doesn't take. unknown: a name nothing defines.
+   * Either stops the map script compiling. refused: a call into a library that can't be read, or
+   * that the map doesn't load. unsure: a name nothing defines, but a script that wasn't read could.
+   */
+  readonly kind: "arguments" | "unknown" | "refused" | "unsure";
   readonly message: string;
 };
+
+export type NativeCallOptions = {
+  /** The map script `script` is compiled into: what it defines or includes, `script` can call. */
+  readonly within?: string;
+  /**
+   * The text of a script an `include` names (`LibCmpn`, `Scripts/Shared`), or undefined when it
+   * can't be found. Given, the scripts the map script includes, but the game's own, are read for the
+   * functions they define, and a name one that can't be found could define is reported as unsure
+   * where it is left alone otherwise.
+   */
+  readonly included?: (file: string) => string | undefined;
+};
+
+const DATA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/galaxy-functions.json");
+type GalaxyFunctions = { readonly build: string; readonly natives: Readonly<Record<string, number>>; readonly functions: Readonly<Record<string, number>> };
+let loaded: GalaxyFunctions | undefined;
+/** The natives and the functions of the game's own scripts, each with its argument count, as data/galaxy-functions.json holds them. */
+const galaxyFunctions = (): GalaxyFunctions => (loaded ??= JSON.parse(readFileSync(DATA_PATH, "utf8")) as GalaxyFunctions);
 
 /**
  * The natives a value is written as, by the compile and the Editor alike, with no function
@@ -222,6 +253,8 @@ function signatures(libraries: Readonly<Record<string, GameLibrary>>): Signature
       else add(arities, name, fn.params.length + (fn.flags.includes("event") ? 1 : 0));
     }
   }
+  const own = galaxyFunctions();
+  for (const [name, count] of [...Object.entries(own.natives), ...Object.entries(own.functions)]) add(arities, name, count);
   // A template's count is the Editor's own, so it stands beside the definition's (BitMaskCountOnBits is defined with 2, called with 1).
   for (const [name, counts] of templateNatives()) for (const count of counts) add(arities, name, count);
   for (const [name, count] of Object.entries(VALUE_NATIVES)) add(arities, name, count);
@@ -233,6 +266,35 @@ function signatures(libraries: Readonly<Record<string, GameLibrary>>): Signature
 const argumentsWord = (count: number): string => `${count} argument${count === 1 ? "" : "s"}`;
 const counts = (set: ReadonlySet<number>): string => [...set].sort((a, b) => a - b).join(" or ");
 
+/** A Galaxy name's words, lower-cased: ActorFromUnit is actor, from, unit. */
+const words = (name: string): string[] => (name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? []).map((word) => word.toLowerCase());
+
+/**
+ * Up to three of `known` that `name` may be meant for: those a letter or two off, then those that
+ * have all its words in order and one or two more (ActorScopeFromUnit, for ActorFromUnit).
+ */
+function meant(name: string, known: Iterable<string>): string[] {
+  const lower = name.toLowerCase();
+  const wanted = words(name);
+  const near: { readonly other: string; readonly rank: number }[] = [];
+  for (const other of known) {
+    if (Math.abs(other.length - name.length) <= 2 && name.length > 4) {
+      const distance = editDistance(lower, other.toLowerCase());
+      if (distance <= 2) {
+        near.push({ other, rank: distance });
+        continue;
+      }
+    }
+    const has = words(other);
+    const more = has.length - wanted.length;
+    if (wanted.length < 2 || more < 1 || more > 2) continue;
+    let next = 0;
+    for (const word of has) if (word === wanted[next]) next++;
+    if (next === wanted.length) near.push({ other, rank: 2 + more });
+  }
+  return near.sort((a, b) => a.rank - b.rank || (a.other < b.other ? -1 : 1)).slice(0, 3).map(({ other }) => other);
+}
+
 /** What a section header (`// Trigger: Landfall` between two rules) names, as a source. */
 function sourceOf(header: string | undefined, fn: string): string {
   const trigger = header?.match(/^Trigger: (.+)$/)?.[1];
@@ -243,17 +305,47 @@ function sourceOf(header: string | undefined, fn: string): string {
 }
 
 /**
+ * What the scripts `includes` names, and those they include, define, but the game's own
+ * (TriggerLibs/, whose functions the data holds), each read by `read`; and the ones it can't find.
+ */
+function includedScripts(includes: readonly string[], read: NativeCallOptions["included"]): { readonly defined: ReadonlySet<string>; readonly unread: readonly string[] } {
+  const defined = new Set<string>();
+  const unread: string[] = [];
+  const seen = new Set<string>();
+  const queue = [...includes];
+  for (const file of queue) {
+    if (file.startsWith("TriggerLibs/") || seen.has(file)) continue;
+    seen.add(file);
+    const text = read?.(file);
+    if (text === undefined) {
+      unread.push(file);
+      continue;
+    }
+    const found = scan(text);
+    for (const name of found.defined) defined.add(name);
+    queue.push(...found.includes);
+  }
+  return { defined, unread };
+}
+
+/**
  * Every call in `script` (a whole MapScript.galaxy) to a native or a library function given a
  * number of arguments it doesn't take, every name called that nothing in reach defines, once,
  * where it is first called, and the first call into each refused library. `libraries` are those
  * in reach of the map; the game's when not given.
  */
-export function nativeCallFindings(script: string, libraries: Readonly<Record<string, GameLibrary>> = gameTriggerLibraries()): NativeCallFinding[] {
-  const { calls, defined, includes } = scan(script);
+export function nativeCallFindings(script: string, libraries: Readonly<Record<string, GameLibrary>> = gameTriggerLibraries(), { within, included }: NativeCallOptions = {}): NativeCallFinding[] {
+  const own = scan(script);
+  const around = within !== undefined ? scan(within) : undefined;
+  const { calls } = own;
+  const defined = new Set([...own.defined, ...(around?.defined ?? [])]);
+  const includes = [...own.includes, ...(around?.includes ?? [])];
   const { arities, uncounted } = signatures(libraries);
   const game = gameTriggerLibraries();
   // A script the map script includes that isn't a library's could define any name.
-  const unseen = includes.some((file) => !file.startsWith("TriggerLibs/") && !(file.startsWith("Lib") && Object.hasOwn(libraries, file.slice(3))));
+  const inReach = (file: string): boolean => file.startsWith("Lib") && Object.hasOwn(libraries, file.slice(3));
+  const { defined: elsewhere, unread } = includedScripts(includes, included);
+  const unseen = unread.some((file) => !inReach(file));
   const lineStarts = [0, ...[...script.matchAll(/\n/g)].map((match) => match.index + 1)];
   const lineOf = (at: number): number => {
     let low = 0;
@@ -273,13 +365,14 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
   const findings: { readonly at: number; readonly finding: NativeCallFinding }[] = [];
   const unknown = new Map<string, ScannedCall[]>();
   const refused = new Set<string>();
+  const reported = new Set<string>();
   for (const call of calls) {
     if (defined.has(call.name) || uncounted.has(call.name)) continue;
     const library = /^lib([A-Za-z0-9]+)_(.*)$/.exec(call.name);
     const into = library?.[1];
     const why = into !== undefined && Object.hasOwn(libraries, into) ? libraries[into]!.refused : undefined;
     if (into !== undefined && why !== undefined) {
-      if (!refused.has(into)) findings.push({ at: call.at, finding: { ...where(call), message: `${call.name} calls into the library ${into}, but ${why}` } });
+      if (!refused.has(into)) findings.push({ at: call.at, finding: { ...where(call), kind: "refused", message: `${call.name} calls into the library ${into}, but ${why}` } });
       refused.add(into);
       continue;
     }
@@ -287,13 +380,21 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
     if (known) {
       if (!known.has(call.args)) {
         const message = `${call.name} is given ${argumentsWord(call.args)} but takes ${counts(known)}, so the game won't compile the map script and the map won't load: give it ${counts(known)}`;
-        findings.push({ at: call.at, finding: { ...where(call), message } });
+        findings.push({ at: call.at, finding: { ...where(call), kind: "arguments", message } });
       }
       continue;
     }
+    if (elsewhere.has(call.name)) continue;
     // A library's init function, one out of reach, and a mod library's own Galaxy are left alone.
-    if (library && (library[2] === "InitLib" || !Object.hasOwn(game, library[1]!) || !Object.hasOwn(libraries, library[1]!))) continue;
-    if (unseen) continue;
+    if (library && (library[2] === "InitLib" || !Object.hasOwn(game, library[1]!) || !Object.hasOwn(libraries, library[1]!))) {
+      if (included !== undefined && library[2] !== "InitLib" && Object.hasOwn(libraries, library[1]!) && !reported.has(call.name)) {
+        reported.add(call.name);
+        const message = `${call.name} is neither in the library ${library[1]}'s interface nor in its script, so unless the mod's next compile adds it, the game won't compile the map script and the map won't load: check its name`;
+        findings.push({ at: call.at, finding: { ...where(call), kind: "unsure", message } });
+      }
+      continue;
+    }
+    if (unseen && included === undefined) continue;
     const named = unknown.get(call.name);
     if (named) named.push(call);
     else unknown.set(call.name, [call]);
@@ -301,13 +402,21 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
   for (const [name, found] of unknown) {
     const first = found[0]!;
     const many = found.length > 1 ? ` (${found.length} calls)` : "";
-    const message = `${name}${many} is defined neither by a trigger library in reach of the map nor by the script, so if it doesn't exist the game won't compile the map script: check its name. A native the Editor's function list leaves out isn't in the library data, so if ${name} is one, this is fine`;
-    findings.push({ at: first.at, finding: { ...where(first), message } });
+    const close = meant(name, new Set([...arities.keys(), ...defined, ...elsewhere]));
+    const didYouMean = close.length > 0 ? `. Did you mean ${close.join(" or ")}?` : ": check its name";
+    const nothing = `the game (as of build ${galaxyFunctions().build}), the trigger libraries in reach of the map and the script define no function of that name`;
+    const message = unread.length > 0
+      ? `${name}${many} was found nowhere: ${nothing}. Unless ${unread.join(" or ")}, which the map script includes and this check hasn't read, defines it, the game won't compile the map script and the map won't load${didYouMean}`
+      : `${name}${many} doesn't exist: ${nothing}, so the game won't compile the map script and the map won't load${didYouMean}`;
+    findings.push({ at: first.at, finding: { ...where(first), kind: unread.length > 0 ? "unsure" : "unknown", message } });
   }
   return findings.sort((a, b) => a.at - b.at).map(({ finding }) => finding);
 }
 
-/** The findings as compile warnings: `MapScript.galaxy line 12 (the trigger Landfall): …`. */
-export function nativeCallWarnings(script: string, libraries?: Readonly<Record<string, GameLibrary>>, file = "MapScript.galaxy"): string[] {
-  return nativeCallFindings(script, libraries).map((finding) => `${file} line ${finding.line}${finding.source ? ` (${finding.source})` : ""}: ${finding.message}`);
+/** A finding as a line of text: `MapScript.galaxy line 12 (the trigger Landfall): …`. */
+export const describeNativeCall = (finding: NativeCallFinding, file = "MapScript.galaxy"): string => `${file} line ${finding.line}${finding.source ? ` (${finding.source})` : ""}: ${finding.message}`;
+
+/** The findings as compile warnings. */
+export function nativeCallWarnings(script: string, libraries?: Readonly<Record<string, GameLibrary>>): string[] {
+  return nativeCallFindings(script, libraries).map((finding) => describeNativeCall(finding));
 }

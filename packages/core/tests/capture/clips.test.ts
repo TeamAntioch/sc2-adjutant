@@ -14,7 +14,7 @@ import { parseVideoStops } from "../../src/capture/capture-tour-run.js";
 import { loadHost } from "../../src/host/host.js";
 import { loadMachineConfig } from "../../src/host/machine-config.js";
 import { clipFiles } from "../../src/map/build-test-map.js";
-import type { CaptureTourRequest } from "../../src/plugins/plugin-api.js";
+import type { CaptureTourRequest, CaptureTourResult } from "../../src/plugins/plugin-api.js";
 import { writeMapInfo } from "../../src/terrain/write-map-info.js";
 import { withCustomScript } from "../../src/triggers/custom-script.js";
 import { closeTestBrokers, startTestBroker } from "../support/editor-broker.js";
@@ -166,9 +166,9 @@ describe("captureClips", () => {
 
   /**
    * A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in
-   * which clip 2's Cue is never seen, and records its sound (editor.recordTour) unless `records` is false.
+   * which clip 2's Cue is never seen, or one that went as `ran` says, and records its sound (editor.recordTour) unless `records` is false.
    */
-  async function setup({ records = true }: { records?: boolean } = {}) {
+  async function setup({ records = true, ran }: { records?: boolean; ran?: { end: CaptureTourResult["end"]; stops: string } } = {}) {
     const folder = await mkdtemp(path.join(os.tmpdir(), "sc2-adjutant-clips-"));
     folders.push(folder);
     const cacheDir = path.join(folder, "cache");
@@ -197,8 +197,8 @@ describe("captureClips", () => {
         });
         await mkdir(tour.outputDir, { recursive: true });
         execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(tour.outputDir, "video.mp4")]);
-        await writeFile(path.join(tour.outputDir, "video-stops.txt"), "c1 2.000\n1 2.100\nc3 6.000\n3 6.100\n");
-        return { frames: 2, end: "done" as const };
+        await writeFile(path.join(tour.outputDir, "video-stops.txt"), ran?.stops ?? "c1 2.000\n1 2.100\nc3 6.000\n3 6.100\n");
+        return { frames: 2, end: ran?.end ?? ("done" as const) };
       }) as typeof loaded.run,
     };
     await startTestBroker(host);
@@ -246,6 +246,17 @@ describe("captureClips", () => {
     for (const file of ["clips/01.mp4", "web/01.mp4", "web/01.jpg", "clips/03.mp4", "web/03.mp4", "web/03.jpg", "recording/video.mp4"]) expect(existsSync(path.join(outputDir, file))).toBe(true);
 
     await expect(captureClips({ mapPath: map }, { host, name: "first" })).rejects.toThrow(/already holds a clip capture/);
+  }, FFMPEG_TIMEOUT);
+  it.skipIf(!canCut)("says the map script most likely didn't compile when the run never started, and only then", async () => {
+    const summary = async (end: CaptureTourResult["end"]) => {
+      const { host, testMap } = await setup({ ran: { end, stops: "" } });
+      const result = await captureClips({ mapPath: testMap }, { host, name: "none" });
+      expect(result.missing).toHaveLength(3);
+      return result.summary;
+    };
+    expect(await summary("never started")).toContain("most likely the game couldn't compile the map script");
+    expect(await summary("game exited")).not.toContain("compile");
+    expect(await summary("done")).not.toContain("compile");
   }, FFMPEG_TIMEOUT);
 
   it("refuses a host that can't record, before it copies or films anything", async () => {
