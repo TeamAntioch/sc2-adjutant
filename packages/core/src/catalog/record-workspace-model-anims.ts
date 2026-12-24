@@ -1,5 +1,6 @@
 // Recording model animations in a Workspace (ADR-0026), for a mapper who can't change core's
-// data/model-anims.json. Each model goes to the file of its owner: a Mission's own (a CModel of
+// data/model-anims.json. Core records every game model a Mission on Void Story can load, so this is
+// for a package's own models and for a game model core lacks. Each model goes to the file of its owner: a Mission's own (a CModel of
 // its Map Package's Kept data, when the Mission is named) beside its Blueprint, the Campaign Mod's
 // own beside the mod's Blueprint, and any other, a game model, in model-anims.json at the
 // Workspace root. The Workspace's mod packages, and the named Mission's Map Package, are read for
@@ -35,6 +36,8 @@ export type WorkspaceRecord = {
   readonly failed: readonly { readonly id: string; readonly reason: string }[];
   /** The game models recorded that core's data/model-anims.json doesn't record. */
   readonly stock: readonly string[];
+  /** The game models recorded that core records too: the Workspace's copy is now used instead of core's. */
+  readonly inCore: readonly string[];
 };
 
 /** Records each model's animations in its owner's Workspace file, keeping what each file holds. */
@@ -96,6 +99,7 @@ export async function recordWorkspaceModelAnims(workspace: Workspace, host: Host
   const written: { file: string; models: string[] }[] = [];
   const failed: { id: string; reason: string }[] = [];
   const stock: string[] = [];
+  const inCore: string[] = [];
   const core = await bundledModelAnims();
   for (const file of files) {
     const group = groups.get(file)!;
@@ -121,9 +125,12 @@ export async function recordWorkspaceModelAnims(workspace: Workspace, host: Host
     const merged = Object.fromEntries(Object.entries({ ...kept, ...result.catalog }).sort(([a], [b]) => a.localeCompare(b)));
     await writeFile(file, JSON.stringify(merged, null, 2) + "\n");
     written.push({ file: relative(file), models: [...result.recorded] });
-    if (file === rootFile) stock.push(...result.recorded.filter((id) => !core[id] && !packageModels.has(id)));
+    if (file !== rootFile) continue;
+    const game = result.recorded.filter((id) => !packageModels.has(id));
+    stock.push(...game.filter((id) => !core[id]));
+    inCore.push(...game.filter((id) => core[id]));
   }
-  return { written, failed, stock };
+  return { written, failed, stock, inCore };
 }
 
 /** A list of ids in words: `A`, `A or B`, `A, B or C`. */
@@ -135,8 +142,15 @@ export function stockLine(stock: readonly string[]): string | undefined {
   return `Core doesn't record ${either(stock)}, stock models it could carry for everyone: offer a Missing-Feature Report (the report-missing-feature skill) so they're added to core.`;
 }
 
-/** A record as the CLI prints it: each file written with its models, each failure, then the stock line. */
-export function formatWorkspaceRecord({ written, failed, stock }: WorkspaceRecord): string {
+/** The line that says core records these game models already; none when there are none. */
+export function inCoreLine(inCore: readonly string[]): string | undefined {
+  if (inCore.length === 0) return undefined;
+  return `Core already records ${inCore.join(", ")}, read from the game's own files: drop ${inCore.length === 1 ? "it" : "them"} from the root ${MODEL_ANIMS_FILE} unless you mean to replace core's.`;
+}
+
+/** A record as the CLI prints it: each file written with its models, each failure, then the lines on models core records and lacks. */
+export function formatWorkspaceRecord({ written, failed, stock, inCore }: WorkspaceRecord): string {
   const stocked = stockLine(stock);
-  return [...written.map(({ file, models }) => `${file}: ${models.join(", ")}`), ...failed.map(({ id, reason }) => `${id}: ${reason}`), ...(stocked ? [stocked] : [])].join("\n");
+  const cored = inCoreLine(inCore);
+  return [...written.map(({ file, models }) => `${file}: ${models.join(", ")}`), ...failed.map(({ id, reason }) => `${id}: ${reason}`), ...(cored ? [cored] : []), ...(stocked ? [stocked] : [])].join("\n");
 }

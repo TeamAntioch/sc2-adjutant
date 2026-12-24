@@ -45,7 +45,8 @@ export function readM3Sequences(data: Uint8Array): M3Sequence[] {
   if (!seqs || seqs.count === 0) return [];
   // The record size is the version's: 96 bytes at version 1, 92 at version 2 (a block is padded to
   // 16 bytes, so it can't be told from where the next one starts). Otherwise it follows from that.
-  const next = Math.min(...entries.map((entry) => entry.offset).filter((offset) => offset > seqs.offset), indexOffset);
+  // (A story character's animation file has too many entries to spread into Math.min.)
+  const next = entries.reduce((nearest, { offset }) => (offset > seqs.offset && offset < nearest ? offset : nearest), indexOffset);
   const size = SEQS_SIZE[seqs.version] ?? Math.floor((next - seqs.offset) / seqs.count);
   return Array.from({ length: seqs.count }, (_, i) => {
     const at = seqs.offset + i * size;
@@ -60,4 +61,14 @@ export function readM3Sequences(data: Uint8Array): M3Sequence[] {
       looping: (view.getUint32(at + 32, true) & NOT_LOOPING) === 0,
     };
   });
+}
+
+/**
+ * A model's animations with those of its RequiredAnims files merged in, in the files' order: the
+ * model's own win over a file's of the same name, unless the file overrides them (RequiredAnimsEx).
+ */
+export function mergeM3Sequences(own: readonly M3Sequence[], requiredAnims: readonly { readonly anims: readonly M3Sequence[]; readonly override: boolean }[]): M3Sequence[] {
+  const merged = new Map<string, M3Sequence>();
+  for (const { anims, override } of [{ anims: own, override: false }, ...requiredAnims]) for (const anim of anims) if (override || !merged.has(anim.name)) merged.set(anim.name, anim);
+  return [...merged.values()];
 }

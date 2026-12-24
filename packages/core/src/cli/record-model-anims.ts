@@ -4,7 +4,7 @@
 //   npm run model-anims -- [--mission <id>] <model id>...
 //
 // A Workspace's own script, which init writes: in the sc2-adjutant checkout, `npm run model-anims`
-// is src/cli/model-anims.ts, which records into core's data/model-anims.json. A game model is
+// is src/cli/model-anims.ts, which records into the file it is given. A game model is
 // exported through this machine's Host Adapter's model.export; the game's ModelData is downloaded
 // once into the machine config's `cacheDir`.
 

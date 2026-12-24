@@ -14,7 +14,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { type Catalog, layerSource, type ModelAnimsLayer } from "../catalog/catalog-layer.js";
-import { bundledModelAnims, catalogModelAnims, MODEL_ANIMS_FILE } from "../catalog/model-anims.js";
+import { bundledModelAnims, catalogModelAnims, MODEL_ANIMS_FILE, type ModelAnims } from "../catalog/model-anims.js";
 import { isKnownEffect } from "../catalog/tech-catalog.js";
 import { MOD_DOODAD_INDEX_FILE, type ModDoodadIndexGaps, modDoodadIndexGaps } from "../catalog/mod-doodad-index.js";
 import { MODEL_GUIDE_FILE, modelGuideProblems } from "../catalog/model-guides.js";
@@ -195,8 +195,9 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
     const missionOwn = (model: string) => ownCatalog.models.has(model) && !workspace.catalog.models.has(model);
     const missionLayer = ownCatalog.modelAnimsLayers.find((layer) => layer.owner === "mission");
     if (missionLayer) {
+      const core = await bundledModelAnims();
       const misplaced = (model: string) =>
-        !keptKnown || missionOwn(model) ? undefined : workspace.catalog.models.has(model) ? modModelHome(workspace.catalog, model) : `${model} isn't one of the Mission's own models (its Map Package's Kept CModels): ${GAME_MODEL_HOME}`;
+        !keptKnown || missionOwn(model) ? undefined : workspace.catalog.models.has(model) ? modModelHome(workspace.catalog, model) : `${model} isn't one of the Mission's own models (its Map Package's Kept CModels): ${gameModelHome(core, model)}`;
       for (const problem of modelAnimsLayerProblems(missionLayer, misplaced)) problems.push({ mission, ...problem });
     }
     const rootLayer = workspace.catalog.modelAnimsLayers.find((layer) => layer.owner === "workspace" && !layer.error);
@@ -482,8 +483,9 @@ const modModelHome = (catalog: Catalog, model: string): string => {
   return `${model} is the Campaign Mod's own model: record its animations in ${folder ?? "its mod's folder"}/${MODEL_ANIMS_FILE}`;
 };
 
-/** Where a game model's recorded animations belong, for the messages of an entry kept elsewhere. */
-const GAME_MODEL_HOME = "record a game model's animations in model-anims.json at the Workspace root";
+/** What to do with a game model's recorded animations kept in another owner's file, for that entry's message. */
+const gameModelHome = (core: ModelAnims, model: string): string =>
+  core[model] ? "core records it already, so drop it from here" : "record a game model's animations in model-anims.json at the Workspace root";
 
 /**
  * A Workspace file of recorded animations's problems: the file that doesn't read, and each entry
@@ -513,11 +515,11 @@ async function workspaceModelAnimsProblems(workspace: Workspace): Promise<Worksp
       for (const [model, entry] of Object.entries(layer.anims)) {
         const cored = core[model];
         if (!cored || catalog.models.has(model)) continue;
-        const message = isDeepStrictEqual(cored, entry) ? `core records ${model} too, the same: drop it from ${layer.file}` : `core records ${model} too, differently: ${layer.file}'s is used until it's dropped from there`;
+        const message = isDeepStrictEqual(cored, entry) ? `core records ${model} too, the same: drop it from ${layer.file}` : `core records ${model} too, differently: ${layer.file}'s is used until it's dropped from there. Core's is read from the game's own files, so drop it unless you recorded it to replace core's`;
         problems.push({ file: layer.file, path: model, message, severity: "note" });
       }
     } else if (layer.owner === "mod") {
-      problems.push(...modelAnimsLayerProblems(layer, (model) => (catalog.models.has(model) ? undefined : `${model} isn't one of the Campaign Mod's own models: ${GAME_MODEL_HOME}`)).map((problem) => ({ ...(modId ? { mod: modId } : {}), ...problem })));
+      problems.push(...modelAnimsLayerProblems(layer, (model) => (catalog.models.has(model) ? undefined : `${model} isn't one of the Campaign Mod's own models: ${gameModelHome(core, model)}`)).map((problem) => ({ ...(modId ? { mod: modId } : {}), ...problem })));
     }
   }
   return problems;

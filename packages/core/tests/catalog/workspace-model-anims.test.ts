@@ -99,7 +99,7 @@ describe("a Workspace's recorded model animations", () => {
     await writeFile(path.join(root, "model-anims.json"), json({ SMX3_BGPeople_01: core.SMX3_BGPeople_01, SMX3_BGPeople_06: recorded("Assets/People06.m3", "Stand") }));
     expect(reported(await checkWorkspace(root))).toEqual([
       "model-anims.json SMX3_BGPeople_01: note: core records SMX3_BGPeople_01 too, the same: drop it from model-anims.json",
-      "model-anims.json SMX3_BGPeople_06: note: core records SMX3_BGPeople_06 too, differently: model-anims.json's is used until it's dropped from there",
+      "model-anims.json SMX3_BGPeople_06: note: core records SMX3_BGPeople_06 too, differently: model-anims.json's is used until it's dropped from there. Core's is read from the game's own files, so drop it unless you recorded it to replace core's",
     ]);
   });
 
@@ -109,16 +109,17 @@ describe("a Workspace's recorded model animations", () => {
     await put(path.join(root, "mods/lantern-story/Lantern-Story.SC2Mod/Base.SC2Data/GameData/ModelData.xml"), `<Catalog>\n    <CModel id="LanternBuoy"/>\n    <CModel id="LanternFlag"/>\n</Catalog>\n`);
     await put(path.join(mission, "Ashen.SC2Map/Base.SC2Data/GameData/ModelData.xml"), `<Catalog>\n    <CModel id="AshenSignal"/>\n    <CModel id="AshenMast"/>\n</Catalog>\n`);
     await put(path.join(mission, "compile-record.json"), JSON.stringify({ version: 1, entries: [] }));
-    await writeFile(path.join(root, "model-anims.json"), json({ Marine: recorded("Assets/Marine.m3", "Stand"), LanternBuoy: recorded("Assets/Buoy.m3", "Stand"), AshenMast: recorded("Assets/Mast.m3", "Stand") }));
-    await put(path.join(root, "mods/lantern-story/model-anims.json"), json({ LanternFlag: recorded("Assets/Flag.m3", "Stand"), Ghost: recorded("Assets/Ghost.m3", "Stand") }));
+    await writeFile(path.join(root, "model-anims.json"), json({ NewerThanCore: recorded("Assets/Newer.m3", "Stand"), LanternBuoy: recorded("Assets/Buoy.m3", "Stand"), AshenMast: recorded("Assets/Mast.m3", "Stand") }));
+    await put(path.join(root, "mods/lantern-story/model-anims.json"), json({ LanternFlag: recorded("Assets/Flag.m3", "Stand"), Ghost: recorded("Assets/Ghost.m3", "Stand"), NewerThanCore: recorded("Assets/Newer.m3", "Stand") }));
     await put(path.join(mission, "model-anims.json"), json({ AshenSignal: recorded("Assets/Signal.m3", "Stand"), Zealot: recorded("Assets/Zealot.m3", "Stand"), LanternFlag: recorded("Assets/Flag.m3", "Stand") }));
     const problems = reported(await checkWorkspace(root)).filter((problem) => problem.includes("model-anims.json"));
     expect(problems).toEqual([
-      "missions/ashen-crossing/model-anims.json Zealot: warning: Zealot isn't one of the Mission's own models (its Map Package's Kept CModels): record a game model's animations in model-anims.json at the Workspace root",
+      "missions/ashen-crossing/model-anims.json Zealot: warning: Zealot isn't one of the Mission's own models (its Map Package's Kept CModels): core records it already, so drop it from here",
       "missions/ashen-crossing/model-anims.json LanternFlag: warning: LanternFlag is the Campaign Mod's own model: record its animations in mods/lantern-story/model-anims.json",
       "model-anims.json AshenMast: warning: AshenMast is the Mission ashen-crossing's own model: record its animations in missions/ashen-crossing/model-anims.json",
       "model-anims.json LanternBuoy: warning: LanternBuoy is the Campaign Mod's own model: record its animations in mods/lantern-story/model-anims.json",
-      "mods/lantern-story/model-anims.json Ghost: warning: Ghost isn't one of the Campaign Mod's own models: record a game model's animations in model-anims.json at the Workspace root",
+      "mods/lantern-story/model-anims.json Ghost: warning: Ghost isn't one of the Campaign Mod's own models: core records it already, so drop it from here",
+      "mods/lantern-story/model-anims.json NewerThanCore: warning: NewerThanCore isn't one of the Campaign Mod's own models: record a game model's animations in model-anims.json at the Workspace root",
     ]);
   });
 

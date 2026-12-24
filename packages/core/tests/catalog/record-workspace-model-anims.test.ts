@@ -65,7 +65,7 @@ describe("recordWorkspaceModelAnims", () => {
     const root = await copyOf("cinematic");
     await writeFile(path.join(root, "model-anims.json"), JSON.stringify({ TestMedic: { file: "Assets/Old.m3", anims: [] } }));
     const result = await recordWorkspaceModelAnims(await loadWorkspace(root), await studioHost(), ["TestTrooper"], { gameModelData });
-    expect(result).toEqual({ written: [{ file: "model-anims.json", models: ["TestTrooper"] }], failed: [], stock: ["TestTrooper"] });
+    expect(result).toEqual({ written: [{ file: "model-anims.json", models: ["TestTrooper"] }], failed: [], stock: ["TestTrooper"], inCore: [] });
     const recorded = await read(path.join(root, "model-anims.json"));
     expect(Object.keys(recorded)).toEqual(["TestMedic", "TestTrooper"]);
     expect(recorded.TestTrooper.anims).toEqual([{ name: "Stand", durationMs: 2000, moveSpeed: 0, looping: true }]);
@@ -84,6 +84,7 @@ describe("recordWorkspaceModelAnims", () => {
       ],
       failed: [],
       stock: ["TestTrooper"],
+      inCore: [],
     });
     expect(Object.keys(await read(path.join(root, "mods/lantern-story/model-anims.json")))).toEqual(["LanternBuoy"]);
     expect(Object.keys(await read(path.join(root, "missions/ashen-crossing/model-anims.json")))).toEqual(["AshenSignal"]);
@@ -92,7 +93,7 @@ describe("recordWorkspaceModelAnims", () => {
   it("records a Mission's own model as a game model's, and fails it, when no Mission is named", async () => {
     const { root } = await ownedModels();
     const result = await recordWorkspaceModelAnims(await loadWorkspace(root), await studioHost(), ["AshenSignal"], { gameModelData });
-    expect(result).toEqual({ written: [], failed: [{ id: "AshenSignal", reason: "no ModelData entry" }], stock: [] });
+    expect(result).toEqual({ written: [], failed: [{ id: "AshenSignal", reason: "no ModelData entry" }], stock: [], inCore: [] });
   });
 
   it("records the packages' models without model.export, and refuses each game model, naming the capability", async () => {
@@ -147,7 +148,7 @@ describe("recordWorkspaceModelAnims", () => {
     const root = await copyOf("cinematic");
     await writeFile(path.join(root, "model-anims.json"), "{ not json");
     const result = await recordWorkspaceModelAnims(await loadWorkspace(root), await studioHost(), ["TestTrooper"], { gameModelData });
-    expect(result).toEqual({ written: [], stock: [], failed: [{ id: "TestTrooper", reason: expect.stringMatching(/^model-anims\.json isn't JSON: .*; fix it, then record again$/) }] });
+    expect(result).toEqual({ written: [], stock: [], inCore: [], failed: [{ id: "TestTrooper", reason: expect.stringMatching(/^model-anims\.json isn't JSON: .*; fix it, then record again$/) }] });
     expect(await readFile(path.join(root, "model-anims.json"), "utf8")).toBe("{ not json");
   });
 
@@ -156,11 +157,12 @@ describe("recordWorkspaceModelAnims", () => {
     await expect(recordWorkspaceModelAnims(await loadWorkspace(root), await studioHost(), ["TestTrooper"], { mission: "nowhere", gameModelData })).rejects.toThrow("No Mission nowhere in the Workspace");
   });
 
-  it("doesn't call a game model core records stock", async () => {
+  it("doesn't call a game model core records stock, and says core has it", async () => {
     const root = await copyOf("cinematic");
     const data = async () => [`<Catalog>\n    <CModel id="SMX3_BGPeople_01"><Model value="Assets\\Units\\Trooper\\Trooper.m3"/></CModel>\n</Catalog>`];
     const result = await recordWorkspaceModelAnims(await loadWorkspace(root), await studioHost(), ["SMX3_BGPeople_01"], { gameModelData: data });
     expect(result.stock).toEqual([]);
+    expect(result.inCore).toEqual(["SMX3_BGPeople_01"]);
   });
 });
 
@@ -171,11 +173,13 @@ describe("formatWorkspaceRecord", () => {
         written: [{ file: "model-anims.json", models: ["SMX3_Marine", "SMX3_Tech"] }],
         failed: [{ id: "Nobody", reason: "no ModelData entry" }],
         stock: ["SMX3_Marine", "SMX3_Tech"],
+        inCore: ["Zergling"],
       }),
     ).toBe(
       [
         "model-anims.json: SMX3_Marine, SMX3_Tech",
         "Nobody: no ModelData entry",
+        "Core already records Zergling, read from the game's own files: drop it from the root model-anims.json unless you mean to replace core's.",
         "Core doesn't record SMX3_Marine or SMX3_Tech, stock models it could carry for everyone: offer a Missing-Feature Report (the report-missing-feature skill) so they're added to core.",
       ].join("\n"),
     );

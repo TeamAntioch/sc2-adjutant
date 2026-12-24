@@ -41,6 +41,9 @@ function parsedEntries(catalogs: readonly string[]): ReturnType<typeof readModel
   return entries;
 }
 
+/** A RequiredAnims file's bytes, and whether its animations replace the model's own of the same name. */
+export type RequiredAnimData = { readonly data: Uint8Array; readonly override: boolean };
+
 export type RecordModelsResult<Entry> = {
   /** The catalog as written. */
   readonly catalog: Readonly<Record<string, Entry>>;
@@ -57,7 +60,7 @@ export type RecordModelsResult<Entry> = {
 export async function recordModels<Entry>(
   host: Host,
   ids: readonly string[],
-  { catalogPath, modelData, assetRoots = [], variation = 0, doodadModel, what, read }: RecordModelsOptions & { readonly what: string; readonly read: (file: string, own: Uint8Array, requiredAnims: () => Promise<readonly Uint8Array[]>) => Entry | Promise<Entry> },
+  { catalogPath, modelData, assetRoots = [], variation = 0, doodadModel, what, read }: RecordModelsOptions & { readonly what: string; readonly read: (file: string, own: Uint8Array, requiredAnims: () => Promise<readonly RequiredAnimData[]>) => Entry | Promise<Entry> },
 ): Promise<RecordModelsResult<Entry>> {
   const exportable = () => requireCapability(host, "model.export", what);
   // Without mod assets every model comes from the game, so the host is checked before any download.
@@ -89,7 +92,13 @@ export async function recordModels<Entry>(
       const found = candidates.map((candidate) => ({ candidate, own: local(candidate) })).find((entry) => entry.own !== undefined);
       if (found) {
         try {
-          const anims = () => Promise.all((modelId ? requiredAnimFiles(entries, id) : []).flatMap((anim) => local(anim) ?? []).map((part) => readFile(part)));
+          const anims = () =>
+            Promise.all(
+              (modelId ? requiredAnimFiles(entries, id) : []).flatMap(({ file: anim, override }) => {
+                const held = local(anim);
+                return held !== undefined ? [readFile(held).then((data) => ({ data, override }))] : [];
+              }),
+            );
           catalog[id] = await read(found.candidate, await readFile(found.own!), anims);
           recorded.push(id);
         } catch (error) {

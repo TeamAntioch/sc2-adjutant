@@ -58,7 +58,7 @@ describe("record_model_anims", () => {
     const client = await connectWith(root, await studioHost());
     const reply = await client.callTool({ name: "record_model_anims", arguments: { models: ["TestTrooper"] } });
     expect(reply.isError).toBeFalsy();
-    expect(reply.structuredContent).toEqual({ written: [{ file: "model-anims.json", models: ["TestTrooper"] }], failed: [], stock: ["TestTrooper"] });
+    expect(reply.structuredContent).toEqual({ written: [{ file: "model-anims.json", models: ["TestTrooper"] }], failed: [], stock: ["TestTrooper"], inCore: [] });
     expect(text(reply)).toContain("model-anims.json: TestTrooper");
     expect(text(reply)).toContain("offer a Missing-Feature Report (the report-missing-feature skill)");
     expect(Object.keys(JSON.parse(await readFile(path.join(root, "model-anims.json"), "utf8")))).toEqual(["TestTrooper"]);
@@ -80,7 +80,7 @@ describe("record_model_anims", () => {
     await put(path.join(mission, "compile-record.json"), JSON.stringify({ version: 1, entries: [] }));
     const client = await connectWith(root, bareHost());
     const reply = await client.callTool({ name: "record_model_anims", arguments: { models: ["AshenSignal"], mission: "ashen-crossing" } });
-    expect(reply.structuredContent).toEqual({ written: [{ file: "missions/ashen-crossing/model-anims.json", models: ["AshenSignal"] }], failed: [], stock: [] });
+    expect(reply.structuredContent).toEqual({ written: [{ file: "missions/ashen-crossing/model-anims.json", models: ["AshenSignal"] }], failed: [], stock: [], inCore: [] });
     expect(text(reply)).not.toContain("Missing-Feature Report");
   });
 

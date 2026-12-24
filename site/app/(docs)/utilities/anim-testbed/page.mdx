@@ -184,8 +184,9 @@ To prevent silent failures on missing assets, the build checks to make sure that
 - **Sounds, models and units** against the game's own packages, the Workspace's mods, the base map,
   and the spec's own data.
 - **Animations.** Where the build knows the model's clips, read from its `.m3` and `.m3a` files or
-  from recorded model animations, each `AnimPlay` must match one of them. Where it doesn't, as for
-  most stock units, it checks each word against SC2's animation words and warns about one that isn't:
+  from recorded model animations, each `AnimPlay` must match one of them. sc2-adjutant has
+  the game's models' animations, and takes a stock unit's model to be the one of its name, so a miss
+  there is a warning. Where the build doesn't know the clips, it checks each word against SC2's animation words and warns about one that isn't:
   an invented word never plays. A clip named `Attack Mega` didn't, and `Spell C` did.
 - **Actors and effects** that the spec's own data defines. sc2-adjutant can't list the game's actors
   or effects, so one outside the spec and the Workspace is only a warning.

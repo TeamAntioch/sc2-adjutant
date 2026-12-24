@@ -106,18 +106,18 @@ This step is done when the mapper has the issue's link, or the form is open with
 
 ## Stock model animations
 
-A Cinematic can cast a speaker only on a model whose animations are recorded. When core doesn't record a game model, the mapper records it in the Workspace's root `model-anims.json` with `record_model_anims`, or with `npm run model-anims`. Both list the stock models core lacks in a line that says to offer a Missing-Feature Report. That recording is the workaround, and core could carry the models for everyone, so it's a gap to offer. Make one offer per session, at a pause after the recording, covering every stock model recorded so far. A model recorded after that offer was answered isn't offered again this session.
+A Cinematic can cast a speaker only on a model whose animations are recorded. Core records every game model a Mission on Void Story can load, so this is rare: a model from another of the game's mods, or one newer than core's data. Then the mapper records it in the Workspace's root `model-anims.json` with `record_model_anims`, or with `npm run model-anims`. Both list the stock models core lacks in a line that says to offer a Missing-Feature Report. That recording is the workaround, and core could carry the models for everyone, so it's a gap to offer. Make one offer per session, at a pause after the recording, covering every stock model recorded so far. A model recorded after that offer was answered isn't offered again this session.
 
 Search with the terms `model animations`, and read which models each match names. Step 2's rows apply per model:
 - An open report for stock model animations gets a comment naming the models it lacks.
 - A report closed as done covers only the models it names. For those, suggest updating sc2-adjutant. File the rest as a new report.
 
-Model ids are the game's, so they go in the report. The draft follows this shape, with the session's models in place of these:
+A model the tool says core already records isn't a gap: don't report it. Model ids are the game's, so they go in the report. The draft follows this shape, with the session's models in place of these:
 
 ```json
 {
   "title": "Animations for stock models",
-  "missing": "Core's recorded model animations don't include SMX3_Marine or SMX3_Tech, so a Cinematic can't cast a speaker on them until a Workspace records them.",
+  "missing": "Core's recorded model animations don't include <model id> or <model id>, so a Cinematic can't cast a speaker on them until a Workspace records them.",
   "workaround": "Recorded them in the Workspace's root model-anims.json with record_model_anims.",
   "suggestion": "Record them in core's model animations, so every Workspace can cast them.",
   "context": "Casting a Cinematic"

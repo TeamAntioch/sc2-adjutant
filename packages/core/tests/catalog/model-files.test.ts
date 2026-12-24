@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { modelFile, readModelEntries } from "../../src/catalog/model-files.js";
+import { modelFile, readModelEntries, requiredAnimFiles } from "../../src/catalog/model-files.js";
 
 const liberty = `<Catalog>
     <CModel id="SMX3_BridgeSoldierB" parent="SMCHARACTER">
@@ -77,5 +77,49 @@ describe("modelFile through the game's templates", () => {
   it("lets a later catalog set a model's token", () => {
     const later = readModelEntries([templates, `<Catalog><CModel id="Hopper_Red" Race="Terran"/></Catalog>`]);
     expect(modelFile(later, "Hopper_Red")).toBe("Assets/Units/Terran/Hopper_Red/Hopper_Red.m3");
+  });
+});
+
+describe("requiredAnimFiles", () => {
+  const files = (entries: ReturnType<typeof readModelEntries>, id: string) => requiredAnimFiles(entries, id).map(({ file, override }) => `${file}${override ? " (override)" : ""}`);
+  const base = `<Catalog>
+    <CModel id="WalkerBase">
+        <RequiredAnims value="Assets\\Walker_Swarm.m3a"/>
+        <RequiredAnims value="Assets\\Walker_Void.m3a"/>
+    </CModel>
+    <CModel id="Walker" parent="WalkerBase"/>
+    <CModel id="Walker_Loud" parent="WalkerBase"><RequiredAnims value="Assets\\Walker_Voice.m3a"/></CModel>
+    <CModel id="Walker_Gold" parent="WalkerBase">
+        <RequiredAnimsEx FilePath="Assets\\Gold_Swarm.m3a">
+            <Flags index="Override" value="1"/>
+        </RequiredAnimsEx>
+        <RequiredAnims index="1" removed="1"/>
+    </CModel>
+    <CModel id="Walker_Red" parent="WalkerBase"><RequiredAnims index="0" value="Assets\\Red_Swarm.m3a"/></CModel>
+</Catalog>`;
+
+  it("inherits the parent's, and adds the model's own after them", () => {
+    const entries = readModelEntries([base]);
+    expect(files(entries, "Walker")).toEqual(["Assets/Walker_Swarm.m3a", "Assets/Walker_Void.m3a"]);
+    expect(files(entries, "Walker_Loud")).toEqual(["Assets/Walker_Swarm.m3a", "Assets/Walker_Void.m3a", "Assets/Walker_Voice.m3a"]);
+  });
+
+  it("replaces or removes the one in a numbered place, and marks one that overrides", () => {
+    const entries = readModelEntries([base]);
+    expect(files(entries, "Walker_Red")).toEqual(["Assets/Red_Swarm.m3a", "Assets/Walker_Void.m3a"]);
+    expect(files(entries, "Walker_Gold")).toEqual(["Assets/Walker_Swarm.m3a", "Assets/Gold_Swarm.m3a (override)"]);
+  });
+
+  it("adds a later catalog's to the entry's own, each file once", () => {
+    const entries = readModelEntries([base, `<Catalog><CModel id="Walker_Loud"><RequiredAnims value="Assets\\Walker_Face.m3a"/><RequiredAnims value="Assets\\Walker_Voice.m3a"/></CModel></Catalog>`]);
+    expect(files(entries, "Walker_Loud")).toEqual(["Assets/Walker_Swarm.m3a", "Assets/Walker_Void.m3a", "Assets/Walker_Voice.m3a", "Assets/Walker_Face.m3a"]);
+  });
+});
+
+describe("readModelEntries", () => {
+  it("skips what's commented out", () => {
+    const entries = readModelEntries([`<Catalog><!-- <CModel id="Cut"/> --><CModel id="Kept"><!-- <Model value="Assets\\Old.m3"/> --><Model value="Assets\\New.m3"/></CModel></Catalog>`]);
+    expect([...entries.keys()]).toEqual(["Kept"]);
+    expect(modelFile(entries, "Kept")).toBe("Assets/New.m3");
   });
 });

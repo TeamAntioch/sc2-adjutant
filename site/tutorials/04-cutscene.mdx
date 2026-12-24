@@ -215,7 +215,7 @@ The cinematography skill's [built-set guide](/skills/cinematography/) holds the 
 Claude writes the Cinematic: the two sets, who stands where, and which camera each shot uses from which line. It goes in `missions/ashfall-relay/cinematics/broadcast.json`, with the plan, the reasons and the checks in `missions/ashfall-relay/cutscenes.md`.
 
 <Claude>
-The bridge is where it is in Blizzard's file, and the graveside is placed 700 cells off, past the 600-cell far clip, so one set's pieces and lamps never reach into the other's frame. The two Marines stand in the aisle facing the main screen. Hamlet and the gravedigger are two of *Nova Covert Ops*' background people, the ones whose talking animations sc2-adjutant has recorded.
+The bridge is where it is in Blizzard's file, and the graveside is placed 700 cells off, past the 600-cell far clip, so one set's pieces and lamps never reach into the other's frame. The two Marines stand in the aisle facing the main screen. Hamlet and the gravedigger are two of *Nova Covert Ops*' background people, whose models have talking animations.
 
 ```json
 {
@@ -248,7 +248,7 @@ The bridge is where it is in Blizzard's file, and the graveside is placed 700 ce
 The first two shots are on the bridge, through a camera of their own behind the Marines. Their `feed` puts the graveside's wide on the main screen, live, on channel 6, the channel the screen's model shows. The first holds 3 s on them watching, and the second pushes in on the screen, between their shoulders. Then it cuts to the same wide, so the picture on the screen becomes the whole frame. On the screen the graveside plays in the bridge's Light, since a feed's set is lit by its shot's, so the light shifts at the cut to the graveside's own, and the play runs on its lines: each single carries its speaker's line, the quick exchange from "What man dost thou dig it for?" plays on the wide, and the last question and answer get a single each.
 </Claude>
 
-A speaker's model must be one whose animations sc2-adjutant has recorded, so its Talk can be timed to the lines: the compile refuses any other, naming it. The Marines don't speak, so any model will do for them. A shot's `camera` is one of a set's cameras, `"<set id>/<camera name>"`, or a camera of its own on the shot's `set`. A line is named by its sound ID, so the cuts follow the lines whatever their length: a recording that runs longer than its placeholder moves the cuts with it.
+A speaker's model must be one whose animations are recorded, so its Talk can be timed to the lines. sc2-adjutant has them for the game's own models. A model of your own is recorded first, with [`record_model_anims`](/tools/record_model_anims/), and until then the compile refuses it, naming it. The Marines don't speak here, so theirs only stand and watch. A shot's `camera` is one of a set's cameras, `"<set id>/<camera name>"`, or a camera of its own on the shot's `set`. A line is named by its sound ID, so the cuts follow the lines whatever their length: a recording that runs longer than its placeholder moves the cuts with it.
 
 A screen shows live pictures only through a shot's `feed`, and only if its model reads the feed's channel: Nova Bridge's main screen reads 6, and a feed's channel is 0 when left out. Every frame of a fed shot also renders what the feed films, so feed a display from a set of a few models, as the graveside is.
 
