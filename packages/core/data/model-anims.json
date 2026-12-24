@@ -4639,6 +4639,167 @@
       }
     ]
   },
+  "Spectre": {
+    "file": "Assets/Units/Terran/Spectre/Spectre.m3",
+    "anims": [
+      {
+        "name": "Walk",
+        "durationMs": 667,
+        "moveSpeed": 225,
+        "looping": true
+      },
+      {
+        "name": "Fidget",
+        "durationMs": 3000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Stand",
+        "durationMs": 2667,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Attack",
+        "durationMs": 3000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Stand Left",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Stand Right",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Walk Slow",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Spell",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Stand Work Start",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Stand Work",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Stand Work End",
+        "durationMs": 1666,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Spell A",
+        "durationMs": 1500,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Unload End",
+        "durationMs": 1500,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Unload",
+        "durationMs": 33,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Walk Cover",
+        "durationMs": 667,
+        "moveSpeed": 225,
+        "looping": true
+      },
+      {
+        "name": "Fidget Cover",
+        "durationMs": 3000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Stand Cover",
+        "durationMs": 2667,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Spell Cover",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Spell A Cover",
+        "durationMs": 1500,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Stand Left Cover",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Stand Right Cover",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Walk Slow Cover",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Unload End Cover",
+        "durationMs": 1500,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Unload Cover",
+        "durationMs": 33,
+        "moveSpeed": 0,
+        "looping": true
+      },
+      {
+        "name": "Cover End",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": false
+      },
+      {
+        "name": "Cover Start",
+        "durationMs": 1000,
+        "moveSpeed": 0,
+        "looping": false
+      }
+    ]
+  },
   "Stalker_Purifier": {
     "file": "Assets/Units/Protoss/Stalker_Purifier/Stalker_Purifier.m3",
     "anims": [
