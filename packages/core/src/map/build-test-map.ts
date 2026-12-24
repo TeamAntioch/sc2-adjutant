@@ -4,17 +4,23 @@
 // clip copy beside the test map, `<Name>-clips.SC2Map`, whose Clip Run plays them for a capture
 // (src/triggers/clip-run.ts), and their list, `<Name>-clips.json`.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
 import { CLIP_RUN_BANK, CLIP_RUN_INIT, CLIP_RUN_LEAD_SECONDS, type ClipListing, clipListing, clipRunScript, ClipSchema, filmedClips } from "../triggers/clip-run.js";
 import { DEBUG_MENU_INIT, debugMenuScript, DebugMenuSchema, GalaxyIdentifierSchema } from "../triggers/debug-menu.js";
-import { nativeCallWarnings } from "../triggers/native-calls.js";
+import { pathInAnyCase } from "../catalog/package-files.js";
+import type { GameLibrary } from "../mods/library-galaxy.js";
+import { librariesInReach } from "../mods/library-reach.js";
+import { mapModPackages } from "../mods/workspace-mods.js";
+import type { Workspace } from "../plugins/workspace.js";
+import { describeNativeCall, nativeCallFindings } from "../triggers/native-calls.js";
 import { MapTriggers } from "../triggers/map-triggers.js";
 import { galaxyIdentifier } from "../triggers/trigger-model.js";
 import { realPathOf } from "../util/inside.js";
+import { readDependencies } from "./read-dependencies.js";
 
 /** The test's Custom Script element, in Triggers and MapScript.galaxy, and its init function. */
 const SCRIPT_ID = "E7720001";
@@ -107,11 +113,37 @@ export async function readTestMapSpec(file: string): Promise<TestMapPlan> {
   return plan;
 }
 
+/** What a test's script can call beside the game's functions and the map's: its Workspace mods' libraries, and their packages. */
+export type TestReach = { readonly libraries: Readonly<Record<string, GameLibrary>>; readonly mods: readonly string[] };
+
+/** The reach of a plan's test: the Workspace mods the package it copies (or adds to) depends on, by its DocumentInfo. */
+export async function testReach(plan: TestMapPlan, workspace: Pick<Workspace, "root" | "mods">): Promise<TestReach> {
+  const dependencies = await readDependencies(plan.base ?? plan.map);
+  return { libraries: await librariesInReach(workspace, dependencies), mods: await mapModPackages(workspace, dependencies) };
+}
+
+/** The text of the script an `include` names, from the first of `packages` that has it. */
+function includedFrom(packages: readonly string[]): (file: string) => string | undefined {
+  return (file) => {
+    const name = /\.galaxy$/i.test(file) ? file : `${file}.galaxy`;
+    for (const folder of packages) {
+      for (const inside of [`Base.SC2Data/${name}`, name]) {
+        const at = pathInAnyCase(folder, inside);
+        if (at !== undefined) return readFileSync(at, "utf8");
+      }
+    }
+    return undefined;
+  };
+}
+
 /**
- * Builds the test map a plan describes. Nothing is written until the whole script is made. With
- * `film`, the clip copy plays only the clips of those labels.
+ * Builds the test map a plan describes. Nothing is written until the whole script is made
+ * and its calls checked: one to a function that doesn't exist, or with a number of arguments it
+ * doesn't take, refuses the build, since the game would load the map with none of its script and may
+ * log nothing. `reach` is what its mods add (testReach); without it, a name one of them
+ * could define is only warned of. With `film`, the clip copy plays only the clips of those labels.
  */
-export async function buildTestMap(plan: TestMapPlan, { film }: { readonly film?: readonly string[] } = {}): Promise<TestMapResult> {
+export async function buildTestMap(plan: TestMapPlan, { film, reach }: { readonly film?: readonly string[]; readonly reach?: TestReach } = {}): Promise<TestMapResult> {
   const { spec, map } = plan;
   const source = plan.base ?? map;
   const replace = spec.triggers === "replace";
@@ -138,8 +170,13 @@ export async function buildTestMap(plan: TestMapPlan, { film }: { readonly film?
   };
   const script = scriptWith(undefined);
   const files = (code: string): MapTriggers => base.withCustomScript({ id: SCRIPT_ID, script: code, init: SCRIPT_INIT });
-  const written = files(script);
   const clipScript = clipRun !== undefined ? scriptWith(clipRun) : undefined;
+  // Only the test's own code: the map's was checked by its own compile.
+  const findings = nativeCallFindings(clipScript ?? script, reach?.libraries, { within: mapScript, included: includedFrom([source, ...(reach?.mods ?? [])]) });
+  const described = (broken: boolean) => findings.filter(({ kind }) => (kind === "unknown" || kind === "arguments") === broken).map((finding) => describeNativeCall(finding, "the test's script"));
+  const broken = described(true);
+  if (broken.length > 0) throw new Error(`Not built: the game wouldn't compile the test map's script, so none of it would run:\n${broken.map((line) => `  ${line}`).join("\n")}`);
+  const written = files(script);
   const clipWritten = clipScript !== undefined ? files(clipScript) : undefined;
 
   if (plan.base !== undefined) {
@@ -162,18 +199,10 @@ export async function buildTestMap(plan: TestMapPlan, { film }: { readonly film?
     const list: ClipList = { title: spec.title, map: path.basename(clipped.map), bank: CLIP_RUN_BANK, leadSeconds: CLIP_RUN_LEAD_SECONDS, clips: clipListing(clips), ...(skipped.length > 0 ? { skipped } : {}) };
     await writeFile(clipped.list, `${JSON.stringify(list, null, 2)}\n`);
   }
-  // Only the test's own code: the map's was checked by its own compile.
-  const warnings = nativeCallWarnings(clipScript ?? script, undefined, "the test's script").filter((warning) => !definedIn(mapScript, warning));
-  return { map, buttons: spec.buttons.length, clips: clips.length, ...(clipWritten !== undefined ? { clipMap: clipped.map, clipList: clipped.list } : {}), ...(skipped.length > 0 ? { skipped } : {}), warnings };
+  return { map, buttons: spec.buttons.length, clips: clips.length, ...(clipWritten !== undefined ? { clipMap: clipped.map, clipList: clipped.list } : {}), ...(skipped.length > 0 ? { skipped } : {}), warnings: described(false) };
 }
 
 /** The line a build's report gives its clip copy; none without one. */
 export function describeClipMap({ clipMap, clipList, clips, skipped }: TestMapResult): string[] {
   return clipMap !== undefined ? [`Wrote ${clipMap}, whose Clip Run plays ${clips} clip${clips === 1 ? "" : "s"} for a capture, and its clip list ${clipList}${skipped !== undefined ? `; not to be filmed: ${skipped.join(", ")}` : ""}`] : [];
-}
-
-/** Whether a warning is about a function the map's own script defines. */
-function definedIn(mapScript: string, warning: string): boolean {
-  const name = /: (\w+)(?: \(\d+ calls\))? is defined neither/.exec(warning)?.[1];
-  return name !== undefined && new RegExp(`^\\w[\\w\\[\\]]* ${name} ?\\(`, "m").test(mapScript);
 }

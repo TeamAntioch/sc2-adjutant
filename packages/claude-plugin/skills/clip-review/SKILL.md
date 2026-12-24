@@ -25,7 +25,7 @@ Add `clips` to the test's spec, beside its `buttons`; the `debug-menu` skill's C
 - **A `camera` on every clip**, framing where the thing happens: `point`, or `unit` to follow one. A clip with none inherits the last clip's camera.
 - **`seconds`** covers the whole thing playing out, from the order to the last hit landing.
 
-Build the test map with `build_test_map`. It writes the clip copy and clip list beside the test map. Fix every warning about the test's own functions first: a name that doesn't exist stops the whole map script, and every clip with it.
+Build the test map with `build_test_map`. It writes the clip copy and clip list beside the test map. It refuses a call to a function that doesn't exist or with the wrong number of arguments: fix each one it lists. Check every warning about the test's functions first too: a name that doesn't exist stops the whole map script, and every clip with it.
 
 Show the author the clip list, one line per clip: its label and what it should show.
 
@@ -61,7 +61,7 @@ Done when every version has a capture folder, and you have each one's `missing` 
 
 Open each clip's poster with your file-reading tool, and watch any clip whose poster doesn't settle it with the `video-frames` skill: the camera on the right place, the thing happening within the clip, the last clip's units gone. A clip that shows the wrong thing is a spec to fix (step 2), then a capture again.
 
-A clip in `missing` (its Cue was never seen, as when the map script stopped) or `failed` (its cut failed) has no video. Offer to film that version again. A later capture fills only the clips the earlier ones lack, matched by label, so pass it after the first in that version's `captures`. Build with `film` naming just those clips to film them alone. A clip the capture skipped isn't missing: don't offer to film it, and never fill it from another version's capture.
+A clip in `missing` (its Cue was never seen, as when the map script stopped) or `failed` (its cut failed) has no video. When the reply says the map script most likely didn't compile, fix the script and build again first, since filming again gives the same result. Offer to film that version again. A later capture fills only the clips the earlier ones lack, matched by label, so pass it after the first in that version's `captures`. Build with `film` naming just those clips to film them alone. A clip the capture skipped isn't missing: don't offer to film it, and never fill it from another version's capture.
 
 Build the round with `build_clip_review`: `mission` (or `folder` for a test map that isn't a Mission's), `set`, `round` (`r1`, `r2`, …), `versions` in order (`{ label, note, captures: [first capture folder, ...later ones] }`), and `previous`, the last round's folder, once its feedback is recorded. The clips the new versions filmed come first on the page, and the rest are collapsed below as not expected to change. When every clip was filmed but only some should differ, name those in `changed`. It writes `review.json`, `clips/` and `index.html` in its `roundDir`, and returns the `files` to publish and the `gaps`. State every gap plainly to the author, one line each, by version and clip, with its status. Rebuilding replaces the round until its feedback is recorded.
 

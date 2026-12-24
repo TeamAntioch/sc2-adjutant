@@ -304,7 +304,7 @@ MapScript.galaxy line 214 (the trigger Landfall): UnitCreate is given 5 argument
 ### What it checks
 
 1. **Argument counts.** Each call to a known native or library function is given a number of arguments the function takes.
-2. **Names.** A call to a name that no library in reach defines and the script doesn't define is reported once, at its first call, with how many calls there are. This can be a false alarm (see below), so the message says so.
+2. **Names.** A call to a name that neither the game, a library in reach nor the script defines is reported once, at its first call, with how many calls there are and the names it may be meant for (`ActorScopeFromUnit`, for `ActorFromUnit`).
 
 It reads the script as tokens, not as Galaxy. `//` comments and strings are skipped, and arguments are counted by the commas at the call's own depth. A name after a type (`bool gt_X_Func (`, `native int F (`) is a definition or declaration, not a call. So is a variable declared `funcref<…> name`, which is called as a function.
 
@@ -312,23 +312,35 @@ It reads the script as tokens, not as Galaxy. `//` comments and strings are skip
 
 ### Where the counts come from
 
-The prototypes are the ones core already ships, in `packages/core/data/trigger-libraries.json` (build B97364), together with the libraries in reach of the map (a Campaign Mod's, as the compile already reads them). The binding JSON above isn't copied in.
+The prototypes are two files core ships, both of build B97364: `packages/core/data/galaxy-functions.json`, every native and every function of the game's own scripts, and `packages/core/data/trigger-libraries.json`, the Editor's definitions; together with the libraries in reach of the map (a Campaign Mod's, as the compile already reads them). The binding JSON above isn't copied in.
 
 | Source | Galaxy name | Arguments |
 |---|---|---|
+| Any native, and any function the core and Swarm mods' scripts define (`galaxy-functions.json`) | its name | counted from its declaration |
 | A library function flagged `native` | its identifier | its parameters |
 | An event | its identifier | its parameters, plus the trigger it binds to, which comes first (`TriggerAddEventMapInit(gt_X)`) |
 | Any other library function with no template | `lib<library>_gf_<identifier>` (`libraryFunctionName`) | its parameters |
 | A native that a game template calls (`UnitGroupUnitFromEnd` in Pick Each Unit, `TriggerQueueEnter` in Action Queue, `PlayerGroupNextPlayer`) | its name | counted from the template, with its macros filled in |
 | A native a value is written as, which no FunctionDef holds (`VALUE_NATIVES`) | `UnitFromId`, `PointFromId`, `RegionFromId`, `CameraInfoFromId`, `UnitRefFromUnit`, `UnitRefFromVariable`, `UnitFilter` | 1 each; `UnitFilter` 4 |
 
-The data defines 2,527 natives and 508 Ntve and Hots library functions that are written as calls. The binding JSON has 2,874 natives. The difference is natives the Editor's function list doesn't show.
+`galaxy-functions.json` holds 2,875 natives, against the binding JSON's 2,874 and the 2,527 the Editor's function list shows. `scripts/build-galaxy-functions.mjs` reads them from the mirror's `TriggerLibs`:
+
+- `natives.galaxy` declares 2,200. `AI.galaxy` (402) and `Tactical/TacticalAI.galaxy` (38) declare more.
+- `natives_missing.galaxy` lists 236 that no game file declares. The mirror's keepers write it. The game still knows them: Blizzard's own maps call some, such as `CutsceneFade`.
+
+No native Blizzard's own scripts in the mirror call is missing from it, and its 115 map scripts call no function the check doesn't know. So a name it doesn't know is taken not to exist.
 
 Where two counts are known, either one passes. Two natives have two FunctionDefs with different counts: `PowerLevel` (2 or 3) and `PowerIsProvidedBy` (4 or 5). Ntve's two For Each Bit templates call `BitMaskCountOnBits` with 1 argument, while its FunctionDef has 2. Both counts pass, because the template is what the Editor writes. Only the game can tell which one is right.
 
 Every call the compile's template engine writes for a function in the data passes the check (`tests/mods/game-library-calls.test.ts`). The one exception is Declare Next Town: its template in the data is `AIDeclareTown(` and nothing more, so the engine writes an unclosed call for it. The Editor fixtures in `tests/fixtures/editor-triggers/` have no wrong counts either (`tests/triggers/native-calls.test.ts`), and the reference Missions' golden has no findings.
 
 A call into a library in reach that is refused is reported once per library, at its first call, with why. The Campaign Mod's library is refused for a map whose Blueprint doesn't load the mod, the same scope the compile, `check` and `search_trigger_functions` read (`missionLibraries`), and a Workspace mod's library is refused when its package can't be read or another mod's library has its id.
+
+### A test map's build
+
+`build_test_map` runs the check on the test's own code: its script, the Debug Menu and the Clip Run. There a wrong count or a name that doesn't exist refuses the build, and nothing is written (#291). The game would otherwise load the map with none of its script, and `ScriptError.txt` can stay empty.
+
+The test can call what the map script defines. The scripts the map script includes are read as well: from the map package, and from the packages of the Workspace mods its DocumentInfo depends on. A name that an included script which can't be found might define is a warning, not a refusal. So is a mod library function that is neither in the mod's interface nor in its script.
 
 ### What it leaves alone
 
@@ -341,8 +353,8 @@ A call into a library in reach that is refused is reported once per library, at 
 
 ### False alarms and gaps
 
-- **An unknown name may be a real native.** The data holds only the natives the Editor's function list shows. A Kept trigger's custom script that calls one of the other 350 or so (an Editor fixture calls `AISetUnitForceMover`) is reported as unknown. The message says this can be fine.
-- **Natives added after B97364** are missing, and one whose count has changed since then would be reported wrongly.
+- **Natives added after B97364** are reported as names that don't exist, and one whose count has changed since then would be reported wrongly. Run `scripts/build-galaxy-functions.mjs` on a newer pin of the mirror. Until then, a script that declares the native itself (`native void NewNative (int a);`) passes the check.
+- **A mod's custom script** can define any name. A compile and `check` don't read it, so for a map that loads a mod the message says what the name could be.
 - **Argument types aren't checked**, and neither are `c_*` constants, `libNtve_ge_*` presets, the 17 natives with null signatures in the binding JSON, or syntax. Galaxy isn't compiled here. A map that passes can still fail to load.
 - **What the check doesn't cover yet:** trigger wiring (`TriggerCreate("gt_X_Func")` naming a `bool (bool, bool)` function), the `include` and `_InitLib` a `lib<X>_*` call needs, ids passed to `UnitFromId` / `PointFromId` / `RegionFromId` that point into `Objects` / `Regions`, `StringExternal` keys missing from GameStrings, and script size against the 8 MB limit. Each would work over the same token scan.
 - **A mod's own Galaxy** (`Lib<id>.galaxy`, UI Components') isn't checked. Only Missions' map scripts are.
@@ -350,6 +362,6 @@ A call into a library in reach that is refused is reported once per library, at 
 
 ### Still to do
 
-1. Fetch `TriggerLibs/natives.galaxy` from `sc2-arcade-watcher/sc2-game-data`, to add the natives the Editor's list leaves out, parameter types and the `c_*` constants. Then unknown names would no longer need a "may be fine", and argument types could be checked.
+1. Read the parameter types and the `c_*` constants from the mirror's `TriggerLibs` too, so argument types and constants could be checked.
 2. When we add a test harness (`TriggerDebugSetTypeFile` + `TriggerDebugOutput`, both in the table), have the Test Document flow scrape `GameLogs` for the `e_*` names above and for the compile-error patterns in [map-package-findings.md](./map-package-findings.md#logs-and-testing).
 3. Keep any looping triggers on a `Wait`. The budget behind `e_execTimeout` isn't documented.

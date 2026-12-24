@@ -210,6 +210,10 @@ const VIDEO = { width: 1600, fps: 30, quality: 0.9, audio: true } as const;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** What a run whose script never started most likely means: the game says nothing of its own. */
+const NEVER_RAN =
+  "Every clip is missing and the Clip Run never started, so most likely the game couldn't compile the map script: the map then loads with none of its triggers, and ScriptError.txt can stay empty. build_test_map checks the names and argument counts of the test's calls, so look for what it can't: an argument of the wrong type, a constant or variable that doesn't exist, a syntax error, or a Mod the map loads that changed since the build. Fix it and build again before filming again";
+
 /** Films a test map's Clip Run and cuts one clip per Cue, as above. */
 export async function captureClips(source: ClipsSource, options: CaptureClipsOptions): Promise<CaptureClipsResult> {
   requireCapability(options.host, "editor.captureTour", "Filming clips");
@@ -283,6 +287,8 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
   const missing = clips.filter((clip) => clip.missing).map(named);
   const failedClips = clips.filter((clip) => clip.failedCut !== undefined);
   const failedNames = failedClips.map(named);
+  // The script never ran: no Cue, and no stop either. A crash has its own report.
+  const neverRan = result.end === "never started" && missing.length === clips.length && !result.logs.sessions.some((session) => session.crash);
   const summary = [
     `Cut ${plural(made.length, "clip")} of ${list.clips.length} into ${outputDir}`,
     ...(result.end === "done" ? [] : [`: the run ended early (${result.end}), its copy kept at ${copy}`]),
@@ -290,6 +296,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     ...(missing.length ? [`; no Cue seen for ${missing.join(", ")}`] : []),
     ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
     ...(list.skipped?.length ? [`; not filmed, as the clip copy was built without them: ${list.skipped.join(", ")}`] : []),
+    ...(neverRan ? [`. ${NEVER_RAN}`] : []),
   ].join("");
   log(summary);
   return { summary, outputDir, clipsJson, capture, missing, failed: failedNames, copy, logs: result.logs };

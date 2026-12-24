@@ -89,6 +89,6 @@ The screen has room for 4 columns of 15 rows, headings counted.
 ## What it checks
 
 The build refuses a spec with a missing description, a trigger the map doesn't have, an `init` the script
-doesn't define, or a `map` outside an `output/` folder, and writes nothing. It warns of a call in the
-test's script to a function nothing defines, or with the wrong number of arguments: either stops the whole
-map script from loading.
+doesn't define, or a `map` outside an `output/` folder, and writes nothing. It also refuses a test whose
+code calls a function that doesn't exist, or gives one the wrong number of arguments, since either stops the
+whole map script from loading. It lists each call with its line, and the name you may have meant.

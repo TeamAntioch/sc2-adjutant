@@ -48,6 +48,7 @@ describe("a map script's native calls", () => {
       {
         line: 12,
         source: "the trigger Land Fall",
+        kind: "arguments",
         message: "UnitCreate is given 5 arguments but takes 6, so the game won't compile the map script and the map won't load: give it 6",
       },
     ]);
@@ -76,8 +77,9 @@ describe("a map script's native calls", () => {
       {
         line: 12,
         source: "the trigger Land Fall",
+        kind: "unknown",
         message:
-          "UnitKillEverything (2 calls) is defined neither by a trigger library in reach of the map nor by the script, so if it doesn't exist the game won't compile the map script: check its name. A native the Editor's function list leaves out isn't in the library data, so if UnitKillEverything is one, this is fine",
+          "UnitKillEverything (2 calls) doesn't exist: the game (as of build B97364), the trigger libraries in reach of the map and the script define no function of that name, so the game won't compile the map script and the map won't load: check its name",
       },
     ]);
   });
@@ -123,7 +125,7 @@ describe("a map script's native calls", () => {
 
   it("reports a call outside every function, at global scope, with its line and no source", () => {
     const script = ['include "TriggerLibs/NativeLib"', "timer gv_clock = TimerCreate(1);", ""].join("\n");
-    expect(nativeCallFindings(script)).toEqual([{ line: 2, message: "TimerCreate is given 1 argument but takes 0, so the game won't compile the map script and the map won't load: give it 0" }]);
+    expect(nativeCallFindings(script)).toEqual([{ line: 2, kind: "arguments", message: "TimerCreate is given 1 argument but takes 0, so the game won't compile the map script and the map won't load: give it 0" }]);
   });
 
   it("takes a native custom script declares, and a funcref variable, as defined", () => {
@@ -147,6 +149,41 @@ describe("a map script's native calls", () => {
     const script = mapScript("Land Fall", ["gf_FromTheOtherFile(1);"], { before: ['include "Scripts/Shared"'] });
     expect(nativeCallFindings(script)).toEqual([]);
   });
+
+  it("knows a native the Editor's function list leaves out, one no game file declares, and the game's own script functions, with their counts", () => {
+    const script = mapScript("Land Fall", ["AISetUnitForceMover(UnitFromId(1), true);", "StatEventSend(StatEventLastCreated());", "AICampaignStart(1);", "AISetUnitForceMover(UnitFromId(1));"]);
+    expect(nativeCallFindings(script).map((finding) => [finding.line, finding.kind, finding.message.split(",")[0]])).toEqual([[15, "arguments", "AISetUnitForceMover is given 1 argument but takes 2"]]);
+  });
+
+  it.each([
+    ["with a word left out", "ActorFromUnit(null)", "Did you mean ActorScopeFromUnit?"],
+    ["a letter off", "UnitCraete()", "Did you mean UnitCreate"],
+    ["in the wrong case", "unitCreate()", "Did you mean UnitCreate"],
+    ["the script's own, mistyped", "gf_SpawnWaves()", "Did you mean gf_SpawnWave?"],
+    ["like nothing", "Frobnicate()", "check its name"],
+  ])("suggests what a name %s may be meant for", (_, call, said) => {
+    const [finding, ...others] = nativeCallFindings(mapScript("Land Fall", [`${call};`], { before: ["void gf_SpawnWave () {", "}"] }));
+    expect(others).toEqual([]);
+    expect(finding).toMatchObject({ kind: "unknown", message: expect.stringContaining(said) });
+  });
+
+  describe("given the scripts the map script includes", () => {
+    const mod: GameLibrary = { functions: {}, params: {}, presetValues: {}, presets: {}, subFunctions: {} };
+    const libraries = { ...gameTriggerLibraries(), Cmpn: mod };
+    const within = 'include "TriggerLibs/NativeLib"\ninclude "LibCmpn"\nvoid gf_OfTheMap () {\n}\n';
+    const script = "void Test () {\n    gf_OfTheMap();\n    CampaignHelper();\n    DeepHelper();\n    libCmpn_gf_Known();\n    libCmpn_gf_Nope();\n    ActorFromUnit(null);\n}\n";
+    const files: Record<string, string> = { LibCmpn: 'include "LibCmpn_h"\nvoid CampaignHelper () {\n}\nvoid libCmpn_gf_Known () {\n}\n', LibCmpn_h: "void DeepHelper ();\n" };
+
+    it("takes what they define as defined, and a name they don't as one that doesn't exist", () => {
+      expect(nativeCallFindings(script, libraries, { within, included: (file) => files[file] }).map((finding) => [finding.line, finding.kind])).toEqual([[6, "unsure"], [7, "unknown"]]);
+    });
+
+    it("isn't sure of a name when one of them can't be found", () => {
+      const findings = nativeCallFindings(script, libraries, { within, included: () => undefined });
+      expect(new Set(findings.map((finding) => finding.kind))).toEqual(new Set(["unsure"]));
+      expect(findings.at(-1)!.message).toContain("Unless LibCmpn, which the map script includes and this check hasn't read, defines it");
+    });
+  });
 });
 
 /** Every MapScript.galaxy under `dir`. */
@@ -169,7 +206,7 @@ describe("the Editor's map scripts", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("call no name the data and the script leave undefined, but the map functions their cut-down scripts lack and one native the Editor's function list leaves out", () => {
+  it("call no name the data and the script leave undefined, but the map functions their cut-down scripts lack", () => {
     const unknown = mapScripts(fixtures).flatMap((file) =>
       nativeCallFindings(readFileSync(file, "utf8"))
         .filter((finding) => !finding.message.includes(" is given "))
@@ -177,7 +214,6 @@ describe("the Editor's map scripts", () => {
         // The fixtures are cut from saves, so a map function (gf_) they call may be defined in what was cut away.
         .filter((finding) => !/ gf_\w+$/.test(finding)),
     );
-    // Thanson01's custom script calls a native the library data doesn't hold.
-    expect(unknown).toEqual(["custom-script/MapScript.galaxy:63 AISetUnitForceMover", "value-forms/thanson01/MapScript.galaxy:12 AISetUnitForceMover"]);
+    expect(unknown).toEqual([]);
   });
 });

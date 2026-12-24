@@ -52,7 +52,7 @@ The unit's actor creates the mix, on the event it's for:
 </CActorUnit>
 ```
 
-A trigger can create one too: `ActorSend(ActorFromUnit(u), "Create GolemSwingMix")`.
+A trigger can create one too: `ActorScopeSend(ActorScopeFromUnit(u), "Create GolemSwingMix")`.
 
 ## Stopping a layer
 

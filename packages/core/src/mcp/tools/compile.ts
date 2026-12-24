@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { readMeleeMapBlueprint, writeMeleeMap } from "../../map/compile-melee-map.js";
 import { formatMeleeReport } from "../../map/melee-checks.js";
-import { buildTestMap, clipFiles, describeClipMap, readTestMapSpec } from "../../map/build-test-map.js";
+import { buildTestMap, clipFiles, describeClipMap, readTestMapSpec, testReach, type TestMapPlan, type TestReach } from "../../map/build-test-map.js";
 import { compileMission, describePlaceholders } from "../../map/compile-mission.js";
 import { closeTestMaps, EditorOpenError, reopenMap } from "../../map/editor-refresh.js";
 import { withPackageLock } from "../../map/package-lock.js";
@@ -103,6 +103,18 @@ const DECISION_INPUTS = {
 
 /** The tools registerCompileTools can register, the compile group. */
 export const COMPILE_TOOLS = ["compile_map", "import_map", "import_mod", "compile_mod", "convert_sound_set", "convert_entries", "convert_files", "convert_assets", "convert_library", "convert_triggers", "convert_screenplay", "propose_removals", "kept_report", "compile_melee_map", "test_mission", "build_test_map", "combat_results", "bank_changes", "save_bank_fixture"] as const;
+
+/**
+ * What a test's script can call of the Workspace's mods. A test map needs no Workspace config that
+ * loads, so without one the build goes on, and `unread` says why the mods weren't read.
+ */
+async function readTestReach(ctx: CallContext, plan: TestMapPlan): Promise<{ readonly reach?: TestReach; readonly unread?: string }> {
+  try {
+    return { reach: await testReach(plan, await ctx.workspace()) };
+  } catch (error) {
+    return { unread: `The Workspace's mods couldn't be read, so the test's calls into them weren't checked: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
 
 export function registerCompileTools(server: McpServer, ctx: CallContext): void {
   const tool = toolGroup(server, COMPILE_TOOLS);
@@ -670,7 +682,7 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
       title: "Build a test map with a Debug Menu",
       annotations: DESTRUCTIVE,
       description:
-        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }], clips (optional, things to film): [{ label, description, setup (Galaxy statements run before the clip, not filmed), run (Galaxy statements) or button (a button's label, to run what it runs), seconds (how long the clip runs, in real time), camera ({ point: [x, y] or unit (a unit type id, followed), distance, pitch, yaw }; left out, the camera stays) }] }. With clips it also writes a clip copy beside the test map, <Name>-clips.SC2Map, whose Clip Run hides the Debug Menu and plays the clips in turn for a capture to film (saving bank ClipRun's mark and stop, the clip's number, before each, and stop -1 after the last), and their list, <Name>-clips.json; the test map itself plays as usual. A build replaces the test map and never changes base. With play, it then runs Test Document on the map, or hands the author the steps. Refuses, writing nothing, while the Editor has the test map or its clip copy open, where the Host Adapter can tell: ask the author to close that map (not the Editor, and base and other maps may stay open), or build with refresh, which closes it from the Editor's File menu (never saved, and refused while its title shows unsaved changes) and opens the test map again on the new build; on macOS that needs the Editor in front, so it refuses while the author is in another app. When the check itself fails, such as an Editor too busy to answer, the map is built with a warning.",
+        "Builds a throwaway map to try something in the game, with a Debug Menu: a floating panel with a button for each thing to try, whose description shows when the mouse is over it. Use it whenever a test needs the author to set something off in the game, instead of chat commands. Takes a JSON spec file inside the Workspace, its paths relative to itself: { title, base (the Map Package to copy; left out to add the menu to a test map another script has built), map (the test map, a .SC2Map inside an output/ folder), triggers (keep, the default, or replace, which runs only the test's script and the menu), script (a .galaxy file of the functions the buttons run), init (a function of it, called as the map initializes), side (left or right), dropdowns (the names of the groups to show as dropdowns, whose buttons open in a list beside the panel), buttons: [{ label, description, group, run (Galaxy statements) or trigger (the Editor name of one of the map's triggers) }], clips (optional, things to film): [{ label, description, setup (Galaxy statements run before the clip, not filmed), run (Galaxy statements) or button (a button's label, to run what it runs), seconds (how long the clip runs, in real time), camera ({ point: [x, y] or unit (a unit type id, followed), distance, pitch, yaw }; left out, the camera stays) }] }. With clips it also writes a clip copy beside the test map, <Name>-clips.SC2Map, whose Clip Run hides the Debug Menu and plays the clips in turn for a capture to film (saving bank ClipRun's mark and stop, the clip's number, before each, and stop -1 after the last), and their list, <Name>-clips.json; the test map itself plays as usual. A build replaces the test map and never changes base. It refuses, writing nothing, a test whose code calls a function that doesn't exist or gives one the wrong number of arguments, since the game would then run none of the map's script. With play, it then runs Test Document on the map, or hands the author the steps. Refuses, writing nothing, while the Editor has the test map or its clip copy open, where the Host Adapter can tell: ask the author to close that map (not the Editor, and base and other maps may stay open), or build with refresh, which closes it from the Editor's File menu (never saved, and refused while its title shows unsaved changes) and opens the test map again on the new build; on macOS that needs the Editor in front, so it refuses while the author is in another app. When the check itself fails, such as an Editor too busy to answer, the map is built with a warning.",
       inputSchema: {
         spec: z.string().min(1).describe("The spec file, inside the Workspace"),
         play: z.boolean().optional().describe("Run Test Document on the map once it's built"),
@@ -706,13 +718,14 @@ export function registerCompileTools(server: McpServer, ctx: CallContext): void 
         const { closed, warning } = await closeTestMaps(ctx.host, [plan.map, clipMap], refresh);
         const wasOpen = closed.includes(plan.map);
         try {
-          const result = await buildTestMap(plan, film !== undefined ? { film } : {});
+          const { reach, unread } = await readTestReach(ctx, plan);
+          const result = await buildTestMap(plan, { ...(reach !== undefined ? { reach } : {}), ...(film !== undefined ? { film } : {}) });
           const refreshed = [
             // Test Document opens the map itself, and refuses one already open.
             ...(wasOpen ? [play ? "The Editor had the test map open: it was closed before the build." : await reopenMap(ctx.host, plan.map, true, "build")] : []),
             ...(closed.includes(clipMap) ? ["The Editor had the clip copy open: it was closed before the build, and left closed."] : []),
           ];
-          return { ...result, refreshed, warnings: [...(warning !== undefined ? [warning] : []), ...result.warnings] };
+          return { ...result, refreshed, warnings: [...(warning !== undefined ? [warning] : []), ...(unread !== undefined ? [unread] : []), ...result.warnings] };
         } catch (error) {
           if (wasOpen) await reopenMap(ctx.host, plan.map, false, "build");
           throw error;
