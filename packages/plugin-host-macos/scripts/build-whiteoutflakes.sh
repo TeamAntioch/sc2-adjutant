@@ -7,7 +7,7 @@
 #
 #   packages/plugin-host-macos/scripts/build-whiteoutflakes.sh [dir]     # default ~/.cache/sc2-adjutant/whiteoutflakes
 #
-# Needs Xcode (with `xcodebuild -downloadComponent MetalToolchain`), Homebrew, git and the GitHub CLI
+# Needs Xcode (not its Metal toolchain, as Metal is off), Homebrew, git and the GitHub CLI
 # (`gh`, signed in; it downloads Slang). Re-running skips the steps that are already done, and
 # patches and rebuilds a viewer built before the patch. The app lands at
 # <dir>/stage/WhiteoutFlakes.app; point the machine config's `modelViewerPath` at
@@ -24,10 +24,6 @@ VULKAN_HEADERS_TAG=v1.4.341
 VMA_TAG=v3.3.0
 
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-if ! xcrun --sdk macosx metal -v >/dev/null 2>&1; then
-  echo "Xcode's Metal toolchain is missing; run: xcodebuild -downloadComponent MetalToolchain" >&2
-  exit 1
-fi
 brew list cmake ninja vulkan-loader molten-vk >/dev/null 2>&1 || brew install cmake ninja vulkan-loader molten-vk
 
 mkdir -p "$DIR"
