@@ -178,7 +178,25 @@ A line the target steps out of. This is the Adept glaive pattern.
 
 - **Missile:** `CEffectLaunchMissile` at `CasterUnit` → TargetPoint, `AmmoUnit` a stock lob (`AcidSalivaWeapon`), with a `CMoverMissile` whose `MotionPhases` has `Driver` Ballistic, `Gravity` 40 and `FlightTime` 0.5. A fixed flight time lands every lob on the same beat, whatever the distance.
 - **Hit:** its `ImpactEffect` is a circle `CEffectEnumArea` (radius 1.5, `ExtendByUnitRadius`).
-- **Timing:** set the CP's `ExpireDelay` to the windup minus the flight time (1.25), and launch the lob on its expiry, so the shot lands at 1.75 s. The marker's bracket closes on the hit's search, so it stays until the shot lands.
+- **Timing:** make the CP last the windup minus the flight time (1.25 s), and launch the lob on its expiry, so the shot lands at 1.75 s. The marker's bracket closes on the hit's search, so it stays until the shot lands.
+- **A shot that never leaves:** if the attacker dies or is staggered in the windup, no search ever runs and the marker would lie there until its backstop timer. So the CP checks the attacker as it runs, and the marker closes when the CP stops unless a shot has left:
+
+```json
+{ "class": "CEffectCreatePersistent", "id": "<Unit><Attack>CP", "fields": {
+  "WhichLocation": {"Value": "TargetUnit"}, "PeriodCount": 12, "PeriodicPeriodArray": 0.1, "ExpireDelay": 0.05,
+  "PeriodicValidator": "CasterNotDead", "ExpireEffect": "<Unit><Attack>Release" } }
+```
+
+  12 × 0.1 + 0.05 is the 1.25 s. Add these to the marker's `On`:
+
+  | Terms | Send |
+  |---|---|
+  | `Effect.<Unit><Attack>CP.Stop` | `TimerSet 0.150000 Lost` |
+  | `Effect.<Unit><Attack>LM.Start` | `TimerSet 0.050000 Flying` |
+  | `TimerExpired; TimerName Flying` | `TimerKill Lost` |
+  | `TimerExpired; TimerName Lost` | `AnimBracketStop BSD` |
+
+  The second timer makes the order of the CP's stop and the launch not matter. A death closes the marker within about a quarter of a second, a stagger just after the windup ends.
 
 ## Markers
 
@@ -188,7 +206,7 @@ Each marker is created on `Effect.<Unit><Attack>CP.Start` and destroyed on `.Sto
 |---|---|---|
 | Arc | `CActorArc` | `Model` `ZergAOEConeRed`, `Angle` = the search's arc, `Radius` = the search radius + 0.375, `Aliases` `_Scalable`, `Host` `_Selectable`, `HostSiteOps` SOpShadow. Event terms carry `; At Caster` |
 | Lane | `CActorQuad` with parent `ZergGuideVisualQuad` | `LaunchActor` / `CenterActor` / `ImpactActor` the `ZergGuideVisualQuadRed*` segments, `Quad` `-0.5,-1,0.5,0`, `Width` = the rectangle width, `Height` = L, `Host` `_Selectable` |
-| Circle | `CActorModel` | `HostSiteOps` SOpTargetPoint SOpShadow with HoldPosition and HoldRotation. On creation `AnimBracketStart BSD Birth Stand Death`; `AnimBracketStop BSD` on `Effect.<search>.Start` and on `ActorOrphan`; `Destroy` on `AnimBracketState.*.AfterClosing; AnimName BSD`; a 5 s timer as a backstop |
+| Circle | `CActorModel` | `HostSiteOps` SOpTargetPoint SOpShadow with HoldPosition and HoldRotation. On creation `AnimBracketStart BSD Birth Stand Death`; `AnimBracketStop BSD` on `Effect.<search>.Start`, when a lobbed shot is lost (§ Lobbed circle), and on `ActorOrphan`; `Destroy` on `AnimBracketState.*.AfterClosing; AnimName BSD`; a 5 s timer as a backstop |
 
 - **Circle marker, stock options:** `Ravager_Artillery_Marker_Long` (native radius 0.5) and the Void campaign's `Aiur_VoidTendril_VoidZone_Missile_Cursor_Effect`. Scale each to the hit radius in its `CModel`.
 - **A different marker per attack:** markers of different attacks must look different, not only differ in size. Use a different actor or model per attack (an arc, a lane, a circle; two circle models), and where two attacks need the same shape, set them apart by model or colour.
