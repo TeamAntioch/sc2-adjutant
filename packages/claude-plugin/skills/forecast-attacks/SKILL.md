@@ -19,7 +19,10 @@ The recipes are proven in game on Zergling, Hydralisk and Roach copies, except w
 - **Wave**: what N, gap and quiet make: up to N staggered melee windups, then one quiet.
 - **Hold**: a short periodic effect that keeps a melee attacker's slot while it winds up, and frees the slot when the windup ends for any reason.
 - **Recovery**: a random pause on the attacker after each strike, so a group doesn't fire in lockstep.
-- **Driver**: a permanent periodic buff that only moves the unit (follow, circle, hold, approach). It never attacks; the autocast ability does.
+- **Driver**: a permanent periodic buff that only moves the unit (step in, hold, back out, approach). It never attacks; the autocast ability does.
+- **Ring**: where melee units wait, 3.5 cells from the target.
+- **Place**: room for one attacker beside the target. There are N. A waiting unit claims one before it steps in, so only as many come as there are places.
+- **Making room**: an attacker that has struck backs out to the ring when another waits for its place. With nobody waiting, it stays.
 - **Ranged rule**: a ranged unit walks to one cell inside its attack range and holds there while an enemy is in range.
 - **Stagger**: the attacker is stunned when its strike finds the target mid-dodge, if the Workspace has a dodge behaviour. Dodging through an attack is rewarded.
 - **Kind**: whether a forecast is **aimed** or **area**, which decides who sees its marker and who it can hit when AI-driven units (an ally squad, a partner hero) fight beside the player's hero. See section 3a.
@@ -38,7 +41,7 @@ Ask each, one at a time, with the default:
 | How many forecasts per unit? | One. A unit with a close and a far attack gets two, split by distance on the commit |
 | Windup length | 1.75 s, the same for every melee forecast that can land on one target (see the gap gotcha) |
 | How many melee windups on one target at once (N), how far apart (gap), and how long a quiet? | N = 2, gap 0.8 s, quiet 1.5 s. Take the trio as one decision per Workspace: every melee unit shares it |
-| What do held-back melee units do? | Circle the target at about 3 cells while every melee slot is taken or the quiet runs; close in while only the gap runs |
+| What do held-back melee units do? | Wait on the ring, on the side they came from, facing the target, spaced apart, with a slow sidestep every few seconds, so they read as waiting for an opening. One steps in when a place is free, and an attacker that has struck makes room for one that waits. Units that keep running round the target look panicked |
 | Does dodging stagger the attacker? | Yes, when the Workspace has a dodge behaviour on its heroes; name it |
 | Aimed or area, for each attack? (only when AI-driven units fight beside the player's hero) | Aimed for quick, narrow attacks (a pounce, a lane, a swipe); area for anything that lands on the ground (a lobbed circle). Name the controlled hero's behaviour |
 
@@ -55,7 +58,7 @@ This step is done when every row has an answer.
 
 ## 2. Build the shared pieces once
 
-One set per Mod, shared by every unit, with no unit or Campaign prefix: the slot, gap and quiet buffs and their validators, the hold, the winding buff, the strike and stagger buffs, and their apply and remove effects ([RECIPES.md § Shared](RECIPES.md#shared)). One shared winding buff means a unit with two forecasts never winds up both at once. Done when they compile.
+One set per Mod, shared by every unit, with no unit or Campaign prefix: the slot, gap and quiet buffs and their validators, the hold, the turn-taking buffs and checks, the winding buff, the strike and stagger buffs, and their apply and remove effects ([RECIPES.md § Shared](RECIPES.md#shared)). One shared winding buff means a unit with two forecasts never winds up both at once. Done when they compile.
 
 ## 3. Build each forecast
 
@@ -87,9 +90,10 @@ The attacker's windup animation and the hit itself always show, so an attack on 
 
 ## 4. Build the driver and the unit
 
-- A melee unit follows the nearest enemy while that enemy has a free melee slot and no quiet, and circles it otherwise. It follows through a gap, so the next attacker is in place when the gap ends.
+- A melee unit steps in while its nearest enemy has a free slot, no quiet, a free place and room (fewer than N of its gang near the enemy). It steps in through a gap, so the next attacker is in place when the gap ends.
+- Otherwise it waits on the ring. An attacker that has struck stays beside the enemy unless another waits for its place.
 - A ranged unit follows the ranged rule.
-- Either kind backs off from an enemy that comes within 2 cells, a melee unit only while every slot is taken or the quiet runs.
+- A ranged unit backs off from an enemy that comes within 2 cells; a waiting melee unit gives ground when the enemy comes inside the ring.
 - Hold the driver while winding.
 - The unit actor animates the windup and strike from behaviour events.
 
@@ -105,6 +109,8 @@ Place the units against a hero in a flat test Mission and play it. Anything the 
 - with kinds (3a): an aimed attack on an ally shows no marker and doesn't hurt the controlled hero standing in it; an area attack shows its marker on any target and hits everyone;
 - ranged units take turns on one target, with a quiet after each shot;
 - melee: with N + 2 attackers on one target, never more than N windups at once, commits and strikes at least a gap apart, and no commit from a strike (within 0.1 s, the hold's period) until the quiet ends;
+- melee: attackers take turns: with more than N, one that has struck backs out and another steps in; with N or fewer, nobody backs out;
+- melee: waiting units stand on the ring facing the target, apart from each other, and never run round it;
 - melee: killing an attacker mid-windup frees only its slot, with no quiet, and the others go on attacking;
 - ranged units hold one cell inside range.
 - with two or more unit types: each attack can be told from every other unit type's by its marker and its windup sound before it lands, and it plays differently (a different answer, or something different left behind), not only harder or wider.
@@ -116,9 +122,14 @@ Temporary debug flashes (a different stock model per step, since tint doesn't sh
 The author played two test maps, each with copies of one melee unit on one hero. The first could switch between one at a time, a quiet per attacker, and waves; the author chose waves at N = 2, gap 0.8 s and quiet 1.5 s. The second held the recipe's melee entries (with N chosen by a test switch). The author was given these checks for it and reported that it all works really well, by eye, with no detail per check:
 
 - two windups overlap with the gap, then the quiet;
-- attackers without a slot close in during the gap, and circle and back off otherwise;
+- attackers without a slot close in during the gap, and circle and back off otherwise (the driver before the ring);
 - killing or staggering an attacker mid-windup removes its marker and strike and frees its slot with no quiet;
 - N = 3.
+
+Waiting on the ring and making room came from a third test: a Clip Review of 2 and 5 light units and 4 heavies on one hero, at N = 2 and N = 1, with the hero holding still and chasing. Compared with the version before, in which every attacker backed out after its strike, it read better for the crowds of light units and the same for two units. The heavies passed once a unit making room could no longer strike again. A trace of each unit four times a second showed the attackers rotating in every crowd, and never more than N windups. Known limits:
+
+- turns aren't strictly fair: nothing tracks who has waited longest, and in 16 s with N = 1 two of five never got in;
+- an attacker backing out sometimes walks up to 1.5 cells past the ring before it comes back. The cause hasn't been found.
 
 Nobody has reported:
 
@@ -139,6 +150,11 @@ Each cost a test round:
 - **Marker vanishes early**: a model actor that plays one non-looping clip ends with the clip. Loop `Stand` in an `AnimBracketStart BSD Birth Stand Death` and close the bracket on the strike's search or on `ActorOrphan`.
 - **Effect model never shows**: many impact models have only a `Death` clip. Parent the actor on `ModelAnimationStyleOneShot`, which plays it once and destroys the actor.
 - **Ranged units walk into melee**: `move` on the target follows into contact. Order a move to a point one cell inside range on the line to the target (an offset vector, below).
+- **Ring units never count as waiting**: `CValidatorLocationCompareRange` measures between the units' edges, not their centres. "Closer than 3" was closer than 3.9 between centres, so units on a ring at 3.5 backed out on the spot forever, and no attacker ever made room. Take both radii off the distance you mean.
+- **Waiting units jerk**: a move order every driver tick makes a unit stutter. Give one order, and mark the unit as heading there until it stands.
+- **Waiting units look panicked**: picking a new random point on the ring every 1.5 s keeps them running. Hold the side they came from.
+- **Slots never hold, attacks pile up**: `CasterIsAlive` exists only in Blizzard's multiplayer mods. In a Mod without them, a combine that names it always fails, so the hold ends at once. Use `CasterNotDead`.
+- **An attacker told to leave strikes again**: autocast doesn't know the driver's plans. Put `ForecastCasterNotLeaving` in may-commit.
 - **Targets workers or air**: search filters need `Ground` in the required list.
 - **Hits land together**: the gap spaces commits, so it spaces strikes only when the windups match. A 1 s windup committed 0.8 s after a 1.75 s one lands 0.05 s after it. Give every melee forecast that can land on one target the same windup, or lengthen the gap by the difference. (From arithmetic.)
 - **Stack timers**: accounts differ on whether reapplying a stacking buff refreshes every stack's duration, and it hasn't been tested here. The melee slot doesn't depend on it: the hold removes each caster's stack, and `Duration` is only a backstop.
