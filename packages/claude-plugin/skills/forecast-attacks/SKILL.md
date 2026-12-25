@@ -112,6 +112,7 @@ Place the units against a hero in a flat test Mission and play it. Anything the 
 - melee: attackers take turns: with more than N, one that has struck backs out and another steps in; with N or fewer, nobody backs out;
 - melee: waiting units stand on the ring facing the target, apart from each other, and never run round it;
 - melee: killing an attacker mid-windup frees only its slot, with no quiet, and the others go on attacking;
+- killing or staggering a ranged attacker mid-windup: no shot, and its marker goes;
 - ranged units hold one cell inside range.
 - with two or more unit types: each attack can be told from every other unit type's by its marker and its windup sound before it lands, and it plays differently (a different answer, or something different left behind), not only harder or wider.
 
@@ -147,6 +148,7 @@ Each cost a test round:
 - **Autocast cancelled every tick**: a driver issuing `stop` each period cancels the autocast. Stop only while the unit has a move order (`CValidatorUnitOrderQueue`, `AbilLink move`, `Find 1`).
 - **Strike faces nowhere**: an arc search faces its effect's target point. With the windup persistent on the caster, the arc has no direction. Put the persistent at `TargetUnit` and the search at `ImpactLocation CasterUnit`.
 - **Unit slides during the windup**: the winding buff needs `SuppressMoving` and `SuppressTurning`, not only `DisableAbils`.
+- **Marker outlives its attacker**: a circle on the ground belongs to the windup, not to the unit, so it stays when the attacker dies, and the player dodges a hit that never comes. Give the windup persistent `PeriodicValidator` CasterNotDead, and close a lobbed shot's marker when the shot is lost.
 - **Marker vanishes early**: a model actor that plays one non-looping clip ends with the clip. Loop `Stand` in an `AnimBracketStart BSD Birth Stand Death` and close the bracket on the strike's search or on `ActorOrphan`.
 - **Effect model never shows**: many impact models have only a `Death` clip. Parent the actor on `ModelAnimationStyleOneShot`, which plays it once and destroys the actor.
 - **Ranged units walk into melee**: `move` on the target follows into contact. Order a move to a point one cell inside range on the line to the target (an offset vector, below).
