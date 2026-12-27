@@ -83,11 +83,11 @@ export async function shotsForZones(blueprintPath: string, zoneIds: readonly str
 }
 
 /**
- * The Zone's pole of inaccessibility, on a half-cell grid: of the points as far from its outline as
- * any, the nearest its bounds' middle, so a long Zone's Shot sits midway along it. For a Zone with
- * no half-cell point inside, its vertices' mean.
+ * A Zone's, or any polygon's, pole of inaccessibility, on a half-cell grid: of the points as far from
+ * its outline as any, the nearest its bounds' middle, so a long Zone's Shot sits midway along it. For
+ * one with no half-cell point inside, its vertices' mean.
  */
-function zonePoint(polygon: readonly Point[]): Point {
+export function zonePoint(polygon: readonly Point[]): Point {
   const xs = polygon.map((point) => point.x);
   const ys = polygon.map((point) => point.y);
   const [left, right, bottom, top] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];

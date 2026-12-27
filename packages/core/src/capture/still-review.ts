@@ -12,9 +12,10 @@
 // The author's choices on the page are kept in the artifact's db; recordStillFeedback writes the
 // rows an agent read from it as feedback.json and feedback.md, which the next round shows. Each
 // Shot gets a verdict: good or needs work with one version, else the best version or no change. A
-// Shot's Marks, rectangles the author drew on its frame with a note each, are recorded with the
-// ground they cover, through the camera of the frame they were drawn on, and a copy of that frame
-// with the Marks drawn in (marks/<shot>.jpg), so the agent sees what was marked as well as where.
+// Shot's Marks, places the author drew round on its frame (a straight or diagonal rectangle, or a
+// shape drawn with the pen) with a note each, are recorded with the ground they cover, through the
+// camera of the frame they were drawn on, and a copy of that frame with the Marks drawn in
+// (marks/<shot>.jpg), so the agent sees what was marked as well as where.
 // What it shares with a Clip Review is review-round.ts's: a Shot is its item kind.
 //
 // Given the previous round, each frame is also scored for how much it changed since that round's
@@ -29,14 +30,14 @@ import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 
-import { frameOutline } from "../edit/paint-region-edit.js";
-import type { Point } from "../terrain/rasterize.js";
+import { frameOutline, goodCorners } from "../edit/paint-region-edit.js";
+import { containsPoint, type Point } from "../terrain/polygon.js";
 import { frameToGround } from "./area-tour.js";
 import { CHANGED, frameChange } from "./frame-change.js";
 import { checkFrames } from "./frame-check.js";
 import { type DbRow, type Feedback, fillRound, lacksByVersion, NO_CHANGE, ONE_VERSION_VERDICTS, openRound, pageVersions, recordRound, type ReviewTarget, type RoundFeedback, type RoundKind, type RoundVersion, verdictsOf } from "./review-round.js";
 import { type CapturedShot, readShotsRecord } from "./shots.js";
-import { missionStillsDir } from "./zone-shots.js";
+import { missionStillsDir, zonePoint } from "./zone-shots.js";
 import { stillReviewPage } from "./still-review-page.js";
 
 /** The widest frame the page gets. */
@@ -88,8 +89,12 @@ export type StillFrame = {
 /** A rectangle on a frame: [left, top, right, bottom], fractions of its width and height from its top-left corner. */
 export type MarkBox = readonly [number, number, number, number];
 
-/** A Mark: a rectangle the author drew on a Shot's frame, the note on it, and the version whose frame it was drawn on. */
-export type ShotMark = { readonly box: MarkBox; readonly note: string; readonly version?: string };
+/**
+ * A Mark: a place the author drew round on a Shot's frame, the note on it, and the version whose frame
+ * it was drawn on. A straight rectangle is its box. A diagonal one, or a shape drawn with the pen, has
+ * its corners, in order round it, as fractions of the frame, and its box is the one round them.
+ */
+export type ShotMark = { readonly box: MarkBox; readonly corners?: readonly Point[]; readonly note: string; readonly version?: string };
 
 export type ShotFeedback = Feedback & { readonly marks?: readonly ShotMark[] };
 
@@ -128,9 +133,12 @@ export type StillReview = {
 export type BuildStillReviewResult = { readonly roundDir: string; readonly review: StillReview; readonly summary: string };
 
 const BoxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
+/** A diagonal or pen-drawn Mark's corners, each a point as its ground's polygon has them. */
+const CornersSchema = z.array(z.object({ x: z.number(), y: z.number() })).min(3);
 const RecordedMarkSchema = z.object({
   mark: z.number().int(),
   box: BoxSchema,
+  corners: CornersSchema.optional(),
   note: z.string(),
   version: z.string().optional(),
   /** The ground the Mark covers, in cells, through its frame's camera on flat ground at the camera target's height. */
@@ -138,7 +146,7 @@ const RecordedMarkSchema = z.object({
   /** Why it has no ground, when it has none. */
   groundProblem: z.string().optional(),
   /** paint_region's frame for the Mark: its capture's shots.json and Shot number there. */
-  frame: z.object({ capture: z.string(), shot: z.number().int(), box: BoxSchema }).optional(),
+  frame: z.object({ capture: z.string(), shot: z.number().int(), box: BoxSchema.optional(), corners: CornersSchema.optional() }).optional(),
 });
 export type RecordedMark = z.infer<typeof RecordedMarkSchema>;
 
@@ -310,12 +318,12 @@ export async function buildStillReview(options: BuildStillReviewOptions): Promis
   return { roundDir, review, summary };
 }
 
-/** The previous round's feedback on a Shot as the page shows it: each Mark's box, note and version. */
+/** The previous round's feedback on a Shot as the page shows it: each Mark's box, corners, note and version. */
 const shotFeedback = ({ verdict, tags, note, marks }: Feedback & ShotExtra): ShotFeedback => ({
   verdict,
   tags,
   note,
-  ...(marks?.length ? { marks: marks.map(({ box, note: said, version }) => ({ box, note: said, ...(version !== undefined ? { version } : {}) })) } : {}),
+  ...(marks?.length ? { marks: marks.map(({ box, corners, note: said, version }) => ({ box, ...(corners ? { corners } : {}), note: said, ...(version !== undefined ? { version } : {}) })) } : {}),
 });
 
 /** A Blueprint's mapSize, if it has one. */
@@ -384,10 +392,29 @@ function summarise(review: Pick<StillReview, "set" | "round" | "shots" | "proble
 /** A row the agent read from the page's db: its document path and body. */
 export type StillDbRow = DbRow;
 
-const MarksRowSchema = z.object({ marks: z.array(z.object({ box: BoxSchema, note: z.string().default(""), version: z.string().optional() }).passthrough()).default([]) }).passthrough();
+const MarksRowSchema = z.object({ marks: z.array(z.object({ box: BoxSchema, corners: CornersSchema.optional(), note: z.string().default(""), version: z.string().optional() }).passthrough()).default([]) }).passthrough();
 
 /** Whether a box is [left, top, right, bottom] inside the frame, with right past left and bottom below top. */
 const goodBox = ([left, top, right, bottom]: MarkBox): boolean => right > left && bottom > top && [left, top, right, bottom].every((value) => value >= 0 && value <= 1);
+
+/** The box round a Mark's corners. */
+const boxRound = (corners: readonly Point[]): MarkBox => {
+  const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+
+/** The middle of a shape by its area, which for a rectangle is where its diagonals meet. */
+const centroid = (corners: readonly Point[]): Point => {
+  let [area, x, y] = [0, 0, 0];
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length]!;
+    const cross = a.x * b.y - b.x * a.y;
+    area += cross;
+    x += (a.x + b.x) * cross;
+    y += (a.y + b.y) * cross;
+  });
+  return { x: x / (3 * area), y: y / (3 * area) };
+};
 
 /**
  * Writes the author's feedback for a round, from the page's db rows: shots/<n> { verdict, tags,
@@ -401,8 +428,9 @@ export async function recordStillFeedback(roundDir: string, rows: readonly Still
     extra: async (data, item, review, row) => {
       const parsed = MarksRowSchema.safeParse(data);
       if (!parsed.success) throw new Error(`Row ${row} isn't a Shot's feedback: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
-      const marks: ShotMark[] = parsed.data.marks.map(({ box, note: said, version }) => ({ box, note: said, ...(version !== undefined ? { version } : {}) }));
+      const marks: ShotMark[] = parsed.data.marks.map(({ box, corners, note: said, version }) => ({ box: corners ? boxRound(corners) : box, ...(corners ? { corners } : {}), note: said, ...(version !== undefined ? { version } : {}) }));
       marks.forEach((mark, i) => {
+        if (mark.corners && !goodCorners(mark.corners)) throw new Error(`Row ${row}: mark ${i + 1}'s corners ${mark.corners.map(({ x, y }) => `(${x}, ${y})`).join(", ")} aren't a shape's corners in order round it, each as fractions of the frame (0..1), with sides that don't cross`);
         if (!goodBox(mark.box)) throw new Error(`Row ${row}: mark ${i + 1}'s box [${mark.box.join(", ")}] isn't [left, top, right, bottom] fractions of the frame (0..1), with right past left and bottom below top`);
         if (mark.version !== undefined && !review.versions.some((version) => version.label === mark.version)) throw new Error(`Row ${row}: mark ${i + 1} was drawn on version ${mark.version}, which round ${review.round} doesn't have`);
       });
@@ -416,9 +444,10 @@ export async function recordStillFeedback(roundDir: string, rows: readonly Still
       ...(entry.marks ?? []).map((mark) => {
         const said = mark.note ? `"${mark.note}"` : "no note";
         const on = mark.version ? ` (drawn on ${mark.version})` : "";
+        const place = mark.corners ? `corners: [${mark.corners.map(({ x, y }) => `{ x: ${x}, y: ${y} }`).join(", ")}]` : `box: [${mark.box.join(", ")}]`;
         const where = mark.ground
-          ? `around cell (${mark.ground.centre.x}, ${mark.ground.centre.y}), outline ${mark.ground.polygon.map(({ x, y }) => `(${x}, ${y})`).join(", ")}; paint_region frame { capture: "${mark.frame!.capture}", shot: ${mark.frame!.shot}, box: [${mark.box.join(", ")}] }`
-          : `box [${mark.box.join(", ")}] on the frame; no ground: ${mark.groundProblem}`;
+          ? `around cell (${mark.ground.centre.x}, ${mark.ground.centre.y}), outline ${mark.ground.polygon.map(({ x, y }) => `(${x}, ${y})`).join(", ")}; paint_region frame { capture: "${mark.frame!.capture}", shot: ${mark.frame!.shot}, ${place} }`
+          : `${place.replace(":", "")} on the frame; no ground: ${mark.groundProblem}`;
         return `  - Mark ${mark.mark}${on}: ${said}${/[.!?]$/.test(mark.note) ? "" : "."} ${where}`;
       }),
     ],
@@ -470,8 +499,11 @@ async function recordMarks(roundDir: string, review: StillReview, shot: StillRev
   const round = (value: number) => Math.round(value * 10) / 10;
   const recorded: RecordedMark[] = [];
   for (const [i, mark] of marks.entries()) {
-    const box = mark.box.map((value) => Math.round(value * 10000) / 10000) as unknown as [number, number, number, number];
-    const base = { mark: i + 1, box, note: mark.note, ...(mark.version !== undefined ? { version: mark.version } : {}) };
+    const fraction = (value: number) => Math.round(value * 10000) / 10000;
+    const box = mark.box.map(fraction) as unknown as [number, number, number, number];
+    const corners = mark.corners?.map(({ x, y }) => ({ x: fraction(x), y: fraction(y) }));
+    const place = corners ? { corners } : { box };
+    const base = { mark: i + 1, box, ...(corners ? { corners } : {}), note: mark.note, ...(mark.version !== undefined ? { version: mark.version } : {}) };
     const entry = frameFor(mark.version);
     const camera = entry ? await cameraOf(entry) : `no version has a frame of ${named(shot)}`;
     if (typeof camera === "string") {
@@ -479,13 +511,15 @@ async function recordMarks(roundDir: string, review: StillReview, shot: StillRev
       continue;
     }
     try {
-      const outline = frameOutline(camera.captured, { box }, clip);
-      if ("zone" in outline) throw new Error("a frame box gave a Zone");
-      const centre = frameToGround(camera.captured.camera, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+      const outline = frameOutline(camera.captured, place, clip);
+      if ("zone" in outline) throw new Error("a place on a frame gave a Zone");
+      const middle = corners ? centroid(corners) : { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 };
+      // A bent shape's middle can fall outside it: then the point of its ground farthest from its outline.
+      const centre = corners && !containsPoint(corners, middle) ? zonePoint(outline.polygon) : frameToGround(camera.captured.camera, middle.x, middle.y);
       recorded.push({
         ...base,
         ground: { polygon: outline.polygon.map(({ x, y }: Point) => ({ x, y })), centre: { x: round(centre.x), y: round(centre.y) } },
-        frame: { capture: camera.file, shot: camera.captured.shot, box },
+        frame: { capture: camera.file, shot: camera.captured.shot, ...place },
       });
     } catch (error) {
       recorded.push({ ...base, groundProblem: (error as Error).message });
@@ -499,15 +533,20 @@ async function recordMarks(roundDir: string, review: StillReview, shot: StillRev
   return { marks: recorded, marked };
 }
 
-/** A copy of a frame with its Marks drawn in, each a numbered rectangle. */
+/** A copy of a frame with its Marks drawn in, each a numbered outline: the number in a straight one's top-left corner, or under the top corner of a diagonal or pen-drawn one. */
 async function drawMarks(frameFile: string, marks: readonly RecordedMark[], out: string): Promise<void> {
   const { width = 1600, height = 900 } = await sharp(frameFile).metadata();
   const stroke = Math.max(2, Math.round(width / 400));
   const size = Math.max(14, Math.round(width / 45));
-  const shapes = marks.map(({ mark, box: [left, top, right, bottom] }) => {
-    const [x, y, w, h] = [left * width, top * height, (right - left) * width, (bottom - top) * height];
+  const shapes = marks.map(({ mark, box: [left, top, right, bottom], corners }) => {
+    const outline = corners ?? [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+    const points = outline.map((corner) => `${corner.x * width},${corner.y * height}`).join(" ");
+    const apex = outline.reduce((highest, corner) => (corner.y < highest.y ? corner : highest));
+    // Kept on the frame, where the top corner is near its side.
+    const x = corners ? Math.min(width - size * 1.4, Math.max(0, apex.x * width - size * 0.7)) : left * width;
+    const y = top * height;
     const label = `<rect x="${x}" y="${y}" width="${size * 1.4}" height="${size * 1.3}" fill="#ffd400"/><text x="${x + size * 0.7}" y="${y + size}" font-family="sans-serif" font-weight="700" font-size="${size}" text-anchor="middle" fill="#111">${mark}</text>`;
-    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#111" stroke-width="${stroke * 2.5}"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#ffd400" stroke-width="${stroke}"/>${label}`;
+    return `<polygon points="${points}" fill="none" stroke="#111" stroke-width="${stroke * 2.5}"/><polygon points="${points}" fill="none" stroke="#ffd400" stroke-width="${stroke}"/>${label}`;
   });
   const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes.join("")}</svg>`);
   await sharp(frameFile).composite([{ input: svg }]).jpeg({ quality: 88 }).toFile(out);

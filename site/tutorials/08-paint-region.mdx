@@ -58,7 +58,7 @@ For your note I'd add a Paint Region over the part of the flats Shot it names: T
 
 <Objective id="region" title="Mark the place and write the region">
 
-The change is the next version, `rubble`, on its own branch from `washes-2`'s: `still/ground-r3-rubble`. Claude writes the region with [`paint_region`](/tools/paint_region/). Its outline here is a box on the flats Shot's frame, as fractions of the frame from its top-left corner: `[left, top, right, bottom]`. The review page has no drawing tool, so Claude reads the place from your note and the frame, and tells you the box in words before it writes.
+The change is the next version, `rubble`, on its own branch from `washes-2`'s: `still/ground-r3-rubble`. Claude writes the region with [`paint_region`](/tools/paint_region/). Its outline here is a box on the flats Shot's frame, as fractions of the frame from its top-left corner: `[left, top, right, bottom]`. This note has no Mark, so Claude reads the place from your note and the frame, and tells you the box in words before it writes. Had you marked the place on the page, Claude would pass the Mark's own `frame` instead: its `box`, or the `corners` of a diagonal or pen-drawn one, so the region follows the shape you drew.
 
 <Claude>
 On the flats frame I'll take the left 40% of the lower half: from the left edge to 0.4 across, from halfway down to the bottom. Every version frames that Shot through the same camera, so I'll use `before`'s capture.

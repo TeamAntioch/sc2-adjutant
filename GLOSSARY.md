@@ -213,7 +213,7 @@ One page of a Still Review or a Clip Review: every item of its set (a Shot or a 
 _Avoid_: Review page, pass, iteration
 
 **Mark**:
-A rectangle the author draws on a Still Review frame, with a note on what to do there ("move this so it hugs the cliff"). It is kept as fractions of the frame, so it sits on every version's frame of its Shot alike, and recorded with the ground it covers, in cells, through that Shot's camera on flat ground. It is not a Paint Region, though a Mark about a texture often becomes one, nor an Anchor, a named entity on the map.
+A place the author draws round on a Still Review frame, with a straight rectangle, a diagonal one (turned to any angle, to follow what runs across the frame) or the pen (a shape of any corners), and a note on what to do there ("move this so it hugs the cliff"). It is kept as fractions of the frame, so it sits on every version's frame of its Shot alike, and recorded with the ground it covers, in cells, through that Shot's camera on flat ground. It is not a Paint Region, though a Mark about a texture often becomes one, nor an Anchor, a named entity on the map.
 _Avoid_: Annotation, pin, region (for a Mark)
 
 **Capture Tour**:

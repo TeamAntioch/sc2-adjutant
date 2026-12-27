@@ -175,7 +175,7 @@ export function registerBlueprintTools(server: McpServer, ctx: CallContext): voi
       title: "Write a Paint Region",
       annotations: DESTRUCTIVE,
       description:
-        "Adds a Paint Region to a Mission's Blueprint, or edits one (ADR-0028): a polygon whose texture mix overrides its Zones' palette inside it, feathered at its edge. Its outline comes from one of: zone, a Zone's polygon (the region follows the Zone); rect, a rectangle of cells; or frame, a box on a Still Review frame from capture_shots, turned into cells through that Shot's camera in shots.json on flat ground at the camera target's height, and clipped to the map. Each mix entry gives a texture a blend weight (that fraction of its layer in every cell), an area share (patches over about that fraction of the region), or nothing (it takes what the others leave; at most one). Weights and shares together are at most 1. Editing an existing region, leave out what stays: its outline, mix, falloff or levels. The mix is checked before anything is saved: each texture must be in the texture set of every cell the region paints (beside Kept ground, the set the Map Package has the cells' blocks on). Compile, then texture_usage measures each region's textures as painted beside what it asked.",
+        "Adds a Paint Region to a Mission's Blueprint, or edits one (ADR-0028): a polygon whose texture mix overrides its Zones' palette inside it, feathered at its edge. Its outline comes from one of: zone, a Zone's polygon (the region follows the Zone); rect, a rectangle of cells; or frame, a box or a shape on a Still Review frame from capture_shots, turned into cells through that Shot's camera in shots.json on flat ground at the camera target's height, and clipped to the map. Each mix entry gives a texture a blend weight (that fraction of its layer in every cell), an area share (patches over about that fraction of the region), or nothing (it takes what the others leave; at most one). Weights and shares together are at most 1. Editing an existing region, leave out what stays: its outline, mix, falloff or levels. The mix is checked before anything is saved: each texture must be in the texture set of every cell the region paints (beside Kept ground, the set the Map Package has the cells' blocks on). Compile, then texture_usage measures each region's textures as painted beside what it asked.",
       inputSchema: {
         mission: MissionSchema,
         id: z.string().min(1).describe("The Paint Region's id: a new one adds it"),
@@ -185,11 +185,16 @@ export function registerBlueprintTools(server: McpServer, ctx: CallContext): voi
           .object({
             capture: z.string().min(1).describe("The capture: its name (its folder in the Mission's output/shots), or the path of its shots.json from the Mission's folder"),
             shot: z.union([z.number().int().min(1), z.string().min(1)]).describe("The Shot: its number, or its label"),
-            box: box("[left, top, right, bottom] on the frame, as fractions of its width and height from its top-left corner (0..1)"),
+            box: box("[left, top, right, bottom] on the frame, as fractions of its width and height from its top-left corner (0..1)").optional(),
+            corners: z
+              .array(z.object({ x: z.number().finite(), y: z.number().finite() }).strict())
+              .min(3)
+              .optional()
+              .describe("In place of box, a shape: its corners in order round it, three or more, in the same fractions, as a diagonal or pen-drawn Mark's frame has them"),
           })
           .strict()
           .optional()
-          .describe("Outline: a box marked on a Still Review frame"),
+          .describe("Outline: a place marked on a Still Review frame, as its box or its corners"),
         mix: z
           .array(
             z
