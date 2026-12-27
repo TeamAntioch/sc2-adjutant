@@ -63,11 +63,11 @@ Two settings outside the maps have stopped both from opening. Fix them in the fi
 
 ## When the game stays on its login screen
 
-Now and then a Test Document game stops at Battle.net's login instead of loading the map, and the capture ends with `the tour never started` and 0 frames. It happened twice in about 660 game launches, on 2026-12-23 and 2026-12-27, and the next launch loaded its map both times.
+Now and then a Test Document game stops at Battle.net's login instead of loading the map. It happened twice in about 660 game launches, on 2026-12-23 and 2026-12-27, and the next launch loaded its map both times.
 
 - **What happens.** The game opens Battle.net's sign-in page (`us.account.battle.net/login`) in its own browser, `Support/BlizzardBrowser`. On macOS 27.2 that browser's helper crashes as it draws the page (a segmentation fault in `glReadPixels`, in Apple's OpenGL layer). The game starts the browser again every few seconds, so the page never shows. Why Battle.net asks for a sign-in on those launches isn't known.
 - **How to tell.** New files in `/Applications/StarCraft II/Support/BlizzardBrowser/logs/` from the time of the game: a launch that loads its map writes none. `/Library/Logs/DiagnosticReports/` has `BlizzardBrowser Helper-*.ips` from the same minutes, the game has a `Graphics.txt` log but no `Text.txt`, and its window stays the size of the display (`the game window is 1728, 1117`).
-- **What to do.** Run the capture again. Pressing Space, or bringing the game forward, doesn't help.
+- **What a capture does.** Until the first Stop it looks once a second for a `BlizzardBrowser` process that started after its game. When it sees one it ends the game, closes the map and starts again from a fresh copy, once: `Battle.net asked the game to sign in, so it never loaded the map; trying once more with a new game`. A second time in a row the capture fails and says to sign in through the Battle.net app. A capture with `attach` doesn't look, as the game is the author's. Pressing Space, or bringing the game forward, doesn't help.
 
 ## Driving the Editor
 

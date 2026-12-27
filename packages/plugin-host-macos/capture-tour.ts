@@ -30,7 +30,7 @@ import { promisify } from "node:util";
 import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame, type TourWorld, VIDEO_STOPS_FILE, watchTour } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { FOCUS_GUARD_SWIFT, type FocusGuard, returningFocus, startFocusGuard } from "./focus.ts";
-import { macSystem } from "./games.ts";
+import { askedToSignIn, macSystem } from "./games.ts";
 
 const run = promisify(execFile);
 const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -804,10 +804,38 @@ type MacWorldParts = {
   readonly shrinking: Map<string, Promise<unknown>>;
   /** The recording once poll() starts it, for captureTour to stop. */
   readonly live: { recording?: Recording | undefined };
+  /** Whether the game has stopped to ask for a Battle.net sign-in; without it, the watch doesn't look. */
+  readonly signIn?: () => Promise<boolean>;
   /** Stops keeping the game from the front, for the keys that need it there. */
   readonly stopGuard?: () => void;
   readonly log: (line: string) => void;
 };
+
+/**
+ * The game opened Battle.net's sign-in page instead of the map. On macOS 27.2 its browser crashes on
+ * that page over and over, so nobody can sign in there and the map never loads (2026-12-23, 2026-12-27).
+ */
+export class SignInAsked extends Error {
+  constructor() {
+    super("Battle.net asked the game to sign in, so it never loaded the map");
+  }
+}
+
+/** Runs a tour, and once more from the start when the game asked to sign in: the next game has loaded its map each time. */
+export async function retryingSignIn<T>(attempt: () => Promise<T>, log: (line: string) => void): Promise<T> {
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!(error instanceof SignInAsked)) throw error;
+    log(`${error.message}; trying once more with a new game`);
+  }
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!(error instanceof SignInAsked)) throw error;
+    throw new Error(`${error.message}, twice in a row. Start StarCraft II from the Battle.net app and sign in, then capture again.`);
+  }
+}
 
 /**
  * The watch's world on the Mac: the game's processes, the bank on disk, `screencapture` of the game
@@ -818,7 +846,10 @@ type MacWorldParts = {
  * recording leaves (STILL_WINDOW), tried once a second up to STILL_RESIZE_TRIES times.
  */
 export function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
-  const { bankFile, crop, gameUp, shrinking, live, stopGuard, log } = parts;
+  const { bankFile, crop, gameUp, shrinking, live, signIn, stopGuard, log } = parts;
+  // Looked for once a second until the first Stop, which only a loaded map announces.
+  let loading = signIn !== undefined;
+  let lastSignIn = 0;
   let lastResize = 0;
   let resizeTries = 0;
   let recordTries = 0;
@@ -827,6 +858,10 @@ export function macWorld(request: CaptureTourRequest, context: HostContext, part
   let loggedPixels = false;
   let warnedNoWindow = false;
   const poll = async (): Promise<void> => {
+    if (loading && Date.now() - lastSignIn >= 1000) {
+      lastSignIn = Date.now();
+      if (await signIn?.().catch(() => false)) throw new SignInAsked();
+    }
     if (live.recording?.failed()) {
       live.recording = undefined;
       if (recordTries >= RECORD_TRIES) log(`no video: the recorder failed ${recordTries} times`);
@@ -866,6 +901,7 @@ export function macWorld(request: CaptureTourRequest, context: HostContext, part
     },
     // Captured losslessly, then cropped, scaled and encoded as JPEG once, while the watch goes on.
     capture: async (frame) => {
+      loading = false;
       const window = await gameWindow();
       if (!window) {
         if (!warnedNoWindow) log(`${path.basename(frame)}: no game window to capture`);
@@ -927,7 +963,12 @@ export function macWorld(request: CaptureTourRequest, context: HostContext, part
   };
 }
 
-export async function captureTour(request: CaptureTourRequest, context: HostContext): Promise<CaptureTourResult> {
+/** Films the map, trying once more when the game stops at Battle.net's sign-in page. */
+export const captureTour = (request: CaptureTourRequest, context: HostContext): Promise<CaptureTourResult> =>
+  retryingSignIn(() => captureOnce(request, context), request.log ?? (() => undefined));
+
+/** One try: opens the map, starts its game, watches the tour, then ends the game and closes the map, however it went. */
+async function captureOnce(request: CaptureTourRequest, context: HostContext): Promise<CaptureTourResult> {
   const log = request.log ?? (() => undefined);
   // Checked at every wait and stop: a cancelled tour stops there and cleans up in the finally below.
   const signal = request.signal;
@@ -967,6 +1008,10 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
   // The game this capture starts, once it appears: the only one it asks about or quits. Attaching, the author's game is watched and left alone.
   const own = ownedGame(macSystem, request.onGameStarted);
   const gameUp = request.attach ? gameRunning : () => own.running();
+  const signIn = async (): Promise<boolean> => {
+    const game = own.game();
+    return game !== undefined && askedToSignIn(game);
+  };
   // Each frame's crop, by the frame: a late frame is deleted once its crop is done.
   const shrinking = new Map<string, Promise<unknown>>();
   // Attached to a game already running, the bank may still hold an earlier run's last stop (-1);
@@ -1057,7 +1102,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
 
-    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, stopGuard: () => guard?.stop(), log }));
+    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, ...(request.attach ? {} : { signIn }), stopGuard: () => guard?.stop(), log }));
   } finally {
     // Whatever went wrong recording, the rest still runs: the shrinks, quitting the game, closing the map.
     await finishRecording(live, request.outputDir, log);

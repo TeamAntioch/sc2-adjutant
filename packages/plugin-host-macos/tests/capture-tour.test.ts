@@ -7,7 +7,7 @@ import path from "node:path";
 import type { CaptureTourRequest, HostContext } from "@team-antioch/sc2-adjutant/plugin-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { finishRecording, macWorld } from "../capture-tour.ts";
+import { finishRecording, macWorld, retryingSignIn, SignInAsked } from "../capture-tour.ts";
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -32,6 +32,47 @@ describe("the Mac's TourWorld", () => {
     cropped();
     await Promise.all(shrinking.values());
     expect(existsSync(frame)).toBe(false);
+  });
+});
+
+describe("a game that asks for a Battle.net sign-in", () => {
+  const worldAsking = (signIn?: () => Promise<boolean>) =>
+    macWorld({ outputDir: tmpdir() } as CaptureTourRequest, {} as HostContext, { bankFile: "", crop: "crop", gameUp: async () => true, shrinking: new Map(), live: {}, ...(signIn ? { signIn } : {}), log: () => undefined });
+
+  it("ends the watch while the map is still loading", async () => {
+    await expect(worldAsking(async () => true).poll!()).rejects.toThrow(SignInAsked);
+  });
+
+  it("tries once more with a new game, and keeps that result", async () => {
+    const log: string[] = [];
+    let tries = 0;
+    const result = await retryingSignIn(async () => {
+      if (++tries === 1) throw new SignInAsked();
+      return "filmed";
+    }, (line) => log.push(line));
+    expect(result).toBe("filmed");
+    expect(tries).toBe(2);
+    expect(log).toEqual(["Battle.net asked the game to sign in, so it never loaded the map; trying once more with a new game"]);
+  });
+
+  it("gives up after the second time, saying what to do", async () => {
+    let tries = 0;
+    const attempt = async () => {
+      tries++;
+      throw new SignInAsked();
+    };
+    await expect(retryingSignIn(attempt, () => undefined)).rejects.toThrow(/twice in a row.*sign in, then capture again/);
+    expect(tries).toBe(2);
+  });
+
+  it("doesn't retry any other failure", async () => {
+    let tries = 0;
+    const attempt = async () => {
+      tries++;
+      throw new Error("the game never started");
+    };
+    await expect(retryingSignIn(attempt, () => undefined)).rejects.toThrow("the game never started");
+    expect(tries).toBe(1);
   });
 });
 
