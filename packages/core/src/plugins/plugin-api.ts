@@ -707,9 +707,9 @@ export type HostCapabilities = {
   /** Every running StarCraft II game, so the Editor Broker can tell the one a job started from any other. */
   readonly "game.list": (request: Record<string, never>, context: HostContext) => Promise<GameProcess[]>;
   /**
-   * Quits this game and no other: the quit key and its Yes (Mac: Cmd+Option+Q; Windows: close the
-   * window), so the game writes its logs, then ends the process only if it hasn't exited within a
-   * timeout. Resolves "gone" without touching anything when no process matches both the pid and
+   * Quits this game and no other. Windows closes its window and answers Yes, so the game writes its
+   * logs, then ends the process only if it hasn't exited within a timeout; the Mac ends it at once,
+   * since its quit needs the author's focus. Resolves "gone" without touching anything when no process matches both the pid and
    * the start time (it exited, or its pid was reused), else how it ended, which it also logs.
    */
   readonly "game.quit": (request: { readonly game: GameProcess; readonly log?: (line: string) => void }, context: HostContext) => Promise<"closed" | "killed" | "gone">;

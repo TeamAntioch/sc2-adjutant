@@ -5,9 +5,13 @@
 // without saving. Only documents under <cacheDir>/capture/maps/ are ever closed or discarded.
 //
 // Mac facts it relies on (docs/reference/game-testing.md has more):
-// - The Editor has to come forward for a moment to open its menu; macOS refuses that while someone
-//   is using another app. Then this posts a notification and, for up to 15 minutes, tries again
-//   every 30 seconds (it gets through once they pause) while waiting for their click.
+// - Test Document is pressed on the Terrain window's toolbar, which works in the background. The
+//   menus don't: the Editor has to come forward for a moment, for File > Close and when the press
+//   didn't start the game. macOS refuses that while someone is using another app. Then this posts
+//   a notification and, for up to 15 minutes, tries again every 30 seconds (it gets through once
+//   they pause) while waiting for their click.
+// - The Editor comes forward by itself as it opens a map, and the game several times as it loads;
+//   focus.ts gives the front back to the author's app.
 // - With the Editor's Test Document window mode set to Windowed, the game can sit behind other
 //   windows (`screencapture -l` reads a covered window), but not minimized; a locked or sleeping
 //   screen hides every window from Accessibility, so the display is kept awake.
@@ -25,6 +29,7 @@ import { promisify } from "node:util";
 
 import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, type GameProcess, type HostContext, ownedGame, quitForeignGames, quitOwnedGame, refuseForeignGame, type TourWorld, VIDEO_STOPS_FILE, watchTour } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
+import { FOCUS_GUARD_SWIFT, type FocusGuard, returningFocus, startFocusGuard } from "./focus.ts";
 import { macSystem } from "./games.ts";
 
 const run = promisify(execFile);
@@ -138,6 +143,39 @@ on run argv
   error "could not make the capture copy active (still loading, or no window shows it)"
 end run`;
 
+/**
+ * Presses Test Document on the toolbar of the Terrain window whose title contains argv[1], trying
+ * for argv[2] seconds while the map loads. A press through Accessibility needs neither the Editor in
+ * front nor the window restored, unlike the menu bar, which only the frontmost app has.
+ */
+const PRESS_TEST = `
+on run argv
+  set fragment to item 1 of argv
+  tell application "System Events" to tell process "${EDITOR}"
+    repeat ((item 2 of argv) as integer) times
+      set loading to false
+      set target to missing value
+      repeat with w in windows
+        try
+          set n to name of w
+          if n starts with "Activity - " then set loading to true
+          if n starts with "Terrain - " and n contains fragment then set target to contents of w
+        end try
+      end repeat
+      if not loading and target is not missing value then
+        repeat with b in buttons of toolbar 1 of target
+          if description of b starts with "Test Document" then
+            click b
+            return "pressed"
+          end if
+        end repeat
+      end if
+      delay 1
+    end repeat
+  end tell
+  error "no Terrain window for the capture copy has a Test Document button"
+end run`;
+
 /** Dismisses script-error and OK dialogs; says whether a window still shows a capture copy. */
 const CLOSE_PREPARE = `
 on run argv
@@ -214,6 +252,15 @@ export const STILL_WINDOW = { width: 1600, height: 928 } as const;
 /** How many times, a second apart, a still capture tries to resize the game window before shooting at whatever size it has. */
 const STILL_RESIZE_TRIES = 30;
 
+/** How long a Test Document pressed in the background may take to start the game before the menu is used, in seconds. */
+const PRESS_SECONDS = 30;
+
+/** How long the Editor may keep the front to close a map, in seconds: MENU_CLICK clicks about 1.2 s after bringing it forward. */
+const CLOSE_HOLD_SECONDS = 2;
+
+/** How long after it starts the game is kept from holding the front, in seconds: it comes forward several times while it loads. */
+const GUARD_SECONDS = 45;
+
 /** How many times a recorder that exits before its first frame is started again in one tour. */
 const RECORD_TRIES = 3;
 
@@ -228,10 +275,13 @@ const RESIZE_GAME = `on run argv
   end tell
 end run`;
 
+/** Brings the game forward and presses Space, only if it did come forward: the key goes to whatever is in front. */
 const PRESS_SPACE = `
-tell application "System Events" to tell process "SC2" to set value of attribute "AXFrontmost" to true
-delay 0.3
-tell application "System Events" to key code 49`;
+tell application "System Events"
+  set frontmost of process "SC2" to true
+  delay 0.3
+  if frontmost of process "SC2" then key code 49
+end tell`;
 
 /**
  * dialog <owner> <must-contain> <button-text>: finds an untitled dialog window of <owner>, reads it
@@ -274,12 +324,14 @@ for info in infos {
   // Vision boxes are normalised with a bottom-left origin.
   let p = CGPoint(x: b["X"]! + btn.boundingBox.midX * w, y: b["Y"]! + (1 - btn.boundingBox.midY) * h)
   let source = CGEventSource(stateID: .hidSystemState)
+  let pointer = CGEvent(source: nil)?.location
   for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
     let e = CGEvent(mouseEventSource: source, mouseType: t, mouseCursorPosition: p, mouseButton: .left)
     e?.setIntegerValueField(.mouseEventClickState, value: 1)
     e?.post(tap: .cghidEventTap)
     usleep(150_000)
   }
+  if let pointer { CGWarpMouseCursorPosition(pointer) }
   print("CLICKED \\(buttonText) in \\(id)")
   exit(0)
 }
@@ -620,7 +672,7 @@ export async function gameRunning(): Promise<boolean> {
 /** Every running game, with its start time. */
 export const listGames = (): Promise<GameProcess[]> => macSystem.list();
 
-/** Quits this game and no other, gracefully, killing it only after a timeout (games.ts). */
+/** Ends this game and no other (games.ts says why not by its own quit). */
 export const quitGame = (request: { readonly game: GameProcess; readonly log?: (line: string) => void }): Promise<"closed" | "killed" | "gone"> =>
   quitOwnedGame(request.game, macSystem, request.log ?? (() => undefined));
 
@@ -641,18 +693,29 @@ async function mapOpen(mapPath: string): Promise<boolean> {
 
 async function closeMap(context: HostContext, mapPath: string, log: (line: string) => void): Promise<void> {
   const dialog = await swiftTool(context, "dialog", DIALOG_SWIFT);
+  const guardBin = await swiftTool(context, "focus-guard", FOCUS_GUARD_SWIFT);
   for (let attempt = 0; attempt < 5; attempt++) {
     if (!(await mapOpen(mapPath))) return;
     const fragment = captureFragment(mapPath);
     if ((await quietly(CLOSE_PREPARE, [fragment])).trim() === "open") {
+      // Only the menu closes just this document, and it needs the Editor in front for a moment. Never
+      // the window's close button, though it works in the background: it quit the whole Editor
+      // (2026-12-27), and with it whatever maps the author had open.
+      // The guard gives the front back, not returningFocus: System Events answers nothing until the
+      // Editor has closed the map, which kept the Editor in front for 4 s (2026-12-27). It runs on
+      // a little, since the Editor can come forward again once the map has closed.
+      const guard = startFocusGuard(guardBin, 120, () => undefined, CLOSE_HOLD_SECONDS);
       await quietly(MENU_CLICK, [fragment, "File", "Close", "90"]);
       await sleep(1.5);
       await quietly(ANSWER_SAVE, [fragment]);
+      await sleep(1);
+      guard.stop();
     }
     await sleep(2);
+    if (!(await mapOpen(mapPath))) return;
     // The prompt read by OCR, where a long path can wrap: the capture folder is enough there, since
     // only capture copies are ever in it.
-    await run(dialog, [EDITOR, `${CAPTURE_MAPS_FOLDER}/`, "Don't Save"]).catch(() => undefined);
+    await returningFocus(() => run(dialog, [EDITOR, `${CAPTURE_MAPS_FOLDER}/`, "Don't Save"]).catch(() => undefined));
     await sleep(2);
   }
   if (await mapOpen(mapPath)) log(`WARNING: ${path.basename(mapPath)} is still open in the Editor`);
@@ -702,6 +765,8 @@ type MacWorldParts = {
   readonly shrinking: Map<string, Promise<unknown>>;
   /** The recording once poll() starts it, for captureTour to stop. */
   readonly live: { recording?: Recording | undefined };
+  /** Stops keeping the game from the front, for the keys that need it there. */
+  readonly stopGuard?: () => void;
   readonly log: (line: string) => void;
 };
 
@@ -714,7 +779,7 @@ type MacWorldParts = {
  * recording leaves (STILL_WINDOW), tried once a second up to STILL_RESIZE_TRIES times.
  */
 export function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
-  const { bankFile, crop, gameUp, shrinking, live, log } = parts;
+  const { bankFile, crop, gameUp, shrinking, live, stopGuard, log } = parts;
   let lastResize = 0;
   let resizeTries = 0;
   let recordTries = 0;
@@ -805,8 +870,11 @@ export function macWorld(request: CaptureTourRequest, context: HostContext, part
         cropped.then(() => rm(frame, { force: true })).catch((error: unknown) => log(`couldn't delete late frame ${path.basename(frame)}: ${(error as Error).message}`)),
       );
     },
+    // The game ignores keys sent to it in the background. The guard would take the front back
+    // before the key, which would then land in the author's app, so it stops first.
     pressSpace: async () => {
-      await quietly(PRESS_SPACE);
+      stopGuard?.();
+      await returningFocus(() => quietly(PRESS_SPACE));
     },
     record: (line) => appendFile(path.join(request.outputDir, "stops.txt"), line),
     wait: async (seconds) => {
@@ -846,12 +914,14 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
   const crop = await swiftTool(context, "crop", CROP_SWIFT);
   // Compiled now, not in the watch loop, where a first build takes several seconds.
   if (request.video) await swiftTool(context, "record", RECORD_SWIFT);
+  const guardBin = await swiftTool(context, "focus-guard", FOCUS_GUARD_SWIFT);
   const bankFile = path.join(BANKS, `${request.bank}.SC2Bank`);
   await mkdir(request.outputDir, { recursive: true });
   // Keep the display awake for the whole run: a sleeping or locked screen stops every capture.
   await run("caffeinate", ["-u", "-t", "2"]).catch(() => undefined);
   const awake = spawn("caffeinate", ["-d", "-w", String(process.pid)], { stdio: "ignore" });
   let restoredTerrain = false;
+  let guard: FocusGuard | undefined;
   // Set once this run may have opened the map or started the game; whatever ends the run then
   // quits the game and closes the map.
   let touchedEditor = false;
@@ -885,6 +955,8 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
       touchedEditor = true;
       // By the folder, not its ComponentList.SC2Components: opened by its component list, the copy's
       // Test Document game runs without the tour's script (a black world, no stop ever announced).
+      // The Editor comes forward by itself as it opens a map, even with -g, so the guard starts first.
+      guard = startFocusGuard(guardBin, 1200, log);
       await run("open", ["-g", "-a", context.requirePath("editorPath"), mapPath]);
       const opened = await waitFor(300, 2, () => mapOpen(mapPath));
       stopIfCancelled();
@@ -894,15 +966,28 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
       await waitFor(600, 2, async () => !(await quietly(AX_WINDOWS)).includes("Activity - "));
       stopIfCancelled();
       await sleep(2);
-      const clicked = await osascript(MENU_CLICK, [captureFragment(mapPath), "File", "Test Document", "15"]).catch(() => "");
-      if (clicked.includes("clicked")) log("Test Document clicked");
-      restoredTerrain = clicked.includes("restored");
-      const started = await waitFor(30, 2, gameUp);
+      // A press that works starts the game within about a second; one soon after the map opened can do
+      // nothing (6 s after, 2026-12-27). It isn't pressed twice: the one time it was, the Editor hung
+      // for good in the File > Close that followed.
+      let compileErrors = false;
+      const pressed = (await osascript(PRESS_TEST, [captureFragment(mapPath), "15"]).catch(() => "")).includes("pressed");
+      if (pressed) log("Test Document pressed (in the background)");
+      let started = pressed && (await waitFor(PRESS_SECONDS, 1, gameUp));
       stopIfCancelled();
+      if (!started) compileErrors = (await windowList(EDITOR)).includes("Script Compile Errors");
+      if (!started && !compileErrors) {
+        log("Test Document's button didn't start the game; using the menu (takes focus)");
+        // The menu needs the Editor in front, and the author may be asked to click it: the guard leaves it be.
+        guard?.gameOnly();
+        const clicked = await returningFocus(() => osascript(MENU_CLICK, [captureFragment(mapPath), "File", "Test Document", "15"]).catch(() => ""));
+        if (clicked.includes("clicked")) log("Test Document clicked");
+        restoredTerrain = clicked.includes("restored");
+        started = await waitFor(30, 2, gameUp);
+        stopIfCancelled();
+      }
       if (!started) {
         log("couldn't bring the Editor forward; trying again every 30 s, or waiting for File > Test Document (15 min)");
         await notify("Camera tour capture", `Capture is waiting for the Editor. Stop typing for a moment, or click File > Test Document in the window for ${path.basename(mapPath)}. Capture starts by itself.`);
-        let compileErrors = false;
         // macOS refuses to bring the Editor forward only while someone is using another app, so a
         // later try gets through once they pause. The game takes a few seconds to appear after a
         // click, so tries are spaced well apart and never made while it's starting.
@@ -912,7 +997,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
           if (compileErrors || (await gameUp())) return true;
           if (Date.now() - lastTry >= RAISE_RETRY_MS) {
             lastTry = Date.now();
-            const retried = await osascript(MENU_CLICK, [captureFragment(mapPath), "File", "Test Document", "2"]).catch(() => "");
+            const retried = await returningFocus(() => osascript(MENU_CLICK, [captureFragment(mapPath), "File", "Test Document", "2"]).catch(() => ""));
             if (retried.includes("clicked")) {
               log("Test Document clicked");
               restoredTerrain ||= retried.includes("restored");
@@ -928,10 +1013,12 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
       if (!(await gameUp())) {
         throw new Error("the game never started");
       }
+      guard?.gameOnly();
+      setTimeout(() => guard?.stop(), GUARD_SECONDS * 1000).unref();
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
 
-    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, log }));
+    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, stopGuard: () => guard?.stop(), log }));
   } finally {
     // Whatever went wrong recording, the rest still runs: the shrinks, quitting the game, closing the map.
     await finishRecording(live, request.outputDir, log);
@@ -944,6 +1031,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
       await closeMap(context, mapPath, log).catch((error: unknown) => log(`couldn't close ${path.basename(mapPath)}: ${(error as Error).message}`));
       if (restoredTerrain) await quietly(MINIMIZE_TERRAIN);
     }
+    guard?.stop();
     awake.kill();
   }
 }

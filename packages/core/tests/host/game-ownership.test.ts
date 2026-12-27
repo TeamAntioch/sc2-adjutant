@@ -14,13 +14,15 @@ function fake(games: GameProcess[], exitsOn: "quit" | "yes" | "never" = "yes") {
   const remove = (pid: number) => table.splice(0, table.length, ...table.filter((game) => game.pid !== pid));
   const system: GameSystem = {
     list: async () => table.map((game) => ({ ...game })),
-    requestQuit: async (pid) => {
-      presses.push(`quit ${pid}`);
-      if (exitsOn === "quit") remove(pid);
-    },
-    confirmQuit: async (pid) => {
-      presses.push(`yes ${pid}`);
-      if (exitsOn === "yes") remove(pid);
+    graceful: {
+      requestQuit: async (pid) => {
+        presses.push(`quit ${pid}`);
+        if (exitsOn === "quit") remove(pid);
+      },
+      confirmQuit: async (pid) => {
+        presses.push(`yes ${pid}`);
+        if (exitsOn === "yes") remove(pid);
+      },
     },
     kill: async (pid) => {
       killed.push(pid);
@@ -138,12 +140,26 @@ describe("quitting a game", () => {
 
   it("still waits and kills when the keys can't be sent", async () => {
     const machine = fake([mine], "never");
-    machine.system.requestQuit = async () => {
-      throw new Error("not allowed to send keystrokes");
+    machine.system.graceful = {
+      ...machine.system.graceful!,
+      requestQuit: async () => {
+        throw new Error("not allowed to send keystrokes");
+      },
     };
     const log: string[] = [];
     expect(await quitOwnedGame(mine, machine.system, (line) => log.push(line), 2)).toBe("killed");
     expect(log[0]).toBe("couldn't send the quit request to game 501: not allowed to send keystrokes");
+  });
+
+  it("kills at once, only this game, where the system has no graceful quit", async () => {
+    const machine = fake([mine, { pid: 777, startedAt: "another" }], "never");
+    delete machine.system.graceful;
+    const log: string[] = [];
+    expect(await quitOwnedGame(mine, machine.system, (line) => log.push(line))).toBe("killed");
+    expect(log).toEqual(["ending game 501"]);
+    expect(machine.killed).toEqual([501]);
+    expect(machine.table).toEqual([{ pid: 777, startedAt: "another" }]);
+    expect(machine.slept()).toBeLessThan(2);
   });
 
   it("doesn't kill a game whose pid was taken between the wait and the kill", async () => {

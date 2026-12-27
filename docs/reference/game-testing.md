@@ -255,7 +255,7 @@ Sources: `docs/log-output-channels.md`, `docs/logging-system.md`, `docs/cvariabl
 
 ### When the game writes its logs
 
-**Mac, verified 2026-11-24:** the game writes its log files when it exits. One session's four files were created over 14 minutes (each when its channel first spoke) and were all last modified at the quit. So read a run's logs after the game has quit, never while it runs; a game that was killed may have left them incomplete or empty (zero-byte `SystemInfo` and `Text` files are what such a session looks like). This is why a capture quits its game gracefully, and why `test_mission`, whose game the author plays, can't report on its own run: see [Reading a run's logs](#reading-a-runs-logs).
+**Mac, verified 2026-11-24:** the game writes its log files when it exits. One session's four files were created over 14 minutes (each when its channel first spoke) and were all last modified at the quit. So read a run's logs after the game has quit, never while it runs; a game that was killed may have left them incomplete or empty (zero-byte `SystemInfo` and `Text` files are what such a session looks like). This is why a capture on Windows quits its game gracefully (the Mac's can't without taking the author's focus, so its logs may be incomplete), and why `test_mission`, whose game the author plays, can't report on its own run: see [Reading a run's logs](#reading-a-runs-logs).
 
 ### GameLogs files
 
