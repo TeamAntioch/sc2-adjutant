@@ -195,6 +195,30 @@ describe("buildStillReview", () => {
     expect(review.retakes).toEqual([]);
   });
 
+  it("prints a version's reasons under its frames, and refuses one for a Shot the set doesn't have", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const taken = [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+    ] as const;
+    const before = await capture(path.join(shotsDir, "before"), "Yard", taken);
+    const washes = await capture(path.join(shotsDir, "washes"), "Yard-washes", taken);
+    const build = (reasons: { shot: number; why: string }[]) =>
+      buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }, { label: "washes", captures: [washes], reasons }] });
+
+    const why = "The gate stands out, so the ground under it is darker </script>";
+    const { roundDir, review } = await build([{ shot: 2, why: ` ${why} ` }]);
+    const reasons = (shots: readonly { frames: readonly { why?: string }[] }[]) => shots.map((shot) => shot.frames.map((entry) => entry.why));
+    expect(reasons(review.shots)).toEqual([
+      [undefined, undefined],
+      [undefined, why],
+    ]);
+    expect(reasons(pageData(await readFile(path.join(roundDir, "index.html"), "utf8")).shots)).toEqual(reasons(review.shots));
+
+    await expect(build([{ shot: 3, why }])).rejects.toThrow(/washes gives a reason for Shot 3, but the set's Shots are 1, 2/);
+    await expect(build([{ shot: 2, why }, { shot: 2, why }])).rejects.toThrow(/two reasons for Shot 2/);
+  });
+
   it("refuses a capture whose Shots aren't the set's", async () => {
     const { blueprintPath, shotsDir } = await workspace();
     const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
