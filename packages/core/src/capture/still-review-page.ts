@@ -62,7 +62,7 @@ export function stillReviewPage(data: StillPageData): string {
     `</div>`,
     `<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption" hidden><button type="button" class="close" id="lightbox-close">Close</button>`,
     `<div class="lb-body"><div class="lb-view">${TOOL_PALETTE}<div class="stage" id="lightbox-stage" tabindex="-1"><img id="lightbox-img" alt="" draggable="false"><div class="marks" id="lightbox-marks"></div><div class="marks" id="lightbox-draft" hidden></div></div></div>`,
-    `<aside class="lb-side"><p class="lb-caption" id="lightbox-caption"></p><p class="lb-hint" id="lightbox-hint"></p><ol class="mark-list" id="lightbox-list"></ol></aside></div></div>`,
+    `<aside class="lb-side"><p class="lb-caption" id="lightbox-caption"></p><p class="lb-hint" id="lightbox-hint"></p><p class="lb-hint" id="lightbox-keys"></p><ol class="mark-list" id="lightbox-list"></ol></aside></div></div>`,
     reviewDataScript(data),
     `<script>${reviewScript(SCRIPT)}</script>`,
   ].join("\n");
@@ -222,8 +222,27 @@ export const DIAGONAL_CORNERS = `
   }
 `;
 
+/**
+ * The frame viewer's arrow keys, as the page's functions: shotBeside(order, at, step), the next Shot
+ * of `order` that way with a frame of the version on show, and versionBeside(shot, version, step), the
+ * Shot's next version that has a frame. Both give null at the end. Plain JavaScript, exported so a
+ * test can run it.
+ */
+export const FRAME_BESIDE = `
+  function frameOf(shot, version) { return shot.frames.filter(function (entry) { return entry.version === version && entry.frame; })[0] || null; }
+  function shotBeside(order, at, step) {
+    var from = order.map(function (shot) { return shot.shot; }).indexOf(at.shot);
+    for (var i = from + step; i >= 0 && i < order.length; i += step) if (frameOf(order[i], at.version)) return order[i];
+    return null;
+  }
+  function versionBeside(shot, version, step) {
+    var entries = shot.frames.filter(function (entry) { return entry.frame; });
+    return entries[entries.map(function (entry) { return entry.version; }).indexOf(version) + step] || null;
+  }
+`;
+
 // Plain JavaScript, with no template literals of its own, so it sits in this one unescaped.
-const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}
+const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
   var data = JSON.parse(document.getElementById("review-data").textContent);
   var NO_CHANGE = data.noChange;
   var sinceRound = data.previous ? "round " + data.previous.round : "the last round";
@@ -315,7 +334,7 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}
       (shot.previous.marks || []).forEach(function (mark, i) { before.push("mark " + (i + 1) + (mark.note ? ": " + mark.note : "")); });
       if (before.length) parts.push(el("p", { class: "prev", text: "Round " + (data.previous ? data.previous.round : "before") + ": " + before.join(" · ") }));
     }
-    $("shots").appendChild(el("section", { class: "shot", id: "shot-" + shot.shot }, parts));
+    $("shots").appendChild(el("section", { class: "shot", id: "shot-" + shot.shot, tabindex: "-1" }, parts));
   });
 
   function frameNode(shot, entry) {
@@ -324,7 +343,12 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}
     var img = el("img", { class: "frame", src: entry.frame, alt: shotName(shot) + ", " + entry.version, loading: "lazy", tabindex: "0" });
     var open = function () { openLightbox(shot, entry); };
     img.addEventListener("click", open);
-    img.addEventListener("keydown", function (event) { if (event.key === "Enter") open(); });
+    img.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter") return;
+      // Or the same press goes on to the viewer's Close button, which takes the focus.
+      event.preventDefault();
+      open();
+    });
     if (entry.status === "unconfirmed") caption.appendChild(el("span", { class: "badge", text: "unconfirmed place" }));
     if (entry.change !== undefined) caption.appendChild(el("span", { class: "since", text: percent(entry.change) + (entry.changeFrom ? " changed from " + entry.changeFrom : " changed") }));
     var overlay = el("div", { class: "marks", "aria-hidden": "true" });
@@ -482,7 +506,10 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}
     if (event.key === "Escape" && drawing) { cancelDraw(); return; }
     if (event.key === "Escape" && !$("lightbox").hidden) { closeLightbox(); return; }
     var target = event.target;
-    if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+    if (target && target.tagName === "TEXTAREA") return;
+    // Before the check for inputs: on a verdict just picked, the browser's own left and right would change it.
+    if (arrowKey(event)) { event.preventDefault(); return; }
+    if (target && target.tagName === "INPUT") return;
     if (!$("lightbox").hidden) { toolKey(event); return; }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     var n = Number(event.key);
@@ -503,16 +530,82 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}
     else return;
     event.preventDefault();
   }
+  // The arrow keys. Left and right go to the Shot before or after, in the order the page shows them, in
+  // the frame viewer or down the page; in the viewer, up and down go through the Shot's versions. True
+  // when the key was used.
+  function arrowKey(event) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+    var across = { ArrowLeft: -1, ArrowRight: 1 }[event.key], down = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!across && !down) return false;
+    if ($("lightbox").hidden) {
+      if (across) stepPage(across);
+      return !!across;
+    }
+    // A Mark being drawn stays where it is.
+    if (drawing) return true;
+    if (across) stepShot(across);
+    return across ? true : stepVersion(down);
+  }
+  function shotsInOrder() {
+    return Array.prototype.map.call($("shots").children, function (section) { return shotOf(Number(section.id.slice(5))); });
+  }
+  function stepShot(step) {
+    var next = shotBeside(shotsInOrder(), viewing, step);
+    if (next) showFrame(next, frameOf(next, viewing.version));
+  }
+  function stepVersion(step) {
+    var shot = shotOf(viewing.shot), next = versionBeside(shot, viewing.version, step);
+    if (next) showFrame(shot, next);
+    return shot.frames.filter(function (entry) { return entry.frame; }).length > 1;
+  }
+  // Down the page: from the Shot with the focus while it is on screen (the one just judged, or the one
+  // the arrows last went to), else by which Shot's top is next below or above the bar.
+  function pageLine() {
+    var bar = document.querySelector(".bar");
+    return bar.offsetHeight + (parseFloat(getComputedStyle(bar).top) || 0) + 8;
+  }
+  function stepPage(step) {
+    var line = pageLine(), order = Array.prototype.slice.call($("shots").children);
+    var next, from = document.activeElement && document.activeElement.closest(".shot");
+    var box = from && from.getBoundingClientRect();
+    if (box && box.bottom > line && box.top < window.innerHeight) next = order[order.indexOf(from) + step];
+    else {
+      var beyond = order.filter(function (section) { return (section.getBoundingClientRect().top - line) * step > 4; });
+      next = step > 0 ? beyond[0] : beyond[beyond.length - 1];
+    }
+    if (next) goToShot(next);
+  }
+  // The Shot's first frame takes the focus, so Enter opens it; with no frame to show, the Shot itself
+  // does, so the next arrow goes on from there.
+  function goToShot(section) {
+    window.scrollBy(0, section.getBoundingClientRect().top - pageLine());
+    (section.querySelector("img.frame") || section).focus({ preventScroll: true });
+  }
+  $("lightbox-keys").textContent = [
+    data.shots.length > 1 ? "← → previous or next Shot" : "",
+    data.versions.length > 1 ? "↑ ↓ its other versions" : ""
+  ].filter(Boolean).join(" · ");
   var opener = null;
+  var opened = null;
   function openLightbox(shot, entry) {
-    var caption = shotName(shot) + " · " + entry.version;
     opener = document.activeElement;
+    opened = shot.shot;
+    showFrame(shot, entry);
+    $("lightbox-close").focus();
+  }
+  function showFrame(shot, entry) {
+    var caption = shotName(shot) + " · " + entry.version;
+    var left = viewing && viewing.shot;
     viewing = { shot: shot.shot, version: entry.version };
     $("lightbox-img").src = entry.frame; $("lightbox-img").alt = caption; $("lightbox-caption").textContent = caption;
     $("lightbox-list").textContent = "";
     $("lightbox").hidden = false;
+    if (left && left !== shot.shot) showMarks(left);
     showMarks(shot.shot);
-    $("lightbox-close").focus();
+    // The frames the arrows reach next, fetched ahead so they show at once.
+    var order = shotsInOrder();
+    [shotBeside(order, viewing, -1), shotBeside(order, viewing, 1)].forEach(function (beside) { if (beside) new Image().src = frameOf(beside, entry.version).frame; });
+    shot.frames.forEach(function (other) { if (other.frame && other !== entry) new Image().src = other.frame; });
   }
   function closeLightbox() {
     cancelDraw();
@@ -521,7 +614,9 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}
     $("lightbox").hidden = true;
     $("lightbox-marks").textContent = "";
     if (n) showMarks(n);
-    if (opener && opener.focus) opener.focus();
+    // Moved to another Shot with the arrows: the page follows.
+    if (n && n !== opened) goToShot($("shot-" + n));
+    else if (opener && opener.focus) opener.focus();
   }
 
   // Drawing a Mark on the frame viewer's picture. Straight: drag from corner to corner. Diagonal: drag
