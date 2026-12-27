@@ -7562,7 +7562,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
       "destructiveHint": true,
       "readOnlyHint": false,
     },
-    "description": "Adds a Paint Region to a Mission's Blueprint, or edits one (ADR-0028): a polygon whose texture mix overrides its Zones' palette inside it, feathered at its edge. Its outline comes from one of: zone, a Zone's polygon (the region follows the Zone); rect, a rectangle of cells; or frame, a box on a Still Review frame from capture_shots, turned into cells through that Shot's camera in shots.json on flat ground at the camera target's height, and clipped to the map. Each mix entry gives a texture a blend weight (that fraction of its layer in every cell), an area share (patches over about that fraction of the region), or nothing (it takes what the others leave; at most one). Weights and shares together are at most 1. Editing an existing region, leave out what stays: its outline, mix, falloff or levels. The mix is checked before anything is saved: each texture must be in the texture set of every cell the region paints (beside Kept ground, the set the Map Package has the cells' blocks on). Compile, then texture_usage measures each region's textures as painted beside what it asked.",
+    "description": "Adds a Paint Region to a Mission's Blueprint, or edits one (ADR-0028): a polygon whose texture mix overrides its Zones' palette inside it, feathered at its edge. Its outline comes from one of: zone, a Zone's polygon (the region follows the Zone); rect, a rectangle of cells; or frame, a box or a shape on a Still Review frame from capture_shots, turned into cells through that Shot's camera in shots.json on flat ground at the camera target's height, and clipped to the map. Each mix entry gives a texture a blend weight (that fraction of its layer in every cell), an area share (patches over about that fraction of the region), or nothing (it takes what the others leave; at most one). Weights and shares together are at most 1. Editing an existing region, leave out what stays: its outline, mix, falloff or levels. The mix is checked before anything is saved: each texture must be in the texture set of every cell the region paints (beside Kept ground, the set the Map Package has the cells' blocks on). Compile, then texture_usage measures each region's textures as painted beside what it asked.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -7583,7 +7583,7 @@ exports[`the tool list > is the same on a bare machine 1`] = `
         },
         "frame": {
           "additionalProperties": false,
-          "description": "Outline: a box marked on a Still Review frame",
+          "description": "Outline: a place marked on a Still Review frame, as its box or its corners",
           "properties": {
             "box": {
               "additionalItems": false,
@@ -7611,6 +7611,27 @@ exports[`the tool list > is the same on a bare machine 1`] = `
               "minLength": 1,
               "type": "string",
             },
+            "corners": {
+              "description": "In place of box, a shape: its corners in order round it, three or more, in the same fractions, as a diagonal or pen-drawn Mark's frame has them",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "type": "number",
+                  },
+                  "y": {
+                    "type": "number",
+                  },
+                },
+                "required": [
+                  "x",
+                  "y",
+                ],
+                "type": "object",
+              },
+              "minItems": 3,
+              "type": "array",
+            },
             "shot": {
               "anyOf": [
                 {
@@ -7629,7 +7650,6 @@ exports[`the tool list > is the same on a bare machine 1`] = `
           "required": [
             "capture",
             "shot",
-            "box",
           ],
           "type": "object",
         },
@@ -19830,7 +19850,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
       "destructiveHint": true,
       "readOnlyHint": false,
     },
-    "description": "Adds a Paint Region to a Mission's Blueprint, or edits one (ADR-0028): a polygon whose texture mix overrides its Zones' palette inside it, feathered at its edge. Its outline comes from one of: zone, a Zone's polygon (the region follows the Zone); rect, a rectangle of cells; or frame, a box on a Still Review frame from capture_shots, turned into cells through that Shot's camera in shots.json on flat ground at the camera target's height, and clipped to the map. Each mix entry gives a texture a blend weight (that fraction of its layer in every cell), an area share (patches over about that fraction of the region), or nothing (it takes what the others leave; at most one). Weights and shares together are at most 1. Editing an existing region, leave out what stays: its outline, mix, falloff or levels. The mix is checked before anything is saved: each texture must be in the texture set of every cell the region paints (beside Kept ground, the set the Map Package has the cells' blocks on). Compile, then texture_usage measures each region's textures as painted beside what it asked.",
+    "description": "Adds a Paint Region to a Mission's Blueprint, or edits one (ADR-0028): a polygon whose texture mix overrides its Zones' palette inside it, feathered at its edge. Its outline comes from one of: zone, a Zone's polygon (the region follows the Zone); rect, a rectangle of cells; or frame, a box or a shape on a Still Review frame from capture_shots, turned into cells through that Shot's camera in shots.json on flat ground at the camera target's height, and clipped to the map. Each mix entry gives a texture a blend weight (that fraction of its layer in every cell), an area share (patches over about that fraction of the region), or nothing (it takes what the others leave; at most one). Weights and shares together are at most 1. Editing an existing region, leave out what stays: its outline, mix, falloff or levels. The mix is checked before anything is saved: each texture must be in the texture set of every cell the region paints (beside Kept ground, the set the Map Package has the cells' blocks on). Compile, then texture_usage measures each region's textures as painted beside what it asked.",
     "execution": {
       "taskSupport": "forbidden",
     },
@@ -19851,7 +19871,7 @@ exports[`the tool list > is the same on a machine that can do everything, with b
         },
         "frame": {
           "additionalProperties": false,
-          "description": "Outline: a box marked on a Still Review frame",
+          "description": "Outline: a place marked on a Still Review frame, as its box or its corners",
           "properties": {
             "box": {
               "additionalItems": false,
@@ -19879,6 +19899,27 @@ exports[`the tool list > is the same on a machine that can do everything, with b
               "minLength": 1,
               "type": "string",
             },
+            "corners": {
+              "description": "In place of box, a shape: its corners in order round it, three or more, in the same fractions, as a diagonal or pen-drawn Mark's frame has them",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "type": "number",
+                  },
+                  "y": {
+                    "type": "number",
+                  },
+                },
+                "required": [
+                  "x",
+                  "y",
+                ],
+                "type": "object",
+              },
+              "minItems": 3,
+              "type": "array",
+            },
             "shot": {
               "anyOf": [
                 {
@@ -19897,7 +19938,6 @@ exports[`the tool list > is the same on a machine that can do everything, with b
           "required": [
             "capture",
             "shot",
-            "box",
           ],
           "type": "object",
         },

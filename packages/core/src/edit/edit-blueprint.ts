@@ -6,6 +6,7 @@
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
 import { missionCatalogFor } from "../map/mission-catalog.js";
 import { type BlueprintIssue, readRawBlueprint, validateMissionBlueprint, type Workspace } from "../plugins/workspace.js";
+import { doublesBack, selfCrossing } from "../terrain/polygon.js";
 import { containsPoint, type Point } from "../terrain/rasterize.js";
 import { replaceFile } from "../util/replace-file.js";
 import { applyJsonPatch, JsonPatchError, type JsonPatchOperation } from "./json-patch.js";
@@ -232,10 +233,7 @@ function checkPolygon(raw: Raw, polygon: readonly Point[], at: string): void {
     if (a.x === b.x && a.y === b.y) {
       throw new EditRefused({ path: `${at}.${(i + 1) % n}`, message: `Corners ${i} and ${(i + 1) % n} are the same point` });
     }
-    // Two edges in a line that double back: a spike of zero width.
-    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y);
-    if (cross === 0 && dot < 0) throw new EditRefused({ path: `${at}.${(i + 1) % n}`, message: `The outline doubles back on itself at corner ${(i + 1) % n}` });
+    if (doublesBack(a, b, c)) throw new EditRefused({ path: `${at}.${(i + 1) % n}`, message: `The outline doubles back on itself at corner ${(i + 1) % n}` });
   }
   const crossing = selfCrossing(polygon);
   if (crossing) throw new EditRefused({ path: at, message: `The polygon crosses itself: edges ${crossing[0]} and ${crossing[1]} intersect` });
@@ -251,27 +249,3 @@ const mapSizeText = (raw: Raw): string => {
   const size = raw.mapSize as { width: number; height: number };
   return `${size.width}×${size.height}`;
 };
-
-/** The first pair of non-adjacent edges that touch, by the index of each edge's first corner. */
-function selfCrossing(polygon: readonly Point[]): [number, number] | undefined {
-  const n = polygon.length;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      if (j === i + 1 || (i === 0 && j === n - 1)) continue;
-      if (segmentsTouch(polygon[i]!, polygon[(i + 1) % n]!, polygon[j]!, polygon[(j + 1) % n]!)) return [i, j];
-    }
-  }
-  return undefined;
-}
-
-function segmentsTouch(a: Point, b: Point, c: Point, d: Point): boolean {
-  const cross = (o: Point, p: Point, q: Point): number => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-  const onSegment = (o: Point, p: Point, q: Point): boolean =>
-    Math.min(o.x, p.x) <= q.x && q.x <= Math.max(o.x, p.x) && Math.min(o.y, p.y) <= q.y && q.y <= Math.max(o.y, p.y);
-  const d1 = cross(c, d, a);
-  const d2 = cross(c, d, b);
-  const d3 = cross(a, b, c);
-  const d4 = cross(a, b, d);
-  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
-  return (d1 === 0 && onSegment(c, d, a)) || (d2 === 0 && onSegment(c, d, b)) || (d3 === 0 && onSegment(a, b, c)) || (d4 === 0 && onSegment(a, b, d));
-}

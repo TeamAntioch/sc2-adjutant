@@ -106,7 +106,7 @@ Changes the author asks for (a different base, a warmer trim) go back to step 3 
 
 ## Paint Regions: how much of a texture, where
 
-A palette or a set names textures with no amounts. To say how much of a texture shows in part of the map, write a **Paint Region** with `paint_region` (ADR-0028): an outline (a Zone, a `rect` of cells, or a box on a Still Review frame) and a mix that overrides the Zones' palette inside it, feathered over `falloff` cells (2 by default). Each mix entry is one of:
+A palette or a set names textures with no amounts. To say how much of a texture shows in part of the map, write a **Paint Region** with `paint_region` (ADR-0028): an outline (a Zone, a `rect` of cells, or a box or a shape on a Still Review frame) and a mix that overrides the Zones' palette inside it, feathered over `falloff` cells (2 by default). Each mix entry is one of:
 
 - **Blend weight**, `{ texture, weight }`: that fraction of the texture's layer in every cell. Use it for a texture *through* the ground, everywhere in the region: a hint of grime over the floor, the grass a little greyer.
 - **Area share**, `{ texture, share }`: patches of the texture over about that fraction of the region, the variety painter's washes with full-strength cores. Use it for *some places* being the texture: rubble over a fifth of the ground, a few patches of sand.

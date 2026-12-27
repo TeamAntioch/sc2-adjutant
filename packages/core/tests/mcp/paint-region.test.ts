@@ -60,6 +60,25 @@ describe("paint_region", () => {
     expect(whole.isError).toBeFalsy();
     expect((await stored(root)).paintRegions[0].polygon).toEqual([{ x: 0, y: 59.9 }, { x: 22.6, y: 59.9 }, { x: 22.6, y: 40.1 }, { x: 0, y: 40.1 }]);
 
+    // A diagonal rectangle by its corners: a diamond round the frame's middle, (20, 50).
+    const corners = [{ x: 0.5, y: 0.25 }, { x: 0.75, y: 0.5 }, { x: 0.5, y: 0.75 }, { x: 0.25, y: 0.5 }];
+    const diagonal = await client.callTool({ name: "paint_region", arguments: { mission: "lava-field", id: "ridge", frame: { capture: "review", shot: 1, corners } } });
+    expect(diagonal.isError).toBeFalsy();
+    expect((await stored(root)).paintRegions[0].polygon).toEqual([{ x: 20, y: 54.9 }, { x: 28.8, y: 50 }, { x: 20, y: 45.1 }, { x: 11.2, y: 50 }]);
+    expect(text(diagonal)).toContain("the shape on shot 1 (ridge)'s frame");
+    // Any shape of three corners or more, but not one that crosses itself.
+    const shape = await client.callTool({ name: "paint_region", arguments: { mission: "lava-field", id: "ridge", frame: { capture: "review", shot: 1, corners: corners.slice(0, 3) } } });
+    expect(shape.isError).toBeFalsy();
+    expect((await stored(root)).paintRegions[0].polygon).toEqual([{ x: 20, y: 54.9 }, { x: 28.8, y: 50 }, { x: 20, y: 45.1 }]);
+    const crossing = await client.callTool({ name: "paint_region", arguments: { mission: "lava-field", id: "ridge", frame: { capture: "review", shot: 1, corners: [corners[0], corners[2], corners[1], corners[3]] } } });
+    expect(crossing.isError).toBe(true);
+    expect(text(crossing)).toContain("sides that don't cross");
+    for (const place of [{ box: [0, 0, 1, 1], corners }, {}]) {
+      const neither = await client.callTool({ name: "paint_region", arguments: { mission: "lava-field", id: "ridge", frame: { capture: "review", shot: 1, ...place } } });
+      expect(neither.isError).toBe(true);
+      expect(text(neither)).toContain("one way: box or corners");
+    }
+
     const missing = await client.callTool({ name: "paint_region", arguments: { mission: "lava-field", id: "ridge", frame: { capture: "review", shot: 4, box: [0, 0, 1, 1] } } });
     expect(missing.isError).toBe(true);
     expect(text(missing)).toContain("has no Shot 4: its Shots are 1 (ridge), 2");

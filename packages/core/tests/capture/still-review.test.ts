@@ -11,7 +11,9 @@ import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildStillReview, recordStillFeedback } from "../../src/capture/still-review.js";
-import { RESTORED_SHOT } from "../../src/capture/still-review-page.js";
+import { DIAGONAL_CORNERS, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
+import { goodCorners } from "../../src/edit/paint-region-edit.js";
+import { containsPoint } from "../../src/terrain/polygon.js";
 import { frame, ground, PLACES } from "../support/generated-frames.js";
 
 const folders: string[] = [];
@@ -389,6 +391,111 @@ describe("recordStillFeedback", () => {
     // Recording again without Marks takes the marked frame away.
     await recordStillFeedback(r1.roundDir, [{ path: "shots/2", data: { verdict: "washes", tags: [], note: "" } }]);
     expect(existsSync(path.join(r1.roundDir, "marks", "02.jpg"))).toBe(false);
+  });
+
+  it("records a diagonal Mark by its corners: its box round them, its ground through the camera and paint_region's frame for it", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    await writeFile(blueprintPath, JSON.stringify({ mapSize: { width: 128, height: 128 } }));
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const versions = [{ label: "before", captures: [before] }];
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions });
+    // A diamond in the frame's top-right quarter, which is north-east of the camera's target, cell (0, 0).
+    const corners = [{ x: 0.7, y: 0.1 }, { x: 0.8, y: 0.25 }, { x: 0.7, y: 0.4 }, { x: 0.6, y: 0.25 }];
+    const row = { path: "shots/1", data: { marks: [{ box: [0, 0, 1, 1], corners, note: "TODO(author) a note on the diagonal", version: "before" }] } };
+    const mark = (await recordStillFeedback(r1.roundDir, [row])).shots[0]!.marks![0]!;
+    // The box is worked out from the corners, whatever the row said.
+    expect(mark).toMatchObject({ box: [0.6, 0.1, 0.8, 0.4], corners });
+    expect(mark.frame).toEqual({ capture: path.join(before, "shots.json"), shot: 1, corners });
+    const [top, right, bottom, left] = mark.ground!.polygon;
+    expect(mark.ground!.polygon).toHaveLength(4);
+    expect(top!.y).toBeGreaterThan(right!.y);
+    expect(right!.x).toBeGreaterThan(top!.x);
+    expect(bottom!.y).toBeLessThan(left!.y);
+    expect(left!.x).toBeLessThan(mark.ground!.centre.x);
+    expect(existsSync(path.join(r1.roundDir, "marks", "01.jpg"))).toBe(true);
+    expect(await readFile(path.join(r1.roundDir, "feedback.md"), "utf8")).toContain("shot: 1, corners: [{ x: 0.7, y: 0.1 }, { x: 0.8, y: 0.25 }, { x: 0.7, y: 0.4 }, { x: 0.6, y: 0.25 }] }");
+
+    const r2 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions, previous: r1.roundDir });
+    const page = pageData(await readFile(path.join(r2.roundDir, "index.html"), "utf8")) as unknown as { shots: { previous?: { marks?: unknown[] } }[] };
+    expect(page.shots[0]!.previous!.marks).toEqual([{ box: [0.6, 0.1, 0.8, 0.4], corners, note: "TODO(author) a note on the diagonal", version: "before" }]);
+
+    // Off the frame, or crossing itself.
+    for (const bad of [[{ x: 1.2, y: 0.1 }, ...corners.slice(1)], [corners[0], corners[2], corners[1], corners[3]]]) {
+      await expect(recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { marks: [{ box: [0, 0, 1, 1], corners: bad, note: "" }] } }])).rejects.toThrow(/mark 1's corners/);
+    }
+  });
+
+  it("records a shape drawn with the pen by its corners, its centre on the shape even where it bends", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    await writeFile(blueprintPath, JSON.stringify({ mapSize: { width: 128, height: 128 } }));
+    const before = await capture(path.join(shotsDir, "before"), "Yard", [[1, { place: 1 }]]);
+    const r1 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }] });
+    // A thin L in the frame's top-right quarter, whose middle is in its bend, and a triangle there.
+    const bend = [{ x: 0.55, y: 0.05 }, { x: 0.58, y: 0.05 }, { x: 0.58, y: 0.4 }, { x: 0.95, y: 0.4 }, { x: 0.95, y: 0.45 }, { x: 0.55, y: 0.45 }];
+    const triangle = [{ x: 0.7, y: 0.1 }, { x: 0.8, y: 0.4 }, { x: 0.6, y: 0.4 }];
+    const marks = [bend, triangle].map((corners) => ({ box: [0, 0, 1, 1], corners, note: "", version: "before" }));
+    const recorded = (await recordStillFeedback(r1.roundDir, [{ path: "shots/1", data: { marks } }])).shots[0]!.marks!;
+    expect(recorded[0]).toMatchObject({ box: [0.55, 0.05, 0.95, 0.45], corners: bend, frame: { corners: bend } });
+    expect(recorded.map((mark) => mark.ground!.polygon.length)).toEqual([6, 3]);
+    for (const { ground } of recorded) expect(containsPoint(ground!.polygon, ground!.centre)).toBe(true);
+  });
+
+  it("has the page and the record agree on which corners make a shape", () => {
+    const pageGood = new Function(`${RESTORED_SHOT}; return goodCorners;`)() as (corners: unknown) => boolean;
+    const points = (...pairs: [number, number][]) => pairs.map(([x, y]) => ({ x, y }));
+    const good = [
+      points([0.1, 0.1], [0.5, 0.1], [0.3, 0.6]),
+      // Bent, and with a corner halfway along a straight side.
+      points([0.1, 0.1], [0.5, 0.1], [0.9, 0.1], [0.9, 0.9], [0.5, 0.3], [0.1, 0.9]),
+    ];
+    const bad = [
+      points([0.1, 0.1], [0.5, 0.1]),
+      // On one line, doubling back, crossing, touching its own side, a corner twice, and off the frame.
+      points([0.1, 0.1], [0.5, 0.1], [0.9, 0.1]),
+      points([0.1, 0.1], [0.5, 0.1], [0.3, 0.1], [0.3, 0.6]),
+      points([0.1, 0.1], [0.9, 0.9], [0.9, 0.1], [0.1, 0.9]),
+      points([0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.5, 0.1], [0.1, 0.9]),
+      points([0.1, 0.1], [0.9, 0.1], [0.9, 0.1], [0.5, 0.9]),
+      points([0.1, 0.1], [1.2, 0.1], [0.5, 0.9]),
+    ];
+    for (const check of [pageGood, goodCorners]) {
+      expect(good.map((corners) => check(corners))).toEqual(good.map(() => true));
+      expect(bad.map((corners) => check(corners))).toEqual(bad.map(() => false));
+    }
+  });
+
+  it("draws a diagonal Mark as a true rectangle on the shown frame, stopping at the frame's edge", () => {
+    type Corner = { x: number; y: number };
+    const diagonalCorners = new Function(`${DIAGONAL_CORNERS}; return diagonalCorners;`)() as (a: number[], b: number[], to: number[], width: number, height: number) => Corner[];
+    const [width, height] = [1600, 900];
+    const side = (p: Corner, q: Corner) => [(q.x - p.x) * width, (q.y - p.y) * height] as const;
+    const square = (corners: Corner[]) => {
+      const [ab, bc] = [side(corners[0]!, corners[1]!), side(corners[1]!, corners[2]!)];
+      return (ab[0] * bc[0] + ab[1] * bc[1]) / (Math.hypot(...ab) * Math.hypot(...bc));
+    };
+    // One side at 45° on screen (200 px each way), then out to a point on either side of it.
+    const [a, b] = [[0.4, 0.4], [0.4 + 200 / width, 0.4 + 200 / height]];
+    for (const to of [[0.6, 0.4], [0.4, 0.7]]) {
+      const corners = diagonalCorners(a, b, to, width, height);
+      expect(corners[0]).toEqual({ x: 0.4, y: 0.4 });
+      expect(Math.abs(square(corners))).toBeLessThan(0.01);
+      // The far side passes through the point.
+      const [far, through] = [side(corners[3]!, corners[2]!), side(corners[3]!, { x: to[0]!, y: to[1]! })];
+      expect(Math.abs(far[0] * through[1] - far[1] * through[0]) / Math.hypot(...far)).toBeLessThan(0.5);
+    }
+    // Pulled past the frame's right edge, it stops there and stays square.
+    const stopped = diagonalCorners(a, b, [1, 0], width, height);
+    expect(Math.max(...stopped.map(({ x }) => x), 1 - Math.min(...stopped.map(({ y }) => y)))).toBe(1);
+    for (const { x, y } of stopped) expect(Math.min(x, y, 1 - x, 1 - y)).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(square(stopped))).toBeLessThan(0.01);
+  });
+
+  it("keeps a diagonal Mark's corners when the page reopens its db, and drops ones that aren't on the frame", () => {
+    const restoredShot = new Function(`${RESTORED_SHOT}; return restoredShot;`)() as (body: object, data: object) => { marks: { corners: unknown }[] };
+    const corners = [{ x: 0.7, y: 0.1 }, { x: 0.8, y: 0.25 }, { x: 0.7, y: 0.4 }, { x: 0.6, y: 0.25 }];
+    const box = [0.6, 0.1, 0.8, 0.4];
+    const marks = [{ box, corners, note: "" }, { box, note: "" }, { box, corners: [{ x: 2, y: 0 }], note: "" }];
+    expect(restoredShot({ marks }, { verdicts: [], tags: [] }).marks.map((mark) => mark.corners)).toEqual([corners, null, null]);
   });
 
   it("scores how much each frame changed since the previous round, for the page's Changed first", async () => {

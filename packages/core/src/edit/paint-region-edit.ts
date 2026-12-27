@@ -4,7 +4,9 @@
 // - a rectangle of cells, [left, bottom, right, top], as a Shot's `rect` is given;
 // - a box on a Still Review frame, [left, top, right, bottom] as fractions of the frame from its
 //   top-left corner, turned into cells through that Shot's `camera` in shots.json (frameToGround,
-//   on flat ground at the camera target's height), clipped to the map.
+//   on flat ground at the camera target's height), clipped to the map;
+// - the same with a shape's `corners` in place of the box: a diagonal rectangle's four, or as many as
+//   an outline has.
 // The mix is checked before anything is written: by the Catalog-aware schema (its texture sets), and
 // beside Kept ground against the sets the Map Package has the region's blocks on, which the schema
 // can't read for a generating Zone in no texture set.
@@ -22,6 +24,7 @@ import { missionMapPackage, readCompileRecord } from "../map/mission-package.js"
 import { recordedKeptCells } from "../map/zones-beside-kept.js";
 import type { BlueprintIssue, Workspace } from "../plugins/workspace.js";
 import { rasterisePaintRegions } from "../terrain/paint-regions.js";
+import { doublesBack, selfCrossing } from "../terrain/polygon.js";
 import type { Point } from "../terrain/rasterize.js";
 import { type Edit, editMissionBlueprint, EditRefused, type EditResult } from "./edit-blueprint.js";
 
@@ -31,8 +34,11 @@ type CellRect = readonly [number, number, number, number];
 /** A box on a frame: [left, top, right, bottom], fractions of its width and height from its top-left corner. */
 type FrameBox = readonly [number, number, number, number];
 
-/** A box on a Still Review frame: the capture (its name under the Mission's output/shots, or a path to its shots.json), the Shot (its number or label) and the box. */
-export type FrameMark = { readonly capture: string; readonly shot: number | string; readonly box: FrameBox };
+/** A place on a frame: a box, or a shape's corners (three or more) in order round it, each as fractions of the frame's width and height from its top-left corner. */
+export type FramePlace = { readonly box?: FrameBox | undefined; readonly corners?: readonly Point[] | undefined };
+
+/** A place on a Still Review frame: the capture (its name under the Mission's output/shots, or a path to its shots.json), the Shot (its number or label) and the box or corners. */
+export type FrameMark = FramePlace & { readonly capture: string; readonly shot: number | string };
 
 export type PaintRegionRequest = {
   readonly id: string;
@@ -71,20 +77,42 @@ export function rectOutline([left, bottom, right, top]: CellRect): RegionOutline
 }
 
 /**
- * A frame box as an outline: its four corners on the ground through the Shot's camera, clipped to
- * the map and rounded to a tenth of a cell.
+ * Whether points are the corners of a shape on the frame, in order round it: three or more, inside
+ * the frame, with sides that neither cross nor double back. The Still Review page holds a Mark to the
+ * same (its sidesCross).
  */
-export function frameOutline(shot: Pick<CapturedShot, "shot" | "label" | "camera">, mark: Pick<FrameMark, "box">, mapSize: { readonly width: number; readonly height: number }): RegionOutline {
-  const [left, top, right, bottom] = mark.box;
+export function goodCorners(corners: readonly Point[]): boolean {
+  const n = corners.length;
+  if (n < 3 || corners.some(({ x, y }) => !(x >= 0 && x <= 1 && y >= 0 && y <= 1))) return false;
+  return !corners.some((a, i) => doublesBack(a, corners[(i + 1) % n]!, corners[(i + 2) % n]!)) && !selfCrossing(corners);
+}
+
+/** A frame place's corners, clockwise from a box's top-left, or as a shape gives them. */
+function placeCorners({ box, corners }: FramePlace): readonly Point[] {
+  if ((box === undefined) === (corners === undefined)) throw new Error("Give the place on the frame one way: box or corners");
+  if (corners) {
+    if (!goodCorners(corners)) throw new Error("corners are a shape's corners in order round it, three or more, each { x, y } as fractions of the frame from its top-left corner (0..1), with sides that don't cross");
+    return corners;
+  }
+  const [left, top, right, bottom] = box!;
   if (!(right > left && bottom > top) || [left, top, right, bottom].some((value) => value < 0 || value > 1)) {
     throw new Error("box is [left, top, right, bottom], fractions of the frame from its top-left corner (0..1), with right past left and bottom below top");
   }
-  const corners = [[left, top], [right, top], [right, bottom], [left, bottom]].map(([u, v]) => frameToGround(shot.camera, u!, v!));
+  return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+}
+
+/**
+ * A place on a frame as an outline: its corners on the ground through the Shot's camera,
+ * clipped to the map and rounded to a tenth of a cell.
+ */
+export function frameOutline(shot: Pick<CapturedShot, "shot" | "label" | "camera">, mark: FramePlace, mapSize: { readonly width: number; readonly height: number }): RegionOutline {
+  const what = mark.corners ? "shape" : "box";
+  const corners = placeCorners(mark).map(({ x, y }) => frameToGround(shot.camera, x, y));
   const round = (value: number) => Math.round(value * 10) / 10;
   const polygon = dedupe(clipToMap(corners, mapSize).map(({ x, y }) => ({ x: round(x), y: round(y) })));
   const name = shot.label ? `shot ${shot.shot} (${shot.label})` : `shot ${shot.shot}`;
-  if (polygon.length < 3) throw new Error(`The box on ${name}'s frame lands off the map`);
-  return { polygon, from: `the box on ${name}'s frame, through its camera` };
+  if (polygon.length < 3) throw new Error(`The ${what} on ${name}'s frame lands off the map`);
+  return { polygon, from: `the ${what} on ${name}'s frame, through its camera` };
 }
 
 /** The edit itself: the region added, or its outline, mix, falloff or levels replaced. */
