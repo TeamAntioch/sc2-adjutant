@@ -349,7 +349,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
   var audioInput: AVAssetWriterInput?
   var started = false
   // The sound so far, for the 5 s report: buffers written, buffers dropped (the writer wasn't
-  // ready), and the total of the gaps between one buffer's end and the next one's start.
+  // ready), and the total of the gaps between one buffer's end and the next one's start, which are
+  // written as silence. audioEnd is where the sound written so far ends.
   var audioBuffers = 0
   var audioDropped = 0
   var audioGaps = 0.0
@@ -402,6 +403,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     if !started {
       writer.startSession(atSourceTime: buffer.presentationTimeStamp)
       started = true
+      audioEnd = buffer.presentationTimeStamp
       print("started \\(Date().timeIntervalSince1970)")
       fflush(stdout)
     }
@@ -409,13 +411,50 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   // Sound comes on the frames' queue and clock. Until the first frame starts the session there is
-  // nothing to time it against, so it is dropped.
+  // nothing to time it against, so it is dropped. The AAC track runs its buffers together whatever
+  // their times say, so a gap (the game giving no sound for a while, as it loads, or a buffer
+  // dropped here) would play everything after it early: it is filled with silence first. A buffer
+  // that can't be written leaves audioEnd where it is, so the next one fills its place.
   func appendAudio(_ buffer: CMSampleBuffer) {
     guard !finishing, started, buffer.isValid, let audioInput else { return }
     let start = buffer.presentationTimeStamp
-    if let end = audioEnd { audioGaps += max(0, (start - end).seconds) }
-    audioEnd = start + buffer.duration
-    if audioInput.isReadyForMoreMediaData && audioInput.append(buffer) { audioBuffers += 1 } else { audioDropped += 1 }
+    if let end = audioEnd {
+      let gap = (start - end).seconds
+      if gap > 0.001 {
+        guard fillSilence(from: end, to: start, like: buffer) else { audioDropped += 1; return }
+        audioGaps += gap
+      }
+    }
+    if audioInput.isReadyForMoreMediaData && audioInput.append(buffer) {
+      audioBuffers += 1
+      audioEnd = start + buffer.duration
+    } else { audioDropped += 1 }
+  }
+
+  // Writes silence in the sound's own format, a second at most at a time. False when the writer
+  // isn't ready for all of it: audioEnd says how far it got.
+  func fillSilence(from: CMTime, to: CMTime, like buffer: CMSampleBuffer) -> Bool {
+    guard let audioInput, let description = CMSampleBufferGetFormatDescription(buffer) else { return false }
+    let format = AVAudioFormat(cmAudioFormatDescription: description)
+    let rate = CMTimeScale(format.sampleRate)
+    var left = AVAudioFrameCount(max(0, ((to - from).seconds * format.sampleRate).rounded()))
+    var at = from
+    while left > 0 {
+      let frames = min(left, AVAudioFrameCount(rate))
+      guard audioInput.isReadyForMoreMediaData, let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return false }
+      pcm.frameLength = frames
+      for part in UnsafeMutableAudioBufferListPointer(pcm.mutableAudioBufferList) { if let data = part.mData { memset(data, 0, Int(part.mDataByteSize)) } }
+      var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: rate), presentationTimeStamp: at, decodeTimeStamp: .invalid)
+      var silence: CMSampleBuffer?
+      guard CMSampleBufferCreate(allocator: kCFAllocatorDefault, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: description, sampleCount: CMItemCount(frames), sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &silence) == noErr, let silence,
+        CMSampleBufferSetDataBufferFromAudioBufferList(silence, blockBufferAllocator: kCFAllocatorDefault, blockBufferMemoryAllocator: kCFAllocatorDefault, flags: 0, bufferList: pcm.audioBufferList) == noErr,
+        audioInput.append(silence)
+      else { return false }
+      at = at + CMTime(value: CMTimeValue(frames), timescale: rate)
+      audioEnd = at
+      left -= frames
+    }
+    return true
   }
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
