@@ -14,8 +14,8 @@
 // Shot gets a verdict: good or needs work with one version, else the best version or no change. A
 // Shot's Marks, places the author drew round on its frame (a straight or diagonal rectangle, or a
 // shape drawn with the pen) with a note each, are recorded with the ground they cover, through the
-// camera of the frame they were drawn on, and a copy of that frame with the Marks drawn in
-// (marks/<shot>.jpg), so the agent sees what was marked as well as where.
+// camera of the frame they were drawn on, and a copy of each frame drawn on with its own Marks in
+// it (marks/<version's number>-<shot>.jpg, named as in frames/), so the agent sees what was marked as well as where.
 // What it shares with a Clip Review is review-round.ts's: a Shot is its item kind.
 //
 // A version can say why it changed what each Shot shows (reasons): the page prints it under that
@@ -155,16 +155,16 @@ const RecordedMarkSchema = z.object({
   groundProblem: z.string().optional(),
   /** paint_region's frame for the Mark: its capture's shots.json and Shot number there. */
   frame: z.object({ capture: z.string(), shot: z.number().int(), box: BoxSchema.optional(), corners: CornersSchema.optional() }).optional(),
+  /** The frame it was drawn on with that frame's Marks drawn in, relative to the round's folder. */
+  marked: z.string().optional(),
 });
 export type RecordedMark = z.infer<typeof RecordedMarkSchema>;
 
 /** What feedback.json holds for a Shot beyond its verdict, tags and note. */
 const SHOT_EXTRA = {
   marks: z.array(RecordedMarkSchema).optional(),
-  /** The frame the Marks were drawn on, with them drawn in, relative to the round's folder. */
-  marked: z.string().optional(),
 };
-type ShotExtra = { readonly marks?: readonly RecordedMark[] | undefined; readonly marked?: string | undefined };
+type ShotExtra = { readonly marks?: readonly RecordedMark[] | undefined };
 
 /** feedback.json, as recordStillFeedback writes it. */
 export type StillFeedback = {
@@ -445,8 +445,8 @@ const centroid = (corners: readonly Point[]): Point => {
 /**
  * Writes the author's feedback for a round, from the page's db rows: shots/<n> { verdict, tags,
  * note, marks }, review/overall { note } and review/status { done }. A Shot with no row has no
- * feedback. Each Mark is recorded with the ground it covers and paint_region's frame for it, and a
- * Shot with Marks gets marks/<shot>.jpg, its frame with the Marks drawn in.
+ * feedback. Each Mark is recorded with the ground it covers, paint_region's frame for it and marked, a
+ * copy in marks/ of the frame it was drawn on, with that frame's Marks drawn in.
  */
 export async function recordStillFeedback(roundDir: string, rows: readonly StillDbRow[]): Promise<StillFeedback & { readonly files: readonly string[] }> {
   const feedback = await recordRound<StillReview, ShotExtra>(roundDir, rows, SHOTS, {
@@ -461,25 +461,23 @@ export async function recordStillFeedback(roundDir: string, rows: readonly Still
         if (mark.version !== undefined && !review.versions.some((version) => version.label === mark.version)) throw new Error(`Row ${row}: mark ${i + 1} was drawn on version ${mark.version}, which round ${review.round} doesn't have`);
       });
       if (!marks.length) return {};
-      const recorded = await recordMarks(roundDir, review, review.shots.find((shot) => shot.shot === item.number)!, marks);
-      return { marks: recorded.marks, ...(recorded.marked ? { marked: recorded.marked } : {}) };
+      return { marks: await recordMarks(roundDir, review, review.shots.find((shot) => shot.shot === item.number)!, marks) };
     },
     parts: (entry) => (entry.marks?.length ? [`${entry.marks.length} Mark(s)`] : []),
-    lines: (entry) => [
-      ...(entry.marked ? [`  - Marked frame: ${entry.marked}`] : []),
-      ...(entry.marks ?? []).map((mark) => {
+    lines: (entry) =>
+      (entry.marks ?? []).map((mark) => {
         const said = mark.note ? `"${mark.note}"` : "no note";
         const on = mark.version ? ` (drawn on ${mark.version})` : "";
         const place = mark.corners ? `corners: [${mark.corners.map(({ x, y }) => `{ x: ${x}, y: ${y} }`).join(", ")}]` : `box: [${mark.box.join(", ")}]`;
         const where = mark.ground
           ? `around cell (${mark.ground.centre.x}, ${mark.ground.centre.y}), outline ${mark.ground.polygon.map(({ x, y }) => `(${x}, ${y})`).join(", ")}; paint_region frame { capture: "${mark.frame!.capture}", shot: ${mark.frame!.shot}, ${place} }`
           : `${place.replace(":", "")} on the frame; no ground: ${mark.groundProblem}`;
-        return `  - Mark ${mark.mark}${on}: ${said}${/[.!?]$/.test(mark.note) ? "" : "."} ${where}`;
+        const marked = mark.marked ? `; marked frame ${mark.marked}` : "";
+        return `  - Mark ${mark.mark}${on}: ${said}${/[.!?]$/.test(mark.note) ? "" : "."} ${where}${marked}`;
       }),
-    ],
-    // A Marked frame from an earlier recording whose Shot has no Marks now goes.
+    // A Marked frame from an earlier recording that has no Marks now goes.
     written: async ({ items }) => {
-      const keep = new Set(items.flatMap((shot) => (shot.marked ? [path.basename(shot.marked)] : [])));
+      const keep = new Set(items.flatMap((shot) => (shot.marks ?? []).flatMap((mark) => (mark.marked ? [path.basename(mark.marked)] : []))));
       const marksDir = path.join(roundDir, "marks");
       if (existsSync(marksDir)) for (const file of await readdir(marksDir)) if (!keep.has(file)) await rm(path.join(marksDir, file), { force: true });
     },
@@ -497,9 +495,10 @@ const asStillFeedback = (feedback: RoundFeedback<ShotExtra>): StillFeedback => (
 /**
  * A Shot's Marks, recorded: each one's ground through the camera of the frame it was drawn on (the
  * version it names, or the first version with a frame of the Shot; every version frames the Shot
- * through the same camera), and that frame with the Marks drawn in.
+ * through the same camera), and that frame with the Marks on it drawn in: only those, since a note on
+ * one version says nothing of the others.
  */
-async function recordMarks(roundDir: string, review: StillReview, shot: StillReviewShot, marks: readonly ShotMark[]): Promise<{ marks: RecordedMark[]; marked?: string }> {
+async function recordMarks(roundDir: string, review: StillReview, shot: StillReviewShot, marks: readonly ShotMark[]): Promise<RecordedMark[]> {
   const framed = shot.frames.filter((entry) => entry.frame);
   const frameFor = (version: string | undefined) => framed.find((entry) => entry.version === version) ?? framed[0];
   type Camera = { file: string; captured: Pick<CapturedShot, "shot" | "label" | "camera"> };
@@ -551,12 +550,21 @@ async function recordMarks(roundDir: string, review: StillReview, shot: StillRev
       recorded.push({ ...base, groundProblem: (error as Error).message });
     }
   }
-  const drawnOn = frameFor(marks.find((mark) => mark.version !== undefined)?.version);
-  if (!drawnOn?.frame) return { marks: recorded };
-  const marked = `marks/${String(shot.shot).padStart(2, "0")}.jpg`;
-  await mkdir(path.join(roundDir, "marks"), { recursive: true });
-  await drawMarks(path.join(roundDir, drawnOn.frame), recorded, path.join(roundDir, marked));
-  return { marks: recorded, marked };
+  const markedFrame = (mark: RecordedMark) => {
+    const frame = frameFor(mark.version)?.frame;
+    return frame ? `marks/${path.basename(frame)}` : undefined;
+  };
+  for (const entry of framed) {
+    const marked = `marks/${path.basename(entry.frame!)}`;
+    const on = recorded.filter((mark) => markedFrame(mark) === marked);
+    if (!on.length) continue;
+    await mkdir(path.join(roundDir, "marks"), { recursive: true });
+    await drawMarks(path.join(roundDir, entry.frame!), on, path.join(roundDir, marked));
+  }
+  return recorded.map((mark) => {
+    const marked = markedFrame(mark);
+    return marked ? { ...mark, marked } : mark;
+  });
 }
 
 /** A copy of a frame with its Marks drawn in, each a numbered outline: the number in a straight one's top-left corner, or under the top corner of a diagonal or pen-drawn one. */

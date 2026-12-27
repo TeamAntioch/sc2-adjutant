@@ -8,10 +8,11 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import sharp from "sharp";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildStillReview, recordStillFeedback } from "../../src/capture/still-review.js";
-import { DIAGONAL_CORNERS, FRAME_BESIDE, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
+import { DIAGONAL_CORNERS, FRAME_BESIDE, MARKS_ON, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
 import { goodCorners } from "../../src/edit/paint-region-edit.js";
 import { containsPoint } from "../../src/terrain/polygon.js";
 import { frame, ground, PLACES } from "../support/generated-frames.js";
@@ -353,7 +354,7 @@ describe("recordStillFeedback", () => {
     expect(page.shots.map((shot) => shot.previous?.verdict)).toEqual(["no-change", "washes"]);
   });
 
-  it("records each Mark with the ground it covers, paint_region's frame for it and a copy of the frame with the Marks drawn in", async () => {
+  it("records each Mark with the ground it covers, paint_region's frame for it and a copy of the frame it was drawn on", async () => {
     const { blueprintPath, shotsDir } = await workspace();
     await writeFile(blueprintPath, JSON.stringify({ mapSize: { width: 128, height: 128 } }));
     const before = await capture(path.join(shotsDir, "before"), "Yard", [
@@ -386,9 +387,22 @@ describe("recordStillFeedback", () => {
     ]);
 
     const shot = feedback.shots[0]!;
-    expect(shot.marked).toBe("marks/02.jpg");
-    expect(existsSync(path.join(r1.roundDir, "marks", "02.jpg"))).toBe(true);
     const [middle, left] = shot.marks!;
+    // Each on a copy of its own frame, with no other version's Marks on it; one with no version, on the first's.
+    expect([middle!.marked, left!.marked]).toEqual(["marks/2-02.jpg", "marks/1-02.jpg"]);
+    // How far a marked copy is from its frame, at most, within a few pixels of a point: far where an outline is drawn.
+    const drawnAt = async (name: string, x: number, y: number) => {
+      const pixels = async (folder: string) => sharp(path.join(r1.roundDir, folder, name)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const [copy, original] = [await pixels("marks"), await pixels("frames")];
+      const { width, height, channels } = copy.info;
+      const at = (Math.round(y * height) * width + Math.round(x * width)) * channels;
+      const from = at - 4 * channels, to = at + 5 * channels;
+      return Math.max(...copy.data.subarray(from, to).map((value, i) => Math.abs(value - original.data[from + i]!))) > 60;
+    };
+    // The right side of the first Mark's box, then of the second's.
+    const drawn = async (name: string) => [await drawnAt(name, 0.55, 0.5), await drawnAt(name, 0.3, 0.5)];
+    expect(await drawn("2-02.jpg")).toEqual([true, false]);
+    expect(await drawn("1-02.jpg")).toEqual([false, true]);
     expect(middle).toMatchObject({ mark: 1, box: [0.45, 0.45, 0.55, 0.55], version: "washes", frame: { capture: path.join(washes, "shots.json"), shot: 2, box: [0.45, 0.45, 0.55, 0.55] } });
     expect(Math.abs(middle!.ground!.centre.x)).toBeLessThan(0.5);
     expect(Math.abs(middle!.ground!.centre.y)).toBeLessThan(0.5);
@@ -399,7 +413,7 @@ describe("recordStillFeedback", () => {
     expect(left!.ground).toBeUndefined();
 
     const markdown = await readFile(path.join(r1.roundDir, "feedback.md"), "utf8");
-    expect(markdown).toContain("Marked frame: marks/02.jpg");
+    expect(markdown).toContain("; marked frame marks/2-02.jpg");
     expect(markdown).toContain("Mark 1 (drawn on washes): \"TODO(author) a note on the middle\". around cell");
     expect(markdown).toContain("\"TODO(author) a note that ends in a stop.\" box");
     expect(markdown).toContain(`paint_region frame { capture: "${path.join(washes, "shots.json")}", shot: 2`);
@@ -412,9 +426,9 @@ describe("recordStillFeedback", () => {
       { box: [0.1, 0.4, 0.3, 0.6], note: "TODO(author) a note that ends in a stop." },
     ]);
 
-    // Recording again without Marks takes the marked frame away.
+    // Recording again without Marks takes the marked frames away.
     await recordStillFeedback(r1.roundDir, [{ path: "shots/2", data: { verdict: "washes", tags: [], note: "" } }]);
-    expect(existsSync(path.join(r1.roundDir, "marks", "02.jpg"))).toBe(false);
+    expect(await readdir(path.join(r1.roundDir, "marks"))).toEqual([]);
   });
 
   it("records a diagonal Mark by its corners: its box round them, its ground through the camera and paint_region's frame for it", async () => {
@@ -436,7 +450,7 @@ describe("recordStillFeedback", () => {
     expect(right!.x).toBeGreaterThan(top!.x);
     expect(bottom!.y).toBeLessThan(left!.y);
     expect(left!.x).toBeLessThan(mark.ground!.centre.x);
-    expect(existsSync(path.join(r1.roundDir, "marks", "01.jpg"))).toBe(true);
+    expect(existsSync(path.join(r1.roundDir, "marks", "1-01.jpg"))).toBe(true);
     expect(await readFile(path.join(r1.roundDir, "feedback.md"), "utf8")).toContain("shot: 1, corners: [{ x: 0.7, y: 0.1 }, { x: 0.8, y: 0.25 }, { x: 0.7, y: 0.4 }, { x: 0.6, y: 0.25 }] }");
 
     const r2 = await buildStillReview({ target: { blueprintPath }, set: "ground", round: "r2", versions, previous: r1.roundDir });
@@ -512,6 +526,14 @@ describe("recordStillFeedback", () => {
     expect(Math.max(...stopped.map(({ x }) => x), 1 - Math.min(...stopped.map(({ y }) => y)))).toBe(1);
     for (const { x, y } of stopped) expect(Math.min(x, y, 1 - x, 1 - y)).toBeGreaterThanOrEqual(0);
     expect(Math.abs(square(stopped))).toBeLessThan(0.01);
+  });
+
+  it("shows a Mark only on the version's frame it was drawn on, under its number in the Shot", () => {
+    const marksOn = new Function(`${MARKS_ON}; return marksOn;`)() as (marks: object[], version: string) => { mark: object; i: number }[];
+    const marks = [{ version: "A" }, { version: "B" }, { version: "" }, { version: "B" }];
+    const numbers = (version: string) => marksOn(marks, version).map(({ i }) => i + 1);
+    // The third is from a page that kept no version, so it's on every frame.
+    expect([numbers("before"), numbers("A"), numbers("B")]).toEqual([[3], [1, 3], [2, 3, 4]]);
   });
 
   it("keeps a diagonal Mark's corners when the page reopens its db, and drops ones that aren't on the frame", () => {

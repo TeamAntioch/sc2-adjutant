@@ -95,7 +95,7 @@ figcaption .since { color: var(--muted); font-size: 0.75rem; }
 .lightbox img { max-width: 100%; max-height: 80vh; display: block; }
 .lightbox p { margin: 0; }
 .lightbox .close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); right: max(16px, env(safe-area-inset-right, 0px)); background: #e6e9ed; color: #111418; border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
-/* Marks: outlines over a frame, placed in fractions of it, so they sit on every version's frame alike. */
+/* Marks: outlines over the frame they were drawn on, placed in fractions of it. */
 .marks { position: absolute; inset: 0; pointer-events: none; }
 .mark-box { position: absolute; box-sizing: border-box; border: 2px solid #ffd400; box-shadow: 0 0 0 1px #111, inset 0 0 0 1px #111; }
 .mark-box span { position: absolute; left: -2px; top: -2px; min-width: 1.4em; padding: 0 3px; background: #ffd400; color: #111; font: 700 0.75rem/1.4 var(--font); text-align: center; }
@@ -242,8 +242,19 @@ export const FRAME_BESIDE = `
   }
 `;
 
+/**
+ * The page's function marksOn(marks, version): the Marks drawn on a version's frame, each as
+ * { mark, i }, i its place among all the Shot's Marks, which numbers it. A Mark with no version (from a
+ * page built before they had one) is on every frame. Plain JavaScript, exported so a test can run it.
+ */
+export const MARKS_ON = `
+  function marksOn(marks, version) {
+    return marks.map(function (mark, i) { return { mark: mark, i: i }; }).filter(function (entry) { return !entry.mark.version || entry.mark.version === version; });
+  }
+`;
+
 // Plain JavaScript, with no template literals of its own, so it sits in this one unescaped.
-const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
+const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}${MARKS_ON}
   var data = JSON.parse(document.getElementById("review-data").textContent);
   var NO_CHANGE = data.noChange;
   var sinceRound = data.previous ? "round " + data.previous.round : "the last round";
@@ -332,7 +343,7 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
       if (shot.previous.verdict) before.push(VERDICT_NAMES[shot.previous.verdict] || "best " + shot.previous.verdict);
       if (shot.previous.tags.length) before.push(shot.previous.tags.map(function (t) { return TAG_NAMES[t] || t; }).join(", "));
       if (shot.previous.note) before.push(shot.previous.note);
-      (shot.previous.marks || []).forEach(function (mark, i) { before.push("mark " + (i + 1) + (mark.note ? ": " + mark.note : "")); });
+      (shot.previous.marks || []).forEach(function (mark, i) { before.push("mark " + (i + 1) + (mark.version && data.versions.length > 1 ? " on " + mark.version : "") + (mark.note ? ": " + mark.note : "")); });
       if (before.length) parts.push(el("p", { class: "prev", text: "Round " + (data.previous ? data.previous.round : "before") + ": " + before.join(" · ") }));
     }
     $("shots").appendChild(el("section", { class: "shot", id: "shot-" + shot.shot, tabindex: "-1" }, parts));
@@ -353,7 +364,7 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
     if (entry.status === "unconfirmed") caption.appendChild(el("span", { class: "badge", text: "unconfirmed place" }));
     if (entry.change !== undefined) caption.appendChild(el("span", { class: "since", text: percent(entry.change) + (entry.changeFrom ? " changed from " + entry.changeFrom : " changed") }));
     var overlay = el("div", { class: "marks", "aria-hidden": "true" });
-    controls[shot.shot].overlays.push(overlay);
+    controls[shot.shot].overlays.push({ node: overlay, version: entry.version });
     return el("figure", null, [el("div", { class: "shotframe" }, [img, overlay]), caption].concat(entry.why ? [el("p", { class: "why", text: entry.why })] : []));
   }
   function renderFrames() {
@@ -369,7 +380,8 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
     });
   }
 
-  // Marks: drawn over every frame of their Shot, the last round's dashed, and listed with their notes.
+  // Marks: each drawn over the frame it was drawn on, and listed with its note. The last round's are
+  // dashed, over every frame of their Shot, so each version shows whether the place was dealt with.
   var shotOf = function (n) { return data.shots.filter(function (shot) { return shot.shot === n; })[0]; };
   function placeBox(node, box) {
     node.style.left = (box[0] * 100) + "%";
@@ -404,37 +416,43 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
     if (text) node.appendChild(name);
     return node;
   }
-  function fillOverlay(overlay, n) {
+  function fillOverlay(overlay, n, version) {
     var shot = shotOf(n), c = controls[n];
     overlay.textContent = "";
     var previous = (shot.previous && shot.previous.marks) || [];
     var round = data.previous ? data.previous.round : "before";
     previous.forEach(function (mark, i) { overlay.appendChild(markBox(mark, round + "·" + (i + 1), "previous")); });
-    feedback.shots[n].marks.forEach(function (mark, i) { overlay.appendChild(markBox(mark, String(i + 1), i === c.active ? "active" : "")); });
+    marksOn(feedback.shots[n].marks, version).forEach(function (entry) { overlay.appendChild(markBox(entry.mark, String(entry.i + 1), entry.i === c.active ? "active" : "")); });
   }
   function drawMarks(n) {
-    controls[n].overlays.forEach(function (overlay) { fillOverlay(overlay, n); });
-    if (viewing && viewing.shot === n) fillOverlay($("lightbox-marks"), n);
+    controls[n].overlays.forEach(function (overlay) { fillOverlay(overlay.node, n, overlay.version); });
+    if (viewing && viewing.shot === n) fillOverlay($("lightbox-marks"), n, viewing.version);
   }
   function setActive(n, i) { controls[n].active = i; drawMarks(n); }
-  // A list is rebuilt when its Marks are added or removed, else only its notes are refreshed, so typing keeps its place.
+  // A Shot's Marks under it, each with the version it's on when there are several, or, in the viewer, those
+  // on the frame shown. A list is rebuilt when its Marks are added or removed, else only its notes are
+  // refreshed, so typing keeps its place.
   function syncList(list, n, where) {
     var marks = feedback.shots[n].marks;
-    if (list.children.length !== marks.length) {
+    var listed = where === "viewer" ? marksOn(marks, viewing.version) : marks.map(function (mark, i) { return { mark: mark, i: i }; });
+    var key = JSON.stringify([n, listed.map(function (entry) { return [entry.i, entry.mark.version]; })]);
+    if (list.children.length !== listed.length || list.getAttribute("data-marks") !== key) {
       list.textContent = "";
-      marks.forEach(function (mark, i) {
+      list.setAttribute("data-marks", key);
+      listed.forEach(function (entry) {
+        var i = entry.i, on = where === "card" && data.versions.length > 1 ? entry.mark.version : "";
         var id = where + "-mark-" + n + "-" + i;
-        var note = el("textarea", { id: id, rows: "2", "aria-label": "Mark " + (i + 1) + ": what to do there" });
+        var note = el("textarea", { id: id, rows: "2", "aria-label": "Mark " + (i + 1) + (on ? " on " + on : "") + ": what to do there" });
         note.addEventListener("input", function () { setMark(n, i, { note: note.value }, true); });
         note.addEventListener("focus", function () { setActive(n, i); });
         note.addEventListener("blur", function () { setActive(n, -1); });
         var remove = el("button", { type: "button", class: "remove", text: "Remove", "aria-label": "Remove mark " + (i + 1) });
         remove.addEventListener("click", function () { removeMark(n, i); });
         note.disabled = remove.disabled = !writable;
-        list.appendChild(el("li", null, [el("span", { class: "mark-num", text: String(i + 1) }), note, remove]));
+        list.appendChild(el("li", null, [el("span", { class: "mark-num", text: (i + 1) + (on ? " · " + on : "") }), note, remove]));
       });
     }
-    Array.prototype.forEach.call(list.querySelectorAll("textarea"), function (note, i) { if (document.activeElement !== note) note.value = marks[i].note; });
+    Array.prototype.forEach.call(list.querySelectorAll("textarea"), function (note, i) { if (document.activeElement !== note) note.value = listed[i].mark.note; });
   }
   function showMarks(n) {
     var c = controls[n], count = feedback.shots[n].marks.length;
@@ -450,7 +468,7 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
   // How to draw the next Mark with the tool picked, or how to go on with the one being drawn; and what
   // the pen can do now.
   function showDrawHint() {
-    var another = viewing && feedback.shots[viewing.shot].marks.length > 0;
+    var another = viewing && marksOn(feedback.shots[viewing.shot].marks, viewing.version).length > 0;
     var place = another ? "another place" : "a place";
     var say = another ? "." : ", then say what to do there.";
     var corners = (drawing && drawing.corners) || [];
