@@ -11,7 +11,7 @@ import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildStillReview, recordStillFeedback } from "../../src/capture/still-review.js";
-import { DIAGONAL_CORNERS, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
+import { DIAGONAL_CORNERS, FRAME_BESIDE, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
 import { goodCorners } from "../../src/edit/paint-region-edit.js";
 import { containsPoint } from "../../src/terrain/polygon.js";
 import { frame, ground, PLACES } from "../support/generated-frames.js";
@@ -496,6 +496,28 @@ describe("recordStillFeedback", () => {
     const box = [0.6, 0.1, 0.8, 0.4];
     const marks = [{ box, corners, note: "" }, { box, note: "" }, { box, corners: [{ x: 2, y: 0 }], note: "" }];
     expect(restoredShot({ marks }, { verdicts: [], tags: [] }).marks.map((mark) => mark.corners)).toEqual([corners, null, null]);
+  });
+
+  it("moves the frame viewer's arrow keys to the next frame there is, in the page's order, and stops at the ends", () => {
+    type Entry = { version: string; frame: string | null };
+    type Shot = { shot: number; frames: Entry[] };
+    const { shotBeside, versionBeside } = new Function(`${FRAME_BESIDE}; return { shotBeside, versionBeside };`)() as {
+      shotBeside: (order: Shot[], at: { shot: number; version: string }, step: number) => Shot | null;
+      versionBeside: (shot: Shot, version: string, step: number) => Entry | null;
+    };
+    const shot = (n: number, ...versions: string[]): Shot => ({
+      shot: n,
+      frames: ["before", "washes", "rubble"].map((version) => ({ version, frame: versions.includes(version) ? `frames/${version}-${n}.jpg` : null })),
+    });
+    // As "Changed first" may order them; Shot 1 has no frame of washes.
+    const order = [shot(3, "before", "washes", "rubble"), shot(1, "before", "rubble"), shot(2, "before", "washes")];
+    const across = (n: number, version: string, step: number) => shotBeside(order, { shot: n, version }, step)?.shot ?? null;
+    expect([across(3, "before", 1), across(1, "before", 1), across(2, "before", 1)]).toEqual([1, 2, null]);
+    expect([across(2, "before", -1), across(1, "before", -1), across(3, "before", -1)]).toEqual([1, 3, null]);
+    expect([across(3, "washes", 1), across(2, "washes", -1)]).toEqual([2, 3]);
+    // Up and down pass over the version Shot 1 lacks.
+    const down = (version: string, step: number) => versionBeside(order[1]!, version, step)?.version ?? null;
+    expect([down("before", 1), down("rubble", 1), down("rubble", -1), down("before", -1)]).toEqual(["rubble", null, "before", null]);
   });
 
   it("scores how much each frame changed since the previous round, for the page's Changed first", async () => {
