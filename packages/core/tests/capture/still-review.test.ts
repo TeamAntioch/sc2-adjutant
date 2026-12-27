@@ -11,7 +11,7 @@ import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildStillReview, recordStillFeedback } from "../../src/capture/still-review.js";
-import { DIAGONAL_CORNERS, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
+import { DIAGONAL_CORNERS, FRAME_BESIDE, RESTORED_SHOT } from "../../src/capture/still-review-page.js";
 import { goodCorners } from "../../src/edit/paint-region-edit.js";
 import { containsPoint } from "../../src/terrain/polygon.js";
 import { frame, ground, PLACES } from "../support/generated-frames.js";
@@ -193,6 +193,30 @@ describe("buildStillReview", () => {
     expect(review.shots.map((shot: { frames: { status: string }[] }) => shot.frames[1]!.status)).toEqual(["ok", "ok", "ok", "ok"]);
     expect(review.problems).toEqual([]);
     expect(review.retakes).toEqual([]);
+  });
+
+  it("prints a version's reasons under its frames, and refuses one for a Shot the set doesn't have", async () => {
+    const { blueprintPath, shotsDir } = await workspace();
+    const taken = [
+      [1, { place: 1 }],
+      [2, { place: 2 }],
+    ] as const;
+    const before = await capture(path.join(shotsDir, "before"), "Yard", taken);
+    const washes = await capture(path.join(shotsDir, "washes"), "Yard-washes", taken);
+    const build = (reasons: { shot: number; why: string }[]) =>
+      buildStillReview({ target: { blueprintPath }, set: "ground", round: "r1", versions: [{ label: "before", captures: [before] }, { label: "washes", captures: [washes], reasons }] });
+
+    const why = "The gate stands out, so the ground under it is darker </script>";
+    const { roundDir, review } = await build([{ shot: 2, why: ` ${why} ` }]);
+    const reasons = (shots: readonly { frames: readonly { why?: string }[] }[]) => shots.map((shot) => shot.frames.map((entry) => entry.why));
+    expect(reasons(review.shots)).toEqual([
+      [undefined, undefined],
+      [undefined, why],
+    ]);
+    expect(reasons(pageData(await readFile(path.join(roundDir, "index.html"), "utf8")).shots)).toEqual(reasons(review.shots));
+
+    await expect(build([{ shot: 3, why }])).rejects.toThrow(/washes gives a reason for Shot 3, but the set's Shots are 1, 2/);
+    await expect(build([{ shot: 2, why }, { shot: 2, why }])).rejects.toThrow(/two reasons for Shot 2/);
   });
 
   it("refuses a capture whose Shots aren't the set's", async () => {
@@ -496,6 +520,28 @@ describe("recordStillFeedback", () => {
     const box = [0.6, 0.1, 0.8, 0.4];
     const marks = [{ box, corners, note: "" }, { box, note: "" }, { box, corners: [{ x: 2, y: 0 }], note: "" }];
     expect(restoredShot({ marks }, { verdicts: [], tags: [] }).marks.map((mark) => mark.corners)).toEqual([corners, null, null]);
+  });
+
+  it("moves the frame viewer's arrow keys to the next frame there is, in the page's order, and stops at the ends", () => {
+    type Entry = { version: string; frame: string | null };
+    type Shot = { shot: number; frames: Entry[] };
+    const { shotBeside, versionBeside } = new Function(`${FRAME_BESIDE}; return { shotBeside, versionBeside };`)() as {
+      shotBeside: (order: Shot[], at: { shot: number; version: string }, step: number) => Shot | null;
+      versionBeside: (shot: Shot, version: string, step: number) => Entry | null;
+    };
+    const shot = (n: number, ...versions: string[]): Shot => ({
+      shot: n,
+      frames: ["before", "washes", "rubble"].map((version) => ({ version, frame: versions.includes(version) ? `frames/${version}-${n}.jpg` : null })),
+    });
+    // As "Changed first" may order them; Shot 1 has no frame of washes.
+    const order = [shot(3, "before", "washes", "rubble"), shot(1, "before", "rubble"), shot(2, "before", "washes")];
+    const across = (n: number, version: string, step: number) => shotBeside(order, { shot: n, version }, step)?.shot ?? null;
+    expect([across(3, "before", 1), across(1, "before", 1), across(2, "before", 1)]).toEqual([1, 2, null]);
+    expect([across(2, "before", -1), across(1, "before", -1), across(3, "before", -1)]).toEqual([1, 3, null]);
+    expect([across(3, "washes", 1), across(2, "washes", -1)]).toEqual([2, 3]);
+    // Up and down pass over the version Shot 1 lacks.
+    const down = (version: string, step: number) => versionBeside(order[1]!, version, step)?.version ?? null;
+    expect([down("before", 1), down("rubble", 1), down("rubble", -1), down("before", -1)]).toEqual(["rubble", null, "before", null]);
   });
 
   it("scores how much each frame changed since the previous round, for the page's Changed first", async () => {

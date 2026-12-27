@@ -118,7 +118,7 @@ The four `before` frames show their Shots' places: the pad, the flats, the mesa 
     round: "r1",
     versions: [
       { label: "before", note: "The committed map", captures: ["missions/ashfall-relay/output/shots/ground-before"] },
-      { label: "washes", note: "The Ash Flats changed", captures: ["/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes"] },
+      { label: "washes", note: "The Ash Flats changed", captures: ["/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes"], reasons: [{ shot: 2, why: "Cracked concrete in place of the clean slabs, so the flats look worn." }] },
     ],
   }}
 >
@@ -154,6 +154,7 @@ One problem: `washes`, Shot 3 (mesa), was captured late, so the page leaves it o
         label: "washes",
         note: "The Ash Flats changed",
         captures: ["/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes", "/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes-retake"],
+        reasons: [{ shot: 2, why: "Cracked concrete in place of the clean slabs, so the flats look worn." }],
       },
     ],
   }}
@@ -164,7 +165,7 @@ One problem: `washes`, Shot 3 (mesa), was captured late, so the page leaves it o
 Every frame is on the page.
 </Claude>
 
-A version's `captures` are its `capture_shots` folders, absolute or relative to the Workspace: a full capture first, then any retakes, each filling only the Shots the earlier ones lack, matched by place. [`build_still_review`](/tools/build_still_review/)'s reply names the exact Shots to retake per version in its `retakes`. It also catches a **wrong** frame, one that shows another Shot's place, and a **missing** one, with no frame. An **unconfirmed** frame stays on the page with a badge: nothing in the reference matches it well, as after a big repaint, so look at it before you trust it. Rebuilding replaces the round until its feedback is recorded.
+A version's `captures` are its `capture_shots` folders, absolute or relative to the Workspace: a full capture first, then any retakes, each filling only the Shots the earlier ones lack, matched by place. Its `reasons` say what the change was meant to do at each Shot, and the page prints them. [`build_still_review`](/tools/build_still_review/)'s reply names the exact Shots to retake per version in its `retakes`. It also catches a **wrong** frame, one that shows another Shot's place, and a **missing** one, with no frame. An **unconfirmed** frame stays on the page with a badge: nothing in the reference matches it well, as after a big repaint, so look at it before you trust it. Rebuilding replaces the round until its feedback is recorded.
 
 The round is in `missions/ashfall-relay/output/stills/ground/r1/`: `review.json`, the frames in `frames/`, and the page, `index.html`.
 
@@ -181,6 +182,8 @@ Here's round 1 of `ground`. For each Shot, pick the best version, or no change, 
 On the page:
 
 - **Side by side** shows each Shot's versions in a row. **Flip** shows one version at a time in the same place, so a change stands out: the buttons, or keys 1 to 9, pick the version. Click a frame to see it full size.
+- The **arrow keys** move between Shots. **Left** and **Right** go to the Shot before or after, down the page or in a frame you've opened, where **Up** and **Down** go through that Shot's versions. On the page, **Enter** opens the Shot's first frame.
+- Under a frame, a line or two says **why** that version changed the place and what it was meant to do, so you can judge the frame against it. Open the frame and it is beside it.
 - **Lift shadows** brightens every frame. It changes only how the page shows them.
 - Under each Shot, pick its **verdict**: its **best** version, or **No change** (with one version, **Good** or **Needs work**). Choose any **tags** (Too busy, Too flat, Seams, Wrong colour) and write a **note**.
 - To point at one place in a Shot, **mark** it: click a frame to open it full size, drag a rectangle over the place, and say what to do there in the note box beside it. The palette beside the frame has two more tools, each with a key. **Diagonal** (**D**) is for a place that runs across the frame at an angle, as a wall or a road does in a Shot turned 45°: drag along one side of the place, let go, then move out to its other side and click. **Pen** (**P**) is for any other shape: click each corner round the place, then the first corner again, or press **Enter**. **Backspace** takes back the pen's last corner, **Esc** drops a Mark you haven't finished, and **Straight** (**S**) goes back to the plain rectangle. A Shot can have several **Marks**, numbered in the order you drew them. They show on every version's frame of the Shot, since every version frames it through the same camera, and under the Shot, where you can change a Mark's note or remove it.
@@ -299,6 +302,7 @@ One more capture, about three minutes: leave the screen alone until it's done. S
         label: "washes",
         note: "The Ash Flats changed",
         captures: ["/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes", "/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes-retake"],
+        reasons: [{ shot: 2, why: "Cracked concrete in place of the clean slabs, so the flats look worn." }],
       },
       { label: "washes-2", note: "The flats changed again, for round 1's note", captures: ["/Users/you/Library/Caches/sc2-adjutant/shots/ground-washes-2"] },
     ],
