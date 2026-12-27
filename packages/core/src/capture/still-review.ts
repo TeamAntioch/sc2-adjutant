@@ -18,6 +18,9 @@
 // (marks/<shot>.jpg), so the agent sees what was marked as well as where.
 // What it shares with a Clip Review is review-round.ts's: a Shot is its item kind.
 //
+// A version can say why it changed what each Shot shows (reasons): the page prints it under that
+// version's frame, so the author judges the change against what it was meant to do.
+//
 // Given the previous round, each frame is also scored for how much it changed since that round's
 // frame of the same Shot and version (frame-change.ts), and the page can sort the Shots a
 // recapture changed to the top. A version new this round is scored against the previous round's
@@ -51,7 +54,10 @@ export const STILL_TAGS = ["too-busy", "too-flat", "seams", "wrong-colour"] as c
 
 export type FrameStatus = "ok" | "missing" | "late" | "wrong" | "unconfirmed";
 
-export type StillVersion = RoundVersion;
+/** What a version meant to do at a Shot, by the Shot's number in the set (its first capture's). */
+export type ShotReason = { readonly shot: number; readonly why: string };
+
+export type StillVersion = RoundVersion & { readonly reasons?: readonly ShotReason[] };
 
 export type BuildStillReviewOptions = {
   /** A Mission (its round goes in its output/stills/), or a folder of sets for any Map Package. */
@@ -84,6 +90,8 @@ export type StillFrame = {
   readonly change?: number;
   /** For a version new this round: the previous round's version it was scored against, its last. */
   readonly changeFrom?: string;
+  /** What its version meant to do there, for the page to print under it. */
+  readonly why?: string;
 };
 
 /** A rectangle on a frame: [left, top, right, bottom], fractions of its width and height from its top-left corner. */
@@ -201,6 +209,17 @@ async function readPreviousFrames(roundDir: string): Promise<Map<string, Map<str
   return byPlace;
 }
 
+/** A version's reasons by Shot number, refusing one for a Shot the set doesn't have, or a second for the same Shot. */
+function reasonsByShot(version: StillVersion, shots: ReadonlySet<number>): ReadonlyMap<number, string> {
+  const reasons = new Map<number, string>();
+  for (const { shot, why } of version.reasons ?? []) {
+    if (!shots.has(shot)) throw new Error(`${version.label} gives a reason for Shot ${shot}, but the set's Shots are ${[...shots].join(", ")}`);
+    if (reasons.has(shot)) throw new Error(`${version.label} gives two reasons for Shot ${shot}: put them in one`);
+    if (why.trim()) reasons.set(shot, why.trim());
+  }
+  return reasons;
+}
+
 /** Builds a round's folder, as above. */
 export async function buildStillReview(options: BuildStillReviewOptions): Promise<BuildStillReviewResult> {
   const { versions } = options;
@@ -215,6 +234,8 @@ export async function buildStillReview(options: BuildStillReviewOptions): Promis
     if (twin !== undefined) throw new Error(`${versions[0]!.captures[0]}'s Shots ${twin} and ${shot.shot} frame the same place, so a retake can't tell them apart: give each Shot its own rect`);
     byPlace.set(placeKey(shot), shot.shot);
   }
+  const shotNumbers = new Set(setShots.map((shot) => shot.shot));
+  const reasons = new Map(versions.map((version) => [version.label, reasonsByShot(version, shotNumbers)]));
   /** A capture's frames by set Shot: its file, or why it has none. */
   const framesOf = (folder: string): Map<number, { file: string } | { lacks: "missing" | "late" }> => {
     const frames = new Map<number, { file: string } | { lacks: "missing" | "late" }>();
@@ -274,7 +295,12 @@ export async function buildStillReview(options: BuildStillReviewOptions): Promis
       // A version the previous round didn't have is scored against that round's last.
       const from = earlier && !earlier.has(entry.version) ? [...earlier.keys()].at(-1) : undefined;
       const then = entry.frame ? earlier?.get(from ?? entry.version) : undefined;
-      frames.push(then ? { ...entry, change: await frameChange(then, path.join(roundDir, entry.frame!)), ...(from ? { changeFrom: from } : {}) } : entry);
+      const why = reasons.get(entry.version)?.get(shot.shot);
+      frames.push({
+        ...entry,
+        ...(then ? { change: await frameChange(then, path.join(roundDir, entry.frame!)), ...(from ? { changeFrom: from } : {}) } : {}),
+        ...(why ? { why } : {}),
+      });
     }
     const changes = frames.flatMap((entry) => (entry.change !== undefined ? [entry.change] : []));
     shots.push({ ...shot, frames, ...(before ? { previous: shotFeedback(before) } : {}), ...(changes.length ? { change: Math.max(...changes) } : {}) });

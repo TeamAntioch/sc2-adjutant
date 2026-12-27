@@ -62,7 +62,7 @@ export function stillReviewPage(data: StillPageData): string {
     `</div>`,
     `<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption" hidden><button type="button" class="close" id="lightbox-close">Close</button>`,
     `<div class="lb-body"><div class="lb-view">${TOOL_PALETTE}<div class="stage" id="lightbox-stage" tabindex="-1"><img id="lightbox-img" alt="" draggable="false"><div class="marks" id="lightbox-marks"></div><div class="marks" id="lightbox-draft" hidden></div></div></div>`,
-    `<aside class="lb-side"><p class="lb-caption" id="lightbox-caption"></p><p class="lb-hint" id="lightbox-hint"></p><p class="lb-hint" id="lightbox-keys"></p><ol class="mark-list" id="lightbox-list"></ol></aside></div></div>`,
+    `<aside class="lb-side"><p class="lb-caption" id="lightbox-caption"></p><p class="why" id="lightbox-why" hidden></p><p class="lb-hint" id="lightbox-hint"></p><p class="lb-hint" id="lightbox-keys"></p><ol class="mark-list" id="lightbox-list"></ol></aside></div></div>`,
     reviewDataScript(data),
     `<script>${reviewScript(SCRIPT)}</script>`,
   ].join("\n");
@@ -78,7 +78,7 @@ const STYLE = `
 .shot { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 12px; }
 .shot-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .shot-head .num { font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
-.frames { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.frames { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 .frames.flip { grid-template-columns: 1fr; }
 figure { margin: 0; display: grid; gap: 4px; min-width: 0; }
 figcaption { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
@@ -89,6 +89,7 @@ figcaption b { color: var(--fg); font-family: var(--mono); font-weight: 600; }
 .badge { background: var(--warn-bg); color: var(--warn); border-radius: 999px; padding: 0 8px; font-size: 0.75rem; }
 .change { border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 0 8px; font-size: 0.75rem; }
 .change.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+.why { margin: 6px 0 0; font-size: 0.9rem; line-height: 1.45; max-width: 65ch; overflow-wrap: anywhere; }
 figcaption .since { color: var(--muted); font-size: 0.75rem; }
 .lightbox { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; gap: 8px; overflow: auto; padding: calc(env(safe-area-inset-top, 0px) + 48px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px)); }
 .lightbox img { max-width: 100%; max-height: 80vh; display: block; }
@@ -353,7 +354,7 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
     if (entry.change !== undefined) caption.appendChild(el("span", { class: "since", text: percent(entry.change) + (entry.changeFrom ? " changed from " + entry.changeFrom : " changed") }));
     var overlay = el("div", { class: "marks", "aria-hidden": "true" });
     controls[shot.shot].overlays.push(overlay);
-    return el("figure", null, [el("div", { class: "shotframe" }, [img, overlay]), caption]);
+    return el("figure", null, [el("div", { class: "shotframe" }, [img, overlay]), caption].concat(entry.why ? [el("p", { class: "why", text: entry.why })] : []));
   }
   function renderFrames() {
     data.shots.forEach(function (shot) {
@@ -598,6 +599,7 @@ const SCRIPT = `${RESTORED_SHOT}${DIAGONAL_CORNERS}${FRAME_BESIDE}
     var left = viewing && viewing.shot;
     viewing = { shot: shot.shot, version: entry.version };
     $("lightbox-img").src = entry.frame; $("lightbox-img").alt = caption; $("lightbox-caption").textContent = caption;
+    $("lightbox-why").textContent = entry.why || ""; $("lightbox-why").hidden = !entry.why;
     $("lightbox-list").textContent = "";
     $("lightbox").hidden = false;
     if (left && left !== shot.shot) showMarks(left);

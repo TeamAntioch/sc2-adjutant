@@ -58,7 +58,7 @@ describe("the Still Review tools", () => {
         round: "r1",
         versions: [
           { label: "before", captures: [path.relative(root, before)] },
-          { label: "after", note: "new washes", captures: [after] },
+          { label: "after", note: "new washes", captures: [after], reasons: [{ shot: 1, why: "Softer ground" }] },
         ],
       },
     });
@@ -71,6 +71,8 @@ describe("the Still Review tools", () => {
       retakes: [{ version: "after", shots: [{ rect: [33, 23.5, 63, 40.5], pitch: 75, yaw: 0, label: "cave" }] }],
     });
     expect(text(built)).toContain("after: Shot 2 (cave) shows Shot 1 (field)'s place");
+
+    expect(JSON.parse(await readFile(path.join(roundDir, "review.json"), "utf8")).shots[0].frames[1].why).toBe("Softer ground");
 
     const recorded = await client.callTool({
       name: "record_still_feedback",
