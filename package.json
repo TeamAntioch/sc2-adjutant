@@ -68,6 +68,7 @@
     "capture-composite": "pnpm run build && node packages/core/dist/cli/capture-composite.js",
     "facing-strip": "pnpm run build && node packages/core/dist/cli/facing-strip.js",
     "effect-tour": "pnpm run build && node packages/core/dist/cli/effect-tour.js",
+    "unit-tour": "pnpm run build && node packages/core/dist/cli/unit-tour.js",
     "probe-game": "pnpm run build && node packages/core/dist/cli/probe-game.js",
     "compare-saves": "pnpm run build && node packages/core/dist/cli/compare-saves.js",
     "placement-stats": "pnpm run build && node packages/core/dist/cli/placement-stats.js",
