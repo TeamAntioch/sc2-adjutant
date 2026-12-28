@@ -271,7 +271,7 @@ export function describePlaceholders(placeholders: PlaceholderVoices | undefined
 
 /**
  * Which of the Editor's changes sync brings back: those the compile wouldn't overwrite once sync has
- * brought the Editor's objects, regions and hidden cells into the Blueprint. Found by syncing in memory and
+ * brought the Editor's objects, regions, hidden cells and Unexplored Areas into the Blueprint. Found by syncing in memory and
  * comparing again, writing nothing.
  */
 async function syncable(workspace: Workspace, blueprintPath: string, mapPath: string, options: WriteMapPackageOptions, stopped: EditorChangesError): Promise<string[]> {

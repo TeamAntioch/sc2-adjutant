@@ -25,7 +25,7 @@ export type Owner = "compile" | "package" | "patch";
  *  - terrain: the t3 terrain files, their cell flags and water; beside Kept ground the Zones that generate write into the package's cell by cell;
  *  - pathing: CellAttribute_Pnp;
  *  - lightingMap: the lighting regions' mask;
- *  - mapInfo: MapInfo and Minimap.tga (the Blueprint's bounds.playable patches them in place), with DocumentInfo and DocumentHeader;
+ *  - mapInfo: MapInfo and Minimap.tga (the Blueprint's bounds.playable and unexploredAreas patch them in place), with DocumentInfo and DocumentHeader;
  *  - missionData: the catalogs, game strings and hotkeys the Blueprint's triggers and Mechanics bring, and the map's name strings;
  *  - doodadCatalogs: the Blueprint's own doodads' ModelData and ActorData, merged by entry beside Kept ones;
  *  - triggers: Triggers and MapScript.galaxy, the Mission's spliced in beside the Kept ones;

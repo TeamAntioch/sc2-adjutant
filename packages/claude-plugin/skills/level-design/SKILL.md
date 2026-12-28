@@ -67,6 +67,7 @@ A Mission with Kept terrain (an imported map) draws Zones only where a job needs
 - Kept doodads on a generating Zone's ground stay, moved with it, and its set pieces keep clear of them. To keep some at their height, such as road pieces a raised step should cover, list their Editor Ids in the Zone's `holdDoodads`: `"holdDoodads": [412, 413]`. List them before the first in-place compile that moves the ground (compile into a `copy` first: its warning names the doodads that moved, by Id). One already moved in the Mission's own package is set back once with `edit_kept_objects`. To clear the ground, ask for that as its own brush edit first.
 - `check_layout` skips Missions with Kept terrain, so walk the routes across the seam yourself.
 - The package keeps its own playable area unless the Blueprint gives `bounds.playable`. Then the compile sets it in MapInfo, and puts the old one back if you drop the field. Give a rectangle here: `"zones"` would shrink the map to the box round the few Zones you drew, and `"editor"` to the Editor's inset. Beat bounds can name the map's Kept regions by their Kept References. Since `check_layout` doesn't run here, read the compile's warnings for what falls outside the bounds.
+- The package keeps its own Unexplored Areas unless the Blueprint gives `unexploredAreas`. Then the compile sets it in MapInfo, in place or in a copy, and puts the old one back if you drop the field. If the author changes it in the Editor afterwards, the compile stops: run `sync` to take theirs.
 
 ## Enemy bases
 

@@ -97,6 +97,8 @@ export class PackageOutput {
   private readonly mergedAmendments = new Set<string>();
   /** Entries for the record that no file's merge makes: the Kept calls a hold switched off (recordEntries). */
   private readonly extraEntries: CompileRecordEntry[] = [];
+  /** Entry names the Blueprint declares that no written file shows (declare). */
+  private readonly declaredNames = new Set<string>();
   /** Kept objects the Blueprint has taken over (an adopted doodad Anchor's editorId), by Id: written over where they stand. */
   private readonly adopted = new Set<string>();
 
@@ -226,6 +228,11 @@ export class PackageOutput {
   /** Lists `entries` on the record as they are: what the compile changed in Kept Content and must undo once the Blueprint no longer asks (a held Kept call). */
   recordEntries(entries: readonly CompileRecordEntry[]): void {
     this.extraEntries.push(...entries);
+  }
+
+  /** Names entries the Blueprint still declares though no written file shows them, so one the author kept stays kept. */
+  declare(names: Iterable<string>): void {
+    for (const name of names) this.declaredNames.add(name);
   }
 
   /**
@@ -440,6 +447,8 @@ export class PackageOutput {
     // A reowned one is replaced as if the last compile had written it, a trigger or global with its name string and Galaxy.
     const unknown = "0".repeat(16);
     for (const entry of reowned) {
+      // Its section writes it again and records it: no file's merge replaces it.
+      if (entry.kind === "unexplored-areas") continue;
       entries.push({ ...entry, fingerprint: unknown } as CompileRecordEntry);
       if (entry.kind !== "trigger" && entry.kind !== "variable" && !(entry.kind === "function" && library === undefined)) continue;
       const type = SCRIPT_TYPES[entry.kind];
@@ -462,7 +471,7 @@ export class PackageOutput {
 
   /** The entry names of what this compile would write, to tell which kept entries the Blueprint still declares. */
   private async freshNames(): Promise<Set<string>> {
-    const names = new Set<string>();
+    const names = new Set(this.declaredNames);
     for (const [file, { content, kind }] of this.files) {
       if (typeof content !== "string") {
         names.add(`file:${file}`);

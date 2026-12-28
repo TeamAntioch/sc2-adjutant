@@ -6,7 +6,7 @@
 // of it is NativeLib's GUI actions (ADR 0002).
 
 import { isPlaced, type MissionBlueprint, type Reveal } from "../domain/mission-blueprint.js";
-import { fogLabelOf, isBlackMask, labelOf, MAPINFO_FOG, unexploredAreasOf } from "../domain/unexplored-areas.js";
+import { fogLabelOf, isBlackMask, MAPINFO_FOG } from "../domain/unexplored-areas.js";
 import { containsPoint, distanceToPolygon, type Point } from "../terrain/polygon.js";
 import { beatStart } from "./beat-start.js";
 import { objectIdOf, regionValueOf, zoneNameOf } from "./kept-ids.js";
@@ -218,24 +218,13 @@ export function revealWarnings(blueprint: RevealsBlueprint): string[] {
 }
 
 /**
- * Beside Kept terrain the package keeps its own MapInfo, so its Unexplored Areas is the author's,
- * read from `keptFog`, whatever the Blueprint says. Two warnings:
- * - a Blueprint that sets `unexploredAreas` to other than the package's: the compile doesn't write
- *   it, so the author sets the Editor's to match, or the Blueprint's (an imported value the author
- *   has since changed in the Editor, say, which sync can't bring back beside Kept terrain);
- * - with `reveals` (the Beats' reveals compiled), under Grey Mask (neither of the Black Masks) an
- *   explore shows nothing new, and only the ping is seen.
+ * Beside Kept terrain, a warning when the Beats' reveals show nothing: under Grey Mask (neither of
+ * the Black Masks) an explore shows nothing new, and only the ping is seen. `fog` is the fog string
+ * the package has once compiled: the Blueprint's `unexploredAreas`, or the package's own, which a
+ * Blueprint that asks for a Black Mask already has said how to change (kept, or not writable).
  */
-export function keptMaskWarnings(blueprint: Pick<MissionBlueprint, "beats" | "unexploredAreas">, keptFog: string, { reveals = true }: { readonly reveals?: boolean } = {}): string[] {
-  const wanted = blueprint.unexploredAreas;
-  const kept = unexploredAreasOf(keptFog);
-  const fix = kept ? `set unexploredAreas to "${kept}"` : "remove unexploredAreas";
-  return [
-    ...(wanted !== undefined && MAPINFO_FOG[wanted] !== keptFog
-      ? [`The Blueprint asks for Unexplored Areas ${labelOf(wanted)}, but beside Kept terrain the package keeps its own, ${fogLabelOf(keptFog)}: set ${labelOf(wanted)} in the Editor (Map > Map Options), or ${fix} to match the package`]
-      : []),
-    ...(reveals && !isBlackMask(keptFog) && blueprint.beats.some((beat) => beat.reveals.length > 0)
-      ? [`The package's Map Options keep Unexplored Areas at ${fogLabelOf(keptFog)}, so its Beats' reveals only ping the minimap: set it to Black Mask in the Editor (Map > Map Options) to start the Mission black`]
-      : []),
-  ];
+export function keptMaskWarnings(blueprint: Pick<MissionBlueprint, "beats" | "unexploredAreas">, fog: string): string[] {
+  if (isBlackMask(fog) || !blueprint.beats.some((beat) => beat.reveals.length > 0)) return [];
+  const asked = blueprint.unexploredAreas !== undefined && isBlackMask(MAPINFO_FOG[blueprint.unexploredAreas]);
+  return [`The map's Unexplored Areas is ${fogLabelOf(fog)}, so its Beats' reveals only ping the minimap${asked ? "" : `: set the Blueprint's unexploredAreas to "black" to start the Mission black`}`];
 }

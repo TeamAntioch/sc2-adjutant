@@ -173,26 +173,10 @@ describe("importMap", () => {
     const result = await importMap(await loadWorkspace(workspaceRoot), source, "harbour", { title: "The Harbour" });
 
     expect(JSON.parse(await readFile(path.join(missionDir, "blueprint.json"), "utf8")).unexploredAreas).toBe("black-reduced-radius");
+    // On the record, so a change made in the Editor before the first compile isn't written over (kept-unexplored-areas.test.ts).
+    expect(parseCompileRecord(await readFile(path.join(missionDir, "compile-record.json"), "utf8")).entries).toEqual([{ kind: "unexplored-areas", fog: "BlackNoUnhide", original: "BlackNoUnhide" }]);
     expect(result.notes.join("\n")).not.toMatch(/Unexplored Areas/);
   }, 30_000);
-
-  it("warns at compile once the Kept package's Unexplored Areas no longer matches the imported Blueprint, as sync can't bring it back", async () => {
-    const { workspaceRoot, source, missionDir } = await setup();
-    const mapInfo = path.join(source, "MapInfo");
-    await writeFile(mapInfo, withFog(await readFile(mapInfo), "BlackNoUnhide"));
-    const workspace = await loadWorkspace(workspaceRoot);
-    await importMap(workspace, source, "harbour", { title: "The Harbour" });
-    const blueprintPath = path.join(missionDir, "blueprint.json");
-    const mask = (warnings: readonly string[]) => warnings.filter((warning) => warning.includes("Unexplored Areas"));
-
-    expect(mask((await compileMission(workspace, blueprintPath, undefined, { savedAt })).warnings)).toEqual([]);
-
-    // The author sets Grey Mask in the Editor: the package keeps it, and the compile says how to match.
-    const kept = path.join(missionDir, "Harbour.SC2Map", "MapInfo");
-    await writeFile(kept, withFog(await readFile(kept), "Dark"));
-    expect(mask((await compileMission(workspace, blueprintPath, undefined, { savedAt })).warnings)).toEqual([expect.stringMatching(/package keeps its own, Grey Mask: .*set unexploredAreas to "grey" to match the package$/)]);
-    expect(readMapInfo(await readFile(kept)).fogType).toBe("Dark");
-  }, 60_000);
 
   it("imports a package whose Unexplored Areas the Editor doesn't have without setting it, saying so", async () => {
     const { workspaceRoot, source, missionDir } = await setup();

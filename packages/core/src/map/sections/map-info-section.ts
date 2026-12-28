@@ -1,23 +1,27 @@
 // The mapInfo section (ADR-0032): MapInfo and Minimap.tga, with DocumentInfo and DocumentHeader.
-// Written whole when the compile owns them; beside Kept terrain they are the package's, and only the
-// Blueprint's bounds.playable patches MapInfo's playable area, and the minimap, in place (ADR-0015).
+// Written whole when the compile owns them; beside Kept terrain they are the package's, and only what
+// the Blueprint sets is patched in place: bounds.playable in MapInfo and the minimap (ADR-0015), and
+// unexploredAreas in MapInfo (map/kept-unexplored-areas.ts).
+
+import type { Buffer } from "node:buffer";
 
 import { enemyPlayers } from "../../ai/enemy-ai.js";
 import type { LoadedTriggerScene } from "../../cutscene/trigger-scene.js";
-import type { CompileRecord, CompileRecordEntry } from "../../domain/compile-record.js";
+import { type CompileRecord, type CompileRecordEntry, UNEXPLORED_AREAS_ENTRY_NAME } from "../../domain/compile-record.js";
 import type { GroundBlueprint } from "../../domain/ground-blueprint.js";
 import type { MissionBlueprint } from "../../domain/mission-blueprint.js";
-import { MAPINFO_FOG } from "../../domain/unexplored-areas.js";
+import { fogLabelOf, MAPINFO_FOG } from "../../domain/unexplored-areas.js";
 import { boundsFindings } from "../../layout/bounds-checks.js";
 import type { TerrainRasterizationResult } from "../../terrain/rasterize.js";
 import { type MapInfoOptions, type MapInfoPlayer, writeMapInfo } from "../../terrain/write-map-info.js";
 import { keptMaskWarnings } from "../../triggers/beat-reveals.js";
 import { type EditorChange, type EditorDecisions, editorDecision } from "../editor-changes.js";
 import type { PlacedUnit } from "../expand-placements.js";
+import { keptUnexploredAreas, planKeptFog, unexploredAreasEntries } from "../kept-unexplored-areas.js";
 import { assumedPlayableBounds, playableBounds, playableMarginWarnings } from "../map-bounds.js";
 import type { OwnershipPlan } from "../ownership-plan.js";
 import type { PackageOperation, PackageView, SectionResult } from "../package-sections.js";
-import { MAP_BOUNDS_ENTRY_NAME, type MapBoundsEntry, mapInfoBounds, maskMinimap, patchMapInfoBounds, planKeptBounds } from "../patch-map-info.js";
+import { MAP_BOUNDS_ENTRY_NAME, type MapBoundsEntry, mapInfoBounds, maskMinimap, patchMapInfoBounds, patchMapInfoFog, planKeptBounds } from "../patch-map-info.js";
 import { readMapInfo } from "../read-map-info.js";
 import { stableObjectId } from "../stable-object-id.js";
 import { writeDocumentHeader } from "../write-document-header.js";
@@ -34,7 +38,7 @@ export type MapInfoInput = {
   readonly units: readonly PlacedUnit[];
   /** The map's dependencies, the Blueprint's with what its doodads need. */
   readonly dependencies: readonly string[];
-  /** Whether the compile's triggers reveal what a Beat points at: beside Kept terrain the package's Unexplored Areas must allow it. */
+  /** Whether the compile's triggers reveal what a Beat points at: beside Kept terrain the package's Unexplored Areas may not show it. */
   readonly reveals: boolean;
   readonly triggerScenes?: readonly LoadedTriggerScene[];
   readonly previousRecord?: CompileRecord;
@@ -42,7 +46,7 @@ export type MapInfoInput = {
 };
 
 export async function mapInfoSection(input: MapInfoInput, plan: OwnershipPlan, pkg: PackageView): Promise<SectionResult> {
-  const { blueprint, terrain, units, dependencies, reveals, previousRecord, decisions } = input;
+  const { blueprint, terrain, units, dependencies, previousRecord, decisions } = input;
   const operations: PackageOperation[] = [];
   const entries: CompileRecordEntry[] = [];
   const changes: EditorChange[] = [];
@@ -75,20 +79,6 @@ export async function mapInfoSection(input: MapInfoInput, plan: OwnershipPlan, p
     );
   }
 
-  // Beside Kept terrain the package's MapInfo, and so its Unexplored Areas, is the author's: the
-  // warnings go by its fog string, not the Blueprint's. It's read when a Beat reveals something, or
-  // the Blueprint asks for a mask the package may not have; a MapInfo that can't be read costs the
-  // warnings, not the compile.
-  const maskWarnings: string[] = [];
-  if (plan.besideKept && (reveals || blueprint.unexploredAreas !== undefined)) {
-    try {
-      maskWarnings.push(...keptMaskWarnings(blueprint, readMapInfo((await pkg.read("MapInfo"))!).fogType, { reveals }));
-    } catch (error) {
-      const why = reveals ? ", so the Beats' reveals may only ping the minimap" : "";
-      maskWarnings.push(`Couldn't read the package's Unexplored Areas from its MapInfo (${error instanceof Error ? error.message : String(error)})${why}: check Map > Map Options`);
-    }
-  }
-
   // Beside Kept terrain MapInfo is the package's, and the Blueprint's bounds.playable sets its playable area in place (ADR-0015).
   const patches = plan.owner("mapInfo") === "patch";
   const wanted = patches ? playableBounds(blueprint, { keptTerrain: true }) : playable;
@@ -97,13 +87,15 @@ export async function mapInfoSection(input: MapInfoInput, plan: OwnershipPlan, p
   const previous = (previousRecord?.entries ?? []).filter((entry): entry is MapBoundsEntry => entry.kind === "map-bounds");
   // The rectangle the map plays in: beside Kept terrain the package's, unless the Blueprint sets one.
   let mapRect = wanted;
+  // MapInfo with its bounds and Unexplored Areas patched; undefined while neither changes it.
+  let patched: Buffer | undefined;
   if (patches && (wanted || previous.length > 0)) {
     const mapInfo = (await pkg.read("MapInfo"))!;
     const current = mapInfoBounds(mapInfo);
     const boundsPlan = planKeptBounds({ current, previous, wanted, decision: editorDecision(decisions ?? {}, MAP_BOUNDS_ENTRY_NAME) });
     if (boundsPlan.change) changes.push(boundsPlan.change);
     if (boundsPlan.write) {
-      operations.push({ kind: "patch-kept", file: "MapInfo", content: patchMapInfoBounds(mapInfo, boundsPlan.write) });
+      patched = patchMapInfoBounds(mapInfo, boundsPlan.write);
       // The Kept minimap is black outside the bounds it was drawn for: masked to the new ones, or redrawn by an Editor save.
       const kept = await pkg.read("Minimap.tga");
       const minimap = kept ? maskMinimap(kept, blueprint.mapSize, current, boundsPlan.write) : undefined;
@@ -121,17 +113,72 @@ export async function mapInfoSection(input: MapInfoInput, plan: OwnershipPlan, p
       .catch(() => undefined);
   }
   if (mapRect) warnings.push(...boundsFindings(blueprint, mapRect, input.triggerScenes ?? []));
+  const areas = patches ? keptFog(input, patched ?? (await pkg.read("MapInfo"))) : undefined;
+  if (areas?.change) changes.push(areas.change);
+  entries.push(...(areas?.entries ?? []));
+  patched = areas?.content ?? patched;
+  if (patched) operations.push({ kind: "patch-kept", file: "MapInfo", content: patched });
 
   return {
     operations,
     entries,
     changes,
-    warnings: [...warnings, ...maskWarnings],
+    ...(areas?.kept ? { declares: [UNEXPLORED_AREAS_ENTRY_NAME] } : {}),
+    warnings: [...warnings, ...(areas?.warnings ?? [])],
     components: [
       { type: "info", path: "DocumentInfo" },
       { type: "mapi", path: "MapInfo" },
     ],
   };
+}
+
+/**
+ * The Unexplored Areas of a Kept MapInfo: the Blueprint's written when it sets one
+ * (planKeptFog), and the warnings on what the map then has. A MapInfo that can't be read or
+ * patched costs the setting, said in a warning, not the compile, and what the record lists stays.
+ */
+function keptFog(
+  { blueprint, reveals, previousRecord, decisions = {} }: MapInfoInput,
+  mapInfo: Buffer | undefined,
+): { readonly content?: Buffer; readonly entries: readonly CompileRecordEntry[]; readonly change?: EditorChange; readonly kept?: boolean; readonly warnings: readonly string[] } {
+  const wanted = blueprint.unexploredAreas === undefined ? undefined : MAPINFO_FOG[blueprint.unexploredAreas];
+  const previous = unexploredAreasEntries(previousRecord);
+  // Discarded by name, one kept before is the Blueprint's to write again.
+  const wasKept = keptUnexploredAreas(previousRecord);
+  const reowned = wasKept && Array.isArray(decisions.discard) && decisions.discard.includes(UNEXPLORED_AREAS_ENTRY_NAME);
+  const kept = wasKept && !reowned;
+  if (wanted === undefined && previous.length === 0 && !reveals) return { entries: [], warnings: [] };
+  const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+  let current: string;
+  try {
+    if (!mapInfo) throw new Error("it has none");
+    current = readMapInfo(mapInfo).fogType;
+  } catch (error) {
+    const costs = [...(wanted === undefined ? [] : ["the Blueprint's unexploredAreas isn't written"]), ...(reveals ? ["the Beats' reveals may only ping the minimap"] : [])];
+    return {
+      entries: previous,
+      kept: kept && wanted !== undefined,
+      warnings: [`Couldn't read the package's Unexplored Areas from its MapInfo (${messageOf(error)})${costs.length > 0 ? `, so ${costs.join(" and ")}` : ""}: check Map > Map Options`],
+    };
+  }
+  const plan = planKeptFog({ current, previous, wanted, kept, decision: editorDecision(decisions, UNEXPLORED_AREAS_ENTRY_NAME) });
+  const change = plan.change ? { change: plan.change } : {};
+  const after = (fog: string): string[] => (reveals ? keptMaskWarnings(blueprint, fog) : []);
+  if (plan.write === undefined) return { entries: plan.entry ? [plan.entry] : [], ...change, kept: plan.kept ?? false, warnings: after(current) };
+  try {
+    return {
+      content: patchMapInfoFog(mapInfo!, plan.write),
+      entries: plan.entry ? [plan.entry] : [],
+      ...change,
+      warnings: [...(plan.warning && !reowned ? [plan.warning] : []), ...after(plan.write)],
+    };
+  } catch (error) {
+    return {
+      entries: previous,
+      ...change,
+      warnings: [`Couldn't set the package's Unexplored Areas to ${fogLabelOf(plan.write)} (${messageOf(error)}), so it stays ${fogLabelOf(current)}: set it in the Editor (Map > Map Options)`, ...after(current)],
+    };
+  }
 }
 
 /** What a compiled package's MapInfo and DocumentHeader say of the map, beyond its ground. */

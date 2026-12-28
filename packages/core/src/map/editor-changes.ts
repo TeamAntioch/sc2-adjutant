@@ -364,7 +364,7 @@ export async function editorChanges(
       // An uncommitted file is each machine's own (a mod's placeholder or community asset): replaced without a word.
       case "uncommitted":
         break;
-      // Galaxy blocks follow their trigger; terrain cells and texture sets are compared where they are written (src/map/zones-beside-kept.ts), the hidden bit in src/map/hidden-cells-changes.ts.
+      // Galaxy blocks follow their trigger; terrain cells and texture sets are compared where they are written (src/map/zones-beside-kept.ts), the hidden bit in src/map/hidden-cells-changes.ts, a Kept MapInfo's bounds and Unexplored Areas in src/map/sections/map-info-section.ts.
       default:
         break;
     }
@@ -424,6 +424,8 @@ export function keptEntryOf(entry: CompileRecordEntry): KeptEntry | undefined {
       return { kind: "texture-set", id: entry.id, set: entry.set, blocks: entry.blocks };
     case "hidden-cells":
       return entry.cells.length > 0 ? { kind: "hidden-cells", cells: entry.cells } : undefined;
+    case "unexplored-areas":
+      return { kind: "unexplored-areas" };
     default:
       return undefined;
   }
@@ -485,6 +487,9 @@ export function describeUnusedKept(entry: KeptEntry, blueprint?: Pick<MissionBlu
   }
   if (entry.kind === "texture-set") {
     return `Texture set ${entry.id} (set ${entry.set}) was kept as the Editor left it (--keep), so the compile no longer writes its name, slots or blocks, and paints its Zones from the sets their blocks are on: compile with --discard ${name} to have it written again`;
+  }
+  if (entry.kind === "unexplored-areas") {
+    return `The package's Unexplored Areas was kept as the Editor left it (--keep), so the compile no longer writes the Blueprint's unexploredAreas: run sync to bring the Editor's into the Blueprint, remove unexploredAreas, or compile with --discard ${name} to have the Blueprint's written again`;
   }
   if (entry.kind === "object") {
     const anchor = anchorOf(blueprint, entry.id);

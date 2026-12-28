@@ -83,6 +83,13 @@ export const CompileRecordEntrySchema = z.discriminatedUnion("kind", [
    * compile reads the rectangle itself to tell an Editor change.
    */
   z.object({ kind: z.literal("map-bounds"), bounds: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]), original: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]) }),
+  /**
+   * A Kept MapInfo's Unexplored Areas, which the Blueprint's `unexploredAreas` asks for
+   * (map/kept-unexplored-areas.ts): the fog string the package has from it, and the one it had
+   * before, put back once the Blueprint no longer asks. Listed even when the two are the same, so a
+   * later Editor change shows. MapInfo stays Kept Content, so the entry has no fingerprint.
+   */
+  z.object({ kind: z.literal("unexplored-areas"), fog: z.string(), original: z.string() }),
 ]);
 
 export type CompileRecordEntry = z.infer<typeof CompileRecordEntrySchema>;
@@ -91,6 +98,8 @@ export type CompileRecordEntry = z.infer<typeof CompileRecordEntrySchema>;
 export const MAP_BOUNDS_ENTRY_NAME = "map-bounds:MapInfo";
 /** What the compile's hidden cells are called on the command line, and cells kept from them by their first: `hidden-cells:193,87`. */
 export const HIDDEN_CELLS_ENTRY_NAME = "hidden-cells";
+/** What a Kept MapInfo's Unexplored Areas is called on the command line. */
+export const UNEXPLORED_AREAS_ENTRY_NAME = "unexplored-areas:MapInfo";
 
 /**
  * Compiled Content the author kept when the Editor had changed it (compile-map --keep): it left the
@@ -116,6 +125,8 @@ export const KeptEntrySchema = z.discriminatedUnion("kind", [
   }),
   /** Cells whose hidden bit the author changed in the Editor and kept: the compile leaves that bit as the package has it while they stay here. */
   z.object({ kind: z.literal("hidden-cells"), cells: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), z.number().int().positive(), z.number().int().positive()])).min(1) }),
+  /** A Kept MapInfo's Unexplored Areas the author changed in the Editor and kept: the compile leaves it while the Blueprint asks for another. */
+  z.object({ kind: z.literal("unexplored-areas") }),
   /** Cells of a generating Zone the author hand-edited and kept: no Zone writes them while they stay here. */
   z.object({
     kind: z.literal("terrain-cells"),
@@ -186,6 +197,8 @@ export function entryName(entry: CompileRecordEntry | KeptEntry): string {
       return "hidden" in entry ? HIDDEN_CELLS_ENTRY_NAME : `${HIDDEN_CELLS_ENTRY_NAME}:${entry.cells[0]![0]},${entry.cells[0]![1]}`;
     case "map-bounds":
       return MAP_BOUNDS_ENTRY_NAME;
+    case "unexplored-areas":
+      return UNEXPLORED_AREAS_ENTRY_NAME;
     default:
       return `${entry.kind}:${entry.id}`;
   }
