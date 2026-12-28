@@ -629,6 +629,11 @@ export type CaptureTourResult = {
    * order. Optional, so a Host Adapter written before it still fits: core reads none as none late.
    */
   readonly late?: readonly number[];
+  /**
+   * Set when the tour's copy couldn't be closed and is still open in the Editor. Core then keeps the
+   * copy on disk, where `editor.closeCaptureCopies` knows it by, and asks for that before the next tour.
+   */
+  readonly leftOpen?: boolean;
 };
 
 /**

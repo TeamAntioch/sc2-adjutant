@@ -3,9 +3,9 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { returningFocus } from "../focus.ts";
+import { returningFocus, startFocusGuard } from "../focus.ts";
 
 const PATH = process.env.PATH;
 let folder: string;
@@ -50,5 +50,19 @@ describe.skipIf(process.platform === "win32")("returningFocus", () => {
     const calls = await fakeOsascript("exit 1");
     expect(await returningFocus(async () => "done")).toBe("done");
     expect(await calls()).toBe("");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("startFocusGuard", () => {
+  it("gives the guard its life and hold, and tells it when the click is done, before it ends", async () => {
+    const said = path.join(folder, "said");
+    const bin = path.join(folder, "guard");
+    await writeFile(bin, `#!/bin/sh\necho "$@" > "${said}.part"\ncat >> "${said}.part"\nmv "${said}.part" "${said}"\n`);
+    await chmod(bin, 0o755);
+    const guard = startFocusGuard(bin, 120, () => undefined, 5);
+    guard.gameOnly();
+    guard.giveBack();
+    guard.stop();
+    await vi.waitFor(async () => expect(await readFile(said, "utf8")).toBe("120 5\ngame\nback\n"), { timeout: 5000 });
   });
 });

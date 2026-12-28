@@ -31,7 +31,7 @@ afterEach(async () => {
 type Tour = (request: CaptureTourRequest) => Promise<CaptureTourResult | void>;
 
 /** A host whose tour runs `before` (to hold it or fail it), then writes a frame per stop; it records every call. */
-async function setup({ before, processes, late = [] }: { before?: Tour; processes?: boolean; late?: readonly number[] } = {}) {
+async function setup({ before, processes, late = [], leftOpen = () => false }: { before?: Tour; processes?: boolean; late?: readonly number[]; leftOpen?: () => boolean } = {}) {
   const folder = await mkdtemp(path.join(tmpdir(), "broker-"));
   folders.push(folder);
   const cacheDir = path.join(folder, "cache");
@@ -93,7 +93,7 @@ async function setup({ before, processes, late = [] }: { before?: Tour; processe
         request.log?.(`stop ${i + 1}`);
       }
       const lateHere = late.filter((stop) => stop <= xs.length);
-      return { frames: xs.length - lateHere.length, end: "done", late: lateHere };
+      return { frames: xs.length - lateHere.length, end: "done", late: lateHere, ...(leftOpen() ? { leftOpen: true } : {}) };
     } finally {
       running--;
     }
@@ -261,6 +261,23 @@ describe("the Editor Broker", () => {
     expect(path.dirname(a.copy!)).toBe(path.join(t.cacheDir, "capture", "maps"));
     expect(a.copy).not.toBe(b.copy);
     expect(existsSync(a.copy!)).toBe(false);
+  });
+
+  it("keeps a copy the Editor still has open, and closes copies again before the next tour", async () => {
+    let first = true;
+    const t = await setup({ leftOpen: () => first });
+    await t.start();
+    const [alpha, beta] = [await t.map("Alpha"), await t.map("Beta")];
+    const a = await runCaptureJob(t.job(alpha, "a", [40]), { socketPath: t.socketPath });
+    first = false;
+    const b = await runCaptureJob(t.job(beta, "b", [50]), { socketPath: t.socketPath });
+    await runCaptureJob(t.job(beta, "c", [60]), { socketPath: t.socketPath });
+
+    expect([a.end, a.leftOpen, b.leftOpen]).toEqual(["done", true, undefined]);
+    // The host only closes a copy that is on disk.
+    expect(existsSync(a.copy!)).toBe(true);
+    expect(existsSync(b.copy!)).toBe(false);
+    expect(t.calls.map((call) => call.replace(/-\w+\.SC2Map$/, ""))).toEqual(["close copies", "tour Alpha a", "close copies", "tour Beta b", "tour Beta c"]);
   });
 
   it("merges waiting jobs on the same map and lighting into one tour, and gives each job only its own frames", async () => {

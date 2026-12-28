@@ -40,10 +40,11 @@ export async function returningFocus<T>(action: () => Promise<T>): Promise<T> {
 
 /**
  * focus-guard <seconds> <hold>: until its standard input closes, or <seconds> pass, gives the front back whenever the
- * game or the Editor takes it, to the last other app that had it. A line on its input lets the
+ * game or the Editor takes it, to the last other app that had it. The line "game" on its input lets the
  * Editor be from then on. An author who starts in the Editor keeps it: it's then the app the front
- * goes back to. <hold> is how long the app may keep the front the first time, in seconds: long enough for a
- * menu click that needs it. Sets AXFrontmost, since macOS refuses `activate` from the background. Prints a line each time.
+ * goes back to. <hold> is how long the app may keep the front each time, in seconds, for a menu
+ * click that needs it, until the line "back" on its input says the click is done. Sets AXFrontmost,
+ * since macOS refuses `activate` from the background. Prints a line each time.
  */
 export const FOCUS_GUARD_SWIFT = `import AppKit
 import ApplicationServices
@@ -56,7 +57,9 @@ var last = NSWorkspace.shared.frontmostApplication.flatMap { executable($0) == "
 var guarded: Set<String> = ["SC2", "StarCraft II Editor"]
 if let last { guarded.remove(executable(last)) }
 DispatchQueue.global().async {
-  while readLine() != nil { DispatchQueue.main.async { guarded = ["SC2"] } }
+  while let line = readLine() {
+    DispatchQueue.main.async { if line == "back" { hold = 0 } else { guarded = ["SC2"] } }
+  }
   exit(0)
 }
 while Date() < deadline {
@@ -67,10 +70,8 @@ while Date() < deadline {
     last = front
     continue
   }
-  if hold > 0 {
-    RunLoop.main.run(until: Date().addingTimeInterval(hold))
-    hold = 0
-  }
+  let until = Date().addingTimeInterval(hold)
+  while hold > 0 && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
   // The author may have gone elsewhere meanwhile.
   guard let back = last, !back.isTerminated, NSWorkspace.shared.frontmostApplication == front else { continue }
   let result = AXUIElementSetAttributeValue(AXUIElementCreateApplication(back.processIdentifier), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
@@ -82,6 +83,8 @@ while Date() < deadline {
 export type FocusGuard = {
   /** Guards against the game only from here on: the author may want the Editor. */
   readonly gameOnly: () => void;
+  /** Ends the hold, for good: what needed the front is done with it. */
+  readonly giveBack: () => void;
   readonly stop: () => void;
 };
 
@@ -92,5 +95,5 @@ export function startFocusGuard(bin: string, seconds: number, log: (line: string
   child.stdout.on("data", (data: Buffer) => {
     for (const line of data.toString().split("\n")) if (line) log(line);
   });
-  return { gameOnly: () => void child.stdin.write("game\n"), stop: () => void child.stdin.end() };
+  return { gameOnly: () => void child.stdin.write("game\n"), giveBack: () => void child.stdin.write("back\n"), stop: () => void child.stdin.end() };
 }
