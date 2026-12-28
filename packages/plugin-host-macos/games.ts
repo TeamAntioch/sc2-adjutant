@@ -8,32 +8,38 @@ import type { GameProcess, GameSystem } from "@team-antioch/sc2-adjutant/plugin-
 
 const run = promisify(execFile);
 
-/** The game processes in `ps -axww -o pid=,lstart=,command=` output: the start time is `lstart`'s, as printed, and only compared; the command is kept for the log. */
-export function parseGames(output: string): GameProcess[] {
-  const games: GameProcess[] = [];
-  for (const line of output.split("\n")) {
-    const match = /^\s*(\d+)\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(.*)$/.exec(line);
-    // The same test pgrep made: the game's executable inside its bundle, followed by its arguments.
-    if (match && match[3]!.includes("MacOS/SC2 ")) games.push({ pid: Number(match[1]), startedAt: match[2]!, command: match[3]!.trim() });
-  }
-  return games;
+/**
+ * The processes running the program `name`, in `ps -axww -o pid=,lstart=,ucomm=,command=` output. The
+ * program's own name (`ucomm`) decides, not the command alone: a shell command that only mentions
+ * the game's path, such as a script waiting for the game to quit, was taken for a game and refused
+ * three captures (2026-12-28), and `quitOtherGames` would have killed it.
+ */
+function running(output: string, name: string): (GameProcess & { readonly command: string })[] {
+  const line = new RegExp(`^\\s*(\\d+)\\s+(\\w{3} \\w{3}\\s+\\d+ \\d\\d:\\d\\d:\\d\\d \\d{4})\\s+${name}\\s+(/.*)$`);
+  return output.split("\n").flatMap((each) => {
+    const match = line.exec(each);
+    return match ? [{ pid: Number(match[1]), startedAt: match[2]!, command: match[3]!.trim() }] : [];
+  });
 }
+
+/** The game processes in that output: the start time is `lstart`'s, as printed, and only compared; the command is kept for the log. */
+export const parseGames = (output: string): GameProcess[] =>
+  // The game's executable inside its bundle, followed by its arguments.
+  running(output, "SC2").filter((each) => `${each.command} `.includes(".app/Contents/MacOS/SC2 "));
 
 /**
  * Whether `ps` output in parseGames' format shows the game's sign-in browser, started since the game
  * was. The game opens it only for Battle.net's sign-in page, and only one that started after it is
  * its own: the Editor has the same browser.
  */
-export function showsSignIn(output: string, game: GameProcess): boolean {
-  return output.split("\n").some((line) => {
-    const match = /^\s*\d+\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(.*)$/.exec(line);
-    return match !== null && match[2]!.includes("/BlizzardBrowser.app/Contents/MacOS/BlizzardBrowser") && Date.parse(match[1]!) >= Date.parse(game.startedAt);
-  });
-}
+export const showsSignIn = (output: string, game: GameProcess): boolean =>
+  running(output, "BlizzardBrowser").some(
+    (each) => each.command.includes("/BlizzardBrowser.app/Contents/MacOS/BlizzardBrowser") && Date.parse(each.startedAt) >= Date.parse(game.startedAt),
+  );
 
-/** Every process, with its start time and command, as parseGames reads them. */
+/** Every process, with its start time, program name and command, as parseGames reads them. */
 const processes = async (): Promise<string> =>
-  (await run("ps", ["-axww", "-o", "pid=,lstart=,command="], { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024 })).stdout;
+  (await run("ps", ["-axww", "-o", "pid=,lstart=,ucomm=,command="], { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
 /** Whether this game has Battle.net's sign-in page open (showsSignIn). */
 export const askedToSignIn = async (game: GameProcess): Promise<boolean> => showsSignIn(await processes(), game);
