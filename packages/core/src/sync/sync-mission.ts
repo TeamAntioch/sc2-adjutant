@@ -9,7 +9,8 @@
 // doodad placed on ground the compile writes, which sync adopts as an Anchor at its own Editor Id.
 // Beside Kept ground the object and region steps run only on the Mission's own package with its
 // record, and compare with the ground and dressing the next compile writes there (zonesForSync);
-// the hidden cells come back whatever the object and region steps may do.
+// the hidden cells, and Unexplored Areas where the Blueprint sets it, come back whatever the object
+// and region steps may do.
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -19,10 +20,11 @@ import { type EditResult, editMissionBlueprint } from "../edit/edit-blueprint.js
 import { readObjectsXml } from "../map/read-objects-xml.js";
 import { readRegionsXml } from "../map/read-regions-xml.js";
 import { readMapInfo } from "../map/read-map-info.js";
-import { labelOf, unexploredAreasOf } from "../domain/unexplored-areas.js";
-import { missionMapPackage, readCompileRecord, saveCompileRecord } from "../map/mission-package.js";
+import { fogLabelOf, labelOf, unexploredAreasOf } from "../domain/unexplored-areas.js";
+import { fogChangedInEditor, keptUnexploredAreas, unexploredAreasEntries } from "../map/kept-unexplored-areas.js";
+import { missionCopyFiles, missionMapPackage, readCompileRecord, readCompileRecordAt, saveCompileRecord } from "../map/mission-package.js";
 import { numberRegions } from "../map/write-regions-xml.js";
-import { type CompileRecord, recordedIds } from "../domain/compile-record.js";
+import { type CompileRecord, type CompileRecordEntry, recordedIds } from "../domain/compile-record.js";
 import { realPathOf } from "../util/inside.js";
 import { WATER_DATA } from "../map/write-water.js";
 import { hasKeptTerrain, type MissionBlueprint, missionBlueprintSchema } from "../domain/mission-blueprint.js";
@@ -78,6 +80,8 @@ type EditorState = {
   readonly untouchedRegions?: ReadonlySet<number>;
   /** MapInfo's fog string (Unexplored Areas), or why it couldn't be read; neither when there is no MapInfo. */
   readonly fog?: { readonly value: string } | { readonly unread: string };
+  /** The record its Unexplored Areas is told by: the Mission's own package's, or the one beside a compiled copy. */
+  readonly fogRecord?: CompileRecord;
   /** The terrain files, and the compile record that says which of them the Editor saved (the Mission's own package only). */
   readonly terrain: { readonly files: EditorTerrainFiles; readonly record: CompileRecord | undefined };
   /** The package's painted pathing (CellAttribute_Pnp), when it has one. */
@@ -101,10 +105,12 @@ async function readEditorState(blueprintPath: string, mapPath: string, raw: Reco
   // The record says which objects and regions the compile wrote, and at what ids, in the Mission's own package.
   const own = (await realPathOf(mapPath)) === (await realPathOf(await missionMapPackage(blueprintPath)));
   const record = own ? await readCompileRecord(blueprintPath) : undefined;
+  const copyRecord = own ? undefined : await readCompileRecordAt(missionCopyFiles(mapPath).record);
+  const fogState = { ...(fog ? { fog } : {}), ...((record ?? copyRecord) ? { fogRecord: (record ?? copyRecord)! } : {}) };
   const terrain = { files: await readTerrainFiles(mapPath), record };
   const pathingPath = path.join(mapPath, PATHING_FILE);
   const pathing = existsSync(pathingPath) ? { pathing: await readFile(pathingPath) } : {};
-  if (!record) return { own, objects: all, adopted: new Set(), unowned: [], kept: new Set(), editorRegions, recordedRegions: undefined, ...(fog ? { fog } : {}), terrain, ...pathing };
+  if (!record) return { own, objects: all, adopted: new Set(), unowned: [], kept: new Set(), editorRegions, recordedRegions: undefined, ...fogState, terrain, ...pathing };
   // An object or region the author kept (compile-map --keep) is still the Blueprint's declaration, not a deletion.
   const compiled = recordedIds(record, "object");
   const kept = new Set((record.kept ?? []).flatMap((entry) => (entry.kind === "object" || entry.kind === "region" ? [entry.id] : [])));
@@ -123,7 +129,7 @@ async function readEditorState(blueprintPath: string, mapPath: string, raw: Reco
     editorRegions,
     recordedRegions: regionPlaces(record, editorRegions ?? []),
     untouchedRegions: regionsXml !== undefined ? regionsAsCompiled(regionsXml, record) : new Set(),
-    ...(fog ? { fog } : {}),
+    ...fogState,
     terrain,
     ...pathing,
   };
@@ -157,18 +163,29 @@ async function readFog(mapInfoPath: string): Promise<EditorState["fog"]> {
  * writes MapInfo whole from the Blueprint, so without this an Editor change is lost at the next
  * compile. The default Black Mask leaves the field out. A fog string the Editor doesn't have is
  * left alone, said once per sync until the next compile replaces it with the Blueprint's.
+ *
+ * Beside Kept terrain the setting is the package's unless the Blueprint sets `unexploredAreas`, so
+ * an unset one stays unset, and Black Mask is written out. From the Mission's own package, or a
+ * compiled copy, only a change made in the Editor comes back: where the record shows none, the
+ * Blueprint's is the newer, and the next compile writes it. `synced` is the fog string brought back.
  */
-function syncUnexploredAreas(raw: Record<string, unknown>, fog: EditorState["fog"]): { readonly blueprint: Record<string, unknown>; readonly changed: string[]; readonly notes: string[] } {
+function syncUnexploredAreas(raw: Record<string, unknown>, { fog, own, fogRecord }: Pick<EditorState, "fog" | "own" | "fogRecord">): { readonly blueprint: Record<string, unknown>; readonly changed: string[]; readonly notes: string[]; readonly synced?: string } {
   const unchanged = { blueprint: raw, changed: [], notes: [] };
-  if (!fog) return unchanged;
+  const besideKept = keptTerrain(raw);
+  if (!fog || (besideKept && raw.unexploredAreas === undefined)) return unchanged;
   if ("unread" in fog) return { ...unchanged, notes: [`Unexplored Areas, as MapInfo couldn't be read (${fog.unread})`] };
   const value = unexploredAreasOf(fog.value);
   // As stored, before validation: a value the schema refuses is still replaced, and named as it is.
   const current: unknown = raw.unexploredAreas ?? "black";
-  if (!value) return { ...unchanged, notes: [`Unexplored Areas ${JSON.stringify(fog.value)} isn't one of the Editor's three, so the Blueprint keeps ${labelOf(current)}, which the next compile writes`] };
+  if (!value) return { ...unchanged, notes: [`Unexplored Areas ${JSON.stringify(fog.value)} isn't one of the Editor's three, so the Blueprint keeps ${labelOf(current)}${besideKept ? "" : ", which the next compile writes"}`] };
   if (value === current) return unchanged;
+  if (besideKept && (own || fogRecord) && !keptUnexploredAreas(fogRecord)) {
+    const previous = unexploredAreasEntries(fogRecord);
+    if (previous.length === 0) return { ...unchanged, notes: [`The package's Unexplored Areas is ${fogLabelOf(fog.value)}, and no compile has written the Blueprint's ${labelOf(current)} yet: the next one does. To keep the package's, set unexploredAreas to "${value}"`] };
+    if (!fogChangedInEditor(previous, fog.value)) return unchanged;
+  }
   const { unexploredAreas: _, ...rest } = raw;
-  return { blueprint: value === "black" ? rest : { ...raw, unexploredAreas: value }, changed: [`${labelOf(current)} → ${labelOf(value)} (${value})`], notes: [] };
+  return { blueprint: value === "black" && !besideKept ? rest : { ...raw, unexploredAreas: value }, changed: [`${labelOf(current)} → ${labelOf(value)} (${value})`], notes: [], synced: fog.value };
 }
 
 /**
@@ -189,8 +206,12 @@ const keptTerrain = ({ zones }: Record<string, unknown>): boolean => hasKeptTerr
 
 const KEPT_EDIT = "Kept objects and regions are edited where they lie, with edit_kept_objects (npm run edit-kept).";
 
-/** Refuses a Blueprint with no Zones: everything in its package is Kept Content (ADR-0010), so there's nothing to bring back. */
-function refuseNoZones(blueprintPath: string, raw: Record<string, unknown>): void {
+/**
+ * Refuses a Blueprint with no Zones: everything in its package is Kept Content (ADR-0010), so
+ * there's nothing to bring back, unless it sets the package's Unexplored Areas.
+ */
+function refuseNoZones(blueprintPath: string, mapPath: string, raw: Record<string, unknown>): void {
+  if (raw.unexploredAreas !== undefined && existsSync(path.join(mapPath, "Objects"))) return;
   if (!keptTerrain(raw) || (Array.isArray(raw.zones) && raw.zones.length > 0)) return;
   throw new Error(`${blueprintPath} has no Zones: everything in its Map Package is Kept Content, so a compile wrote nothing for sync to bring back. ${KEPT_EDIT}`);
 }
@@ -283,18 +304,18 @@ export async function syncPreview(workspace: Workspace, blueprintPath: string, m
 
 export async function syncMission(workspace: Workspace, blueprintPath: string, mapPath: string): Promise<SyncResult> {
   const stored = await readRawBlueprint(blueprintPath);
-  refuseNoZones(blueprintPath, stored);
+  refuseNoZones(blueprintPath, mapPath, stored);
   const mission = await missionWorkspace(workspace, blueprintPath);
   const inputs = await syncInputs(mission, blueprintPath, mapPath, stored);
   let record: CompileRecord | undefined;
   const result = await runSync(workspace, blueprintPath, (raw) => {
     const synced = syncAll(raw, inputs, mission);
     record = synced.record;
-    // With its object and region steps refused and nothing else to bring back, the refusal is the sync's.
-    if (synced.changes.length === 0 && !record && inputs.refusal) throw new Error(inputs.refusal);
+    // With its object and region steps refused and nothing else to bring back or say, the refusal is the sync's.
+    if (synced.changes.length === 0 && !record && inputs.refusal && synced.notes.every(({ items }) => items.every((item) => item === inputs.refusal))) throw new Error(inputs.refusal);
     return synced;
   });
-  // The pathing strokes are in the Blueprint now, so the record takes the Editor's layer as the compile's (sync-pathing.ts).
+  // The pathing strokes are in the Blueprint now, so the record takes the Editor's layer as the compile's (sync-pathing.ts), and its Unexplored Areas likewise.
   if (record && (result.edit === undefined || result.edit.saved)) await saveCompileRecord(blueprintPath, record);
   return result;
 }
@@ -321,7 +342,7 @@ function syncAll(
   { state, refusal, ground: besideKept, hiddenFlags }: SyncInputs,
   workspace: Pick<Workspace, "registry" | "catalog">,
 ): Omit<SyncResult, "edit"> & { readonly blueprint: Record<string, unknown>; readonly record?: CompileRecord } {
-  const { objects, editorRegions, recordedRegions, kept, untouchedRegions: untouched, adopted, fog, terrain } = state;
+  const { objects, editorRegions, recordedRegions, kept, untouchedRegions: untouched, adopted, terrain } = state;
   // The ground first, on a generated map, so a doodad the Editor set down on ground the author
   // lowered stands on the synced ground, not at a height offset over the old. Beside Kept ground
   // the ground is the package's (keptGround). Parsed and expanded against the Workspace's own
@@ -336,7 +357,7 @@ function syncAll(
   const doodads = refusal ? undefined : syncDoodads(start, objects, workspace, kept, { ground, adopted, recorded });
   const anchors = refusal ? undefined : syncAnchors(doodads!.blueprint, objects, workspace, kept);
   const regions = !refusal && editorRegions ? syncRegions(anchors!.blueprint, editorRegions, workspace, recordedRegions, kept, untouched, ground) : undefined;
-  const unexplored = syncUnexploredAreas((regions?.blueprint ?? anchors?.blueprint ?? start) as Record<string, unknown>, fog);
+  const unexplored = syncUnexploredAreas((regions?.blueprint ?? anchors?.blueprint ?? start) as Record<string, unknown>, state);
   const hidden = hiddenFlags ? syncHiddenCells(unexplored.blueprint, hiddenFlags) : { blueprint: unexplored.blueprint, changed: [] };
   // Worked out on the Blueprint as compiled (raw), before the steps above moved anything (sync-pathing.ts).
   const pathing = keptTerrain(raw) ? { blueprint: hidden.blueprint, changed: [], notes: [] } : syncPathing(raw, hidden.blueprint, (blueprint) => schema.parse(blueprint), state.pathing, terrain.record, terrains);
@@ -381,7 +402,8 @@ function syncAll(
   )
     .filter(([, items]) => items.length > 0)
     .map(([label, items]) => ({ label, items }));
-  const record = terrain.record && pathing.recordAs !== undefined ? withPathingPrint(terrain.record, pathing.recordAs) : undefined;
+  const pathingRecord = terrain.record && pathing.recordAs !== undefined ? withPathingPrint(terrain.record, pathing.recordAs) : undefined;
+  const record = keptTerrain(raw) && terrain.record && unexplored.synced !== undefined ? withUnexploredAreas(terrain.record, unexplored.synced) : pathingRecord;
   return { changes, notes, blueprint: blueprint as Record<string, unknown>, ...(record ? { record } : {}) };
 }
 
@@ -391,6 +413,14 @@ function withPathingPrint(record: CompileRecord, print: string | null): CompileR
   const was = record.entries.find((entry) => entry.kind === "file" && entry.path === PATHING_FILE);
   if ((was && "fingerprint" in was ? was.fingerprint : null) === print) return undefined;
   return { ...record, entries: print === null ? entries : [...entries, { kind: "file", path: PATHING_FILE, fingerprint: print }] };
+}
+
+/** The compile record of Kept terrain with its Unexplored Areas the Editor's, now the Blueprint's too: a later change to either shows as its own. */
+function withUnexploredAreas(record: CompileRecord, fog: string): CompileRecord {
+  const others = <T extends { readonly kind: string }>(entries: readonly T[]): T[] => entries.filter((entry) => entry.kind !== "unexplored-areas");
+  const kept = others(record.kept ?? []);
+  const entry: CompileRecordEntry = { kind: "unexplored-areas", fog, original: fog };
+  return { version: record.version, entries: [...others(record.entries), entry], ...(kept.length > 0 ? { kept } : {}) };
 }
 
 /** The report the `sync` CLI prints: "No changes", or each kind of change with its ids, then the notes. */

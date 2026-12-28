@@ -2175,7 +2175,8 @@ const CoreBlueprintSchema = z
      * `black-reduced-radius` (Black Mask (Reduced Radius)) is Black Mask without its reveal radius,
      * which un-blacks cells past what a unit sees, cliffs or not: for interiors and caves, where the
      * rock tops over a unit shouldn't show through the fog, as in Nova Covert Ops' The Escape.
-     * A Mission with Kept terrain keeps its package's own setting.
+     * A Mission with Kept terrain keeps its package's own setting unless this is given: then the
+     * compile sets it in the package's MapInfo, and dropping it puts the package's own back.
      */
     unexploredAreas: z.enum(UNEXPLORED_AREAS).optional(),
     /** The mission's own lights, retuned from stock ones (DL-09). */

@@ -1,7 +1,7 @@
 export const meta = {
   title: "Bring in a map from elsewhere",
   summary: "Import a map someone shared, packed into one .SC2Map file, as a Mission of your Campaign: Claude unpacks it into your Workspace byte for byte, every file checked, and the first compile changes nothing.",
-  minutes: 15,
+  minutes: 17,
 };
 
 You'll make a Mission of a map you didn't build with sc2-adjutant: one shared on SC2 Mapster, a Battle.net download, or a map you made in the Editor years ago. Everything in it starts as **Kept Content**: the compile leaves it as the Editor wrote it until you give a part to the Blueprint.
@@ -66,6 +66,32 @@ Four Kept doodads stand on the yard and moved up with it in the copy: two road p
 </Claude>
 
 The hold applies every time the Mission compiles, in place or into a copy for a [Still Review](/tutorials/still-review/). It keeps the height the map has now. If an earlier compile already moved a doodad you want held, ask Claude to set its height back first.
+
+</Objective>
+
+<Objective id="mask" title="Change one of its options">
+
+The map keeps the Map Options its maker chose. One of them, **Unexplored Areas**, says how ground the player hasn't seen looks: black, or greyed. You can set it from the Blueprint. Say the quarry has a cave whose rock tops show through the fog, which Black Mask (Reduced Radius) stops.
+
+<You>Start the map under Black Mask with the reduced radius.</You>
+
+<Claude>
+<ToolCall
+  name="patch_blueprint"
+  args={{
+    mission: "old-quarry",
+    patch: [{ op: "add", path: "/unexploredAreas", value: "black-reduced-radius" }],
+  }}
+>
+  saves the Blueprint only if it still validates
+</ToolCall>
+
+<ToolCall name="compile_map" args={{ mission: "old-quarry" }}>changes that one setting in the map's own MapInfo, and leaves the rest of the file as it was</ToolCall>
+
+The map now starts under Black Mask (Reduced Radius). The compile warned that it replaced the map's own setting, Black Mask. Take `unexploredAreas` out of the Blueprint and compile again to have that back.
+</Claude>
+
+You can still change it in the Editor, under Map > Map Options. The next compile then stops instead of writing over your change: ask Claude to sync, and the Blueprint takes the Editor's value.
 
 </Objective>
 

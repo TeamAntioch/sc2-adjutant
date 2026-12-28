@@ -2,7 +2,8 @@
 // is Kept Content, and the compile rewrites only its bounds: the four int32s after the tileset, and
 // the integrity hash at byte 8 they feed, which the game checks (kept-checks.ts mapInfoHashProblems).
 // The record lists what it wrote and what was there before (`map-bounds`), so a compile whose
-// Blueprint no longer asks puts the package's own rectangle back.
+// Blueprint no longer asks puts the package's own rectangle back. Its Unexplored Areas (the fog
+// string) is changed in place here too; kept-unexplored-areas.ts decides when.
 
 import { Buffer } from "node:buffer";
 
@@ -12,7 +13,7 @@ import type { EditorChange } from "./editor-changes.js";
 import { type Rect, rectText, sameRect } from "./map-bounds.js";
 import { readMapInfoHashedFields } from "./read-map-info-fields.js";
 
-/** The only MapInfo version the hash formula has been confirmed on (kept-checks.ts). */
+/** The only MapInfo version the layout and the hash formula have been confirmed on (kept-checks.ts). */
 const PATCHED_VERSION = 39;
 
 export type MapBoundsEntry = Extract<CompileRecordEntry, { kind: "map-bounds" }>;
@@ -37,6 +38,18 @@ export function patchMapInfoBounds(buffer: Buffer, bounds: Rect): Buffer {
   const hash = mapInfoIntegrityHash({ width: fields.width, height: fields.height, descriptionLength: [...fields.description].length, bounds, gameOptionsFlags: fields.gameOptions });
   patched.writeBigUInt64LE(BigInt.asUintN(64, hash), 8);
   return patched;
+}
+
+/**
+ * MapInfo with its fog string (Unexplored Areas) set to `fog`; everything else byte for byte, what
+ * follows it moved by the difference in length. The integrity hash doesn't count it, so it stays.
+ */
+export function patchMapInfoFog(buffer: Buffer, fog: string): Buffer {
+  if (buffer.toString("ascii", 0, 4) !== MAPINFO_MAGIC) throw new Error(`MapInfo has no ${MAPINFO_MAGIC} magic`);
+  const version = buffer.readUInt32LE(4);
+  if (version !== PATCHED_VERSION) throw new Error(`MapInfo is version ${version}, and only version ${PATCHED_VERSION}'s layout is confirmed`);
+  const { fogOffset } = readMapInfoHashedFields(buffer);
+  return Buffer.concat([buffer.subarray(0, fogOffset), Buffer.from(fog, "utf8"), buffer.subarray(buffer.indexOf(0, fogOffset))]);
 }
 
 /**

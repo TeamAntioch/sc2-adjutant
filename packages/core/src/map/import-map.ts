@@ -1,8 +1,8 @@
 // Import (ADR-0010): makes a Mission from a Map Package built outside the Workspace. The package is
 // copied byte for byte to missions/<id>/<Name>.SC2Map (a packed one unpacked first, each file byte
 // for byte: import-package.ts), and everything in it starts as Kept Content: the Mission gets a
-// minimal Blueprint (no Zones, Beats or Kept References), read from the package, and an empty
-// compile record. Only the Editor's default map name is changed, to the title. The
+// minimal Blueprint (no Zones, Beats or Kept References), read from the package, and a compile
+// record empty but for the Unexplored Areas the Blueprint takes from it. Only the Editor's default map name is changed, to the title. The
 // `import-map` CLI and the MCP server's `import_map` tool both run it.
 
 import { existsSync } from "node:fs";
@@ -102,9 +102,8 @@ async function importUnpacked(workspace: Workspace, sourcePath: string, unpacked
     setting: options.setting ?? `Imported from ${path.basename(sourceDir)}`,
     mapSize: { width: mapInfo.width, height: mapInfo.height },
     tilesetId: mapInfo.tilesetId,
-    // Map Options' Unexplored Areas, unless it's the default Black Mask: the package keeps its own while
-    // its terrain is Kept, and the Blueprint says so for when it isn't. Changed in the Editor since,
-    // the compile warns that the two disagree (keptMaskWarnings), as sync doesn't bring MapInfo back beside Kept terrain.
+    // Map Options' Unexplored Areas, unless it's the default Black Mask. The record lists it below, as
+    // a compile that writes it does, so a change made in the Editor before the first compile shows.
     ...(unexploredAreas && unexploredAreas !== "black" ? { unexploredAreas } : {}),
     ...(dependencies.length > 0 ? { dependencies } : {}),
     // Under the package's own conversation id, which its Kept cutscenes and triggers play, whatever the naming template would call it.
@@ -122,7 +121,8 @@ async function importUnpacked(workspace: Workspace, sourcePath: string, unpacked
     const renamed: string[] = [];
     for (const file of stringsFiles) if (await renameMap(path.join(mapPackage, file), title)) renamed.push(file);
     if (renamed.length > 0) notes.push(`Named the map ${title}, in place of the Editor's "${EDITOR_DEFAULT_MAP_NAME}", in ${renamed.join(", ")}`);
-    await saveCompileRecord(blueprintPath, EMPTY_COMPILE_RECORD);
+    const { fogType } = mapInfo;
+    await saveCompileRecord(blueprintPath, "unexploredAreas" in blueprint ? { version: 1, entries: [{ kind: "unexplored-areas", fog: fogType, original: fogType }] } : EMPTY_COMPILE_RECORD);
     await writeFile(blueprintPath, `${JSON.stringify(blueprint, null, 2)}\n`);
     if (ref) notes.push(await pullImportedScreenplay(workspace, blueprintPath, blueprint, validated.blueprint, { ...ref, file: scriptFile, sourceName: screenplaySource!.name }));
   });

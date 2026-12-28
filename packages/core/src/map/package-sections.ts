@@ -59,6 +59,8 @@ export type SectionResult = {
   readonly entries?: readonly CompileRecordEntry[];
   /** Changes the Editor made that the section found itself, decided with the rest. */
   readonly changes?: readonly EditorChange[];
+  /** Entry names the Blueprint still declares that no written file shows (a Kept MapInfo's Unexplored Areas): one the author kept stays kept. */
+  readonly declares?: readonly string[];
   readonly warnings?: readonly string[];
   /** The Kept parts the section writes over under the Equivalence Check, by entry name. */
   readonly converts?: Iterable<string>;
@@ -174,9 +176,9 @@ export function combineSections(sections: readonly RanSection[]): { readonly ope
 
 /**
  * Applies operations to `out`, in their order (the Kept files first, so nothing writes or removes
- * them), and the sections' record entries and Editor changes: PackageOutput merges and writes them all on finish.
+ * them), and the sections' record entries, declared names and Editor changes: PackageOutput merges and writes them all on finish.
  */
-export async function applyOperations(out: PackageOutput, operations: readonly PackageOperation[], sections: readonly Pick<SectionResult, "entries" | "changes">[] = []): Promise<void> {
+export async function applyOperations(out: PackageOutput, operations: readonly PackageOperation[], sections: readonly Pick<SectionResult, "entries" | "changes" | "declares">[] = []): Promise<void> {
   for (const operation of operations) if (operation.kind === "keep") out.keep(operation.files);
   for (const operation of operations) {
     switch (operation.kind) {
@@ -211,8 +213,9 @@ export async function applyOperations(out: PackageOutput, operations: readonly P
         break;
     }
   }
-  for (const { entries = [], changes = [] } of sections) {
+  for (const { entries = [], changes = [], declares = [] } of sections) {
     out.addChanges(changes);
     out.recordEntries(entries);
+    out.declare(declares);
   }
 }

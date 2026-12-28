@@ -86,6 +86,7 @@ function readHead(read: Reader, version: number) {
   read.cString(); // hover image
   read.u32(); // minimap resolution
   const difficulty = read.u32();
+  const fogOffset = read.at();
   const fog = read.cString();
   const description = read.cString(); // the tileset
   const boundsOffset = read.at();
@@ -99,21 +100,21 @@ function readHead(read: Reader, version: number) {
   read.lpString();
   read.lpString();
   const gameOptions = read.u32();
-  return { version, integrityHash, width, height, localeMode, previewType, difficulty, fog, description, bounds, boundsOffset, loadingScreenType, gameOptions };
+  return { version, integrityHash, width, height, localeMode, previewType, difficulty, fog, fogOffset, description, bounds, boundsOffset, loadingScreenType, gameOptions };
 }
 
 /**
  * Only what the integrity hash needs, so a later block this reader doesn't expect can't fail it;
- * and the byte the bounds start at, for a patch of them (patch-map-info.ts).
+ * and the fog string and the bytes it and the bounds start at, for a patch of them (patch-map-info.ts).
  */
-export function readMapInfoHashedFields(buffer: Buffer): MapInfoHashedFields & { readonly boundsOffset: number } {
-  const { version, integrityHash, width, height, description, bounds, boundsOffset, gameOptions } = readHead(mapInfoReader(buffer), buffer.readUInt32LE(4));
-  return { version, integrityHash, width, height, description, bounds, boundsOffset, gameOptions };
+export function readMapInfoHashedFields(buffer: Buffer): MapInfoHashedFields & { readonly boundsOffset: number; readonly fog: string; readonly fogOffset: number } {
+  const { version, integrityHash, width, height, fog, fogOffset, description, bounds, boundsOffset, gameOptions } = readHead(mapInfoReader(buffer), buffer.readUInt32LE(4));
+  return { version, integrityHash, width, height, fog, fogOffset, description, bounds, boundsOffset, gameOptions };
 }
 
 export function readMapInfoFields(buffer: Buffer): MapInfoFields {
   const read = mapInfoReader(buffer);
-  const { boundsOffset: _, ...head } = readHead(read, buffer.readUInt32LE(4));
+  const { boundsOffset: _, fogOffset: _fog, ...head } = readHead(read, buffer.readUInt32LE(4));
   const speedMode = read.i32();
   const publishMode = read.i32();
   read.skip(3 * 4); // sim max steps, step size, a reserved field

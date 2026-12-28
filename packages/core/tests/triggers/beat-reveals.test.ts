@@ -270,25 +270,12 @@ describe("a Beat's reveals", () => {
     const { blueprint } = crossing((beats) => {
       beats[0]!.reveals = ["overhang"];
     });
-    expect(keptMaskWarnings(blueprint, "Dark")).toEqual([expect.stringContaining("Unexplored Areas at Grey Mask")]);
+    expect(keptMaskWarnings(blueprint, "Dark")).toEqual([expect.stringMatching(/Unexplored Areas is Grey Mask.*set the Blueprint's unexploredAreas to "black"/)]);
     expect(keptMaskWarnings(blueprint, "Black")).toEqual([]);
     expect(keptMaskWarnings(blueprint, "BlackNoUnhide")).toEqual([]);
     expect(keptMaskWarnings(crossing(() => {}).blueprint, "Dark")).toEqual([]);
-    // From the package's fog, not the Blueprint's: an imported Grey Mask package still warns.
-    expect(keptMaskWarnings({ ...blueprint, unexploredAreas: "grey" }, "Dark")).toEqual([expect.stringContaining("Unexplored Areas at Grey Mask")]);
-    // Without the reveals compiled (no triggers), only a mismatch warns.
-    expect(keptMaskWarnings(blueprint, "Dark", { reveals: false })).toEqual([]);
-  });
-
-  it("warns when the Blueprint asks for a mask the Kept package doesn't have, naming how to match", () => {
-    const { blueprint } = crossing(() => {});
-    expect(keptMaskWarnings({ ...blueprint, unexploredAreas: "black-reduced-radius" }, "BlackNoUnhide")).toEqual([]);
-    expect(keptMaskWarnings({ ...blueprint, unexploredAreas: "black-reduced-radius" }, "Black")).toEqual([
-      `The Blueprint asks for Unexplored Areas Black Mask (Reduced Radius), but beside Kept terrain the package keeps its own, Black Mask: set Black Mask (Reduced Radius) in the Editor (Map > Map Options), or set unexploredAreas to "black" to match the package`,
-    ]);
-    expect(keptMaskWarnings({ ...blueprint, unexploredAreas: "grey" }, "Murky")).toEqual([expect.stringMatching(/its own, "Murky": .*or remove unexploredAreas to match the package$/)]);
-    // A Blueprint that leaves the field out takes the package's, whatever it is.
-    expect(keptMaskWarnings(blueprint, "BlackNoUnhide")).toEqual([]);
+    // One that asks for it already (the Editor's Grey Mask kept) isn't told to.
+    expect(keptMaskWarnings({ ...blueprint, unexploredAreas: "black" }, "Dark")).toEqual([expect.stringMatching(/only ping the minimap$/)]);
   });
 });
 

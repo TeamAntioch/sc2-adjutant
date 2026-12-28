@@ -1,6 +1,6 @@
 // Imports a Map Package built outside the Workspace as a new Mission (ADR-0010): copies it to
-// missions/<id>/<Name>.SC2Map (unpacking it first when it's packed), never writing to the source, and writes a minimal Blueprint and an
-// empty compile record, so everything in it starts as Kept Content (src/map/import-map.ts).
+// missions/<id>/<Name>.SC2Map (unpacking it first when it's packed), never writing to the source, and writes a minimal Blueprint and a
+// compile record that lists at most its Unexplored Areas, so everything in it starts as Kept Content (src/map/import-map.ts).
 //
 //   npm run import-map -- <source.SC2Map> <missionId> [--title "<title>"] [--setting "<setting>"]
 //
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     ...(values.setting ? { setting: values.setting } : {}),
   });
   for (const note of imported.notes) console.log(note);
-  console.log(`Wrote ${imported.blueprintPath} and its empty compile record`);
+  console.log(`Wrote ${imported.blueprintPath} and its compile record`);
 }
 
 main().catch((error: unknown) => {
