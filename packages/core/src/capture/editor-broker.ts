@@ -100,6 +100,8 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
   let games: GameRecord[] = [];
   const holdPollMs = options.holdPollMs ?? 5000;
   let lastError: BrokerStatus["lastError"] = null;
+  // The job whose copy the Editor still had open when its tour ended: closed again before the next tour.
+  let leftOpen: string | undefined;
   let pumping = false;
   let idle: NodeJS.Timeout | undefined;
   let closing: Promise<void> | undefined;
@@ -271,6 +273,11 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
           // A game an earlier job left running that was a capture's is quit first; any other game is left for the host to refuse.
           await listGames();
           await quitToolGames();
+          if (leftOpen) {
+            const job = leftOpen;
+            leftOpen = undefined;
+            await closeCopies(`left open by job ${job}`);
+          }
           const startedAt = new Date().toISOString();
           const started: GameProcess[] = [];
           const ran = await runBatch(host, batch, (line) => log(`${head.id}: ${line}`), signal, (game) => {
@@ -279,6 +286,7 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
             log(`${head.id}: started game ${game.pid}, the tool's to quit`);
           });
           const results = ran.map((result) => ({ ...result, games: started, startedAt }));
+          if (results.some((result) => result.leftOpen)) leftOpen = head.id;
           await quitToolGames();
           log(`done ${ids}: ${results.map((result) => result.frames).join(" + ")} frames, ${results[0]!.end}`);
           batch.forEach((entry, i) => entry.send({ type: "done", result: results[i]! }));
@@ -544,18 +552,21 @@ async function runBatch(host: Host, batch: readonly Entry[], record: (line: stri
   };
   let results: CaptureJobResult[];
   let end: CaptureJobResult["end"];
+  let leftOpen = false;
   try {
     const result = await host.run("editor.captureTour", request);
     end = result.end;
     // A Host Adapter built before `late` sends none.
     const late = result.late ?? [];
-    results = merged ? await splitFrames(scratch, batch, result.end, late) : [{ ...result, late }];
+    leftOpen = result.leftOpen === true;
+    results = merged ? (await splitFrames(scratch, batch, result.end, late)).map((each) => ({ ...each, ...(leftOpen ? { leftOpen } : {}) })) : [{ ...result, late }];
   } finally {
     if (merged) await rm(scratch, { recursive: true, force: true });
   }
   // The Host Adapter closed the copy unsaved; a finished one isn't needed again. One that stopped
-  // early stays, to open and debug.
-  if (copy && end === "done") await rm(copy, { recursive: true, force: true });
+  // early stays, to open and debug, and so does one the Editor still has open: editor.closeCaptureCopies
+  // only closes a copy that is on disk, so without it the copy would stay open until closed by hand.
+  if (copy && end === "done" && !leftOpen) await rm(copy, { recursive: true, force: true });
   return results.map((each) => (copy ? { ...each, copy } : each));
 }
 

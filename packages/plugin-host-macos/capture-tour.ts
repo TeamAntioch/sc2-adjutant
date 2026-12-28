@@ -85,8 +85,9 @@ end tell`;
  * Makes the document whose window titles contain argv[1] the Editor's active one, then clicks
  * argv[2] > argv[3], trying for argv[4] seconds. Menu commands act on the active document and work
  * from any Editor window showing it; Test Document does nothing while an Activity window is open.
- * Prefers a window that isn't minimized, restores a minimized one only when it's the only choice,
- * and then says "restored". Never acts on another document.
+ * Prefers a window that isn't minimized, and restores a minimized one only when it's the only choice.
+ * Never acts on another document. The window is kept by name (`contents of`): kept as "item 2 of
+ * windows", it was another window once restoring it had changed the order.
  */
 /** How often a capture tries again to bring the Editor forward while waiting for the author. */
 const RAISE_RETRY_MS = 30_000;
@@ -102,7 +103,6 @@ on run argv
   set m to item 2 of argv
   set i to item 3 of argv
   set tries to (item 4 of argv) as integer
-  set restored to false
   tell application "System Events" to tell process "${EDITOR}"
     repeat tries times
       set loading to false
@@ -114,9 +114,9 @@ on run argv
           if n starts with "Activity - " then set loading to true
           if n contains fragment then
             if value of attribute "AXMinimized" of w is false then
-              set target to w
+              set target to contents of w
             else
-              set fallback to w
+              set fallback to contents of w
             end if
           end if
         end try
@@ -125,17 +125,18 @@ on run argv
         if target is missing value then
           set target to fallback
           set value of attribute "AXMinimized" of target to false
-          set restored to true
           delay 1
         end if
         perform action "AXRaise" of target
         set value of attribute "AXFrontmost" to true
-        delay 0.8
-        if (name of window 1) contains fragment then
-          click menu item i of menu 1 of menu bar item m of menu bar 1
-          if restored then return "clicked restored"
-          return "clicked"
-        end if
+        -- In the background the Editor's menu bar has no File menu, so its menu shows it is ready.
+        repeat 10 times
+          delay 0.2
+          if (exists menu bar item m of menu bar 1) and (name of window 1) contains fragment then
+            click menu item i of menu 1 of menu bar item m of menu bar 1
+            return "clicked"
+          end if
+        end repeat
       end if
       delay 1
     end repeat
@@ -165,7 +166,10 @@ on run argv
       if not loading and target is not missing value then
         repeat with b in buttons of toolbar 1 of target
           if description of b starts with "Test Document" then
-            click b
+            -- An answer that comes late or as an error can still be a press the Editor took.
+            try
+              click b
+            end try
             return "pressed"
           end if
         end repeat
@@ -223,6 +227,21 @@ on run argv
   return "closed"
 end run`;
 
+/** "minimized" when the Editor has a Terrain window and none that isn't minimized: the author put it away. */
+const TERRAIN_STATE = `
+tell application "System Events" to tell process "${EDITOR}"
+  set found to "none"
+  repeat with w in windows
+    try
+      if (name of w) starts with "Terrain - " then
+        if value of attribute "AXMinimized" of w is false then return "shown"
+        set found to "minimized"
+      end if
+    end try
+  end repeat
+  return found
+end tell`;
+
 const MINIMIZE_TERRAIN = `
 tell application "System Events" to tell process "${EDITOR}"
   repeat with w in windows
@@ -255,8 +274,15 @@ const STILL_RESIZE_TRIES = 30;
 /** How long a Test Document pressed in the background may take to start the game before the menu is used, in seconds. */
 const PRESS_SECONDS = 30;
 
-/** How long the Editor may keep the front to close a map, in seconds: MENU_CLICK clicks about 1.2 s after bringing it forward. */
-const CLOSE_HOLD_SECONDS = 2;
+/** How long the front is guarded at most, in seconds: more than every wait from the map's opening to the game's start adds up to. */
+const GUARD_LIFE_SECONDS = 2400;
+
+/**
+ * How long the Editor may keep the front to close a map, in seconds, when File > Close hasn't
+ * returned by then: a big map takes seconds to close. At 2 s the front went back before the click,
+ * which then did nothing, in every capture whose window had to be restored first (2026-12-27).
+ */
+const CLOSE_HOLD_SECONDS = 5;
 
 /** How long after it starts the game is kept from holding the front, in seconds: it comes forward several times while it loads. */
 const GUARD_SECONDS = 45;
@@ -730,34 +756,38 @@ async function mapOpen(mapPath: string): Promise<boolean> {
   return titles.includes(captureFragment(mapPath));
 }
 
-async function closeMap(context: HostContext, mapPath: string, log: (line: string) => void): Promise<void> {
+/** Closes a capture copy without saving; whether it's closed. */
+async function closeMap(context: HostContext, mapPath: string, log: (line: string) => void): Promise<boolean> {
   const dialog = await swiftTool(context, "dialog", DIALOG_SWIFT);
   const guardBin = await swiftTool(context, "focus-guard", FOCUS_GUARD_SWIFT);
   for (let attempt = 0; attempt < 5; attempt++) {
-    if (!(await mapOpen(mapPath))) return;
+    if (!(await mapOpen(mapPath))) return true;
     const fragment = captureFragment(mapPath);
     if ((await quietly(CLOSE_PREPARE, [fragment])).trim() === "open") {
       // Only the menu closes just this document, and it needs the Editor in front for a moment. Never
       // the window's close button, though it works in the background: it quit the whole Editor
       // (2026-12-27), and with it whatever maps the author had open.
       // The guard gives the front back, not returningFocus: System Events answers nothing until the
-      // Editor has closed the map, which kept the Editor in front for 4 s (2026-12-27). It runs on
-      // a little, since the Editor can come forward again once the map has closed.
+      // Editor has closed the map, which kept the Editor in front for 4 s (2026-12-27), so the hold
+      // has a limit. The guard runs on a little, since the Editor can come forward again once the map has closed.
       const guard = startFocusGuard(guardBin, 120, () => undefined, CLOSE_HOLD_SECONDS);
-      await quietly(MENU_CLICK, [fragment, "File", "Close", "90"]);
+      await quietly(MENU_CLICK, [fragment, "File", "Close", "10"]);
+      guard.giveBack();
       await sleep(1.5);
       await quietly(ANSWER_SAVE, [fragment]);
       await sleep(1);
       guard.stop();
     }
     await sleep(2);
-    if (!(await mapOpen(mapPath))) return;
+    if (!(await mapOpen(mapPath))) return true;
     // The prompt read by OCR, where a long path can wrap: the capture folder is enough there, since
     // only capture copies are ever in it.
     await returningFocus(() => run(dialog, [EDITOR, `${CAPTURE_MAPS_FOLDER}/`, "Don't Save"]).catch(() => undefined));
     await sleep(2);
   }
-  if (await mapOpen(mapPath)) log(`WARNING: ${path.basename(mapPath)} is still open in the Editor`);
+  if (!(await mapOpen(mapPath))) return true;
+  log(`WARNING: ${path.basename(mapPath)} is still open in the Editor`);
+  return false;
 }
 
 /** An AppleScript string literal: only backslashes and double quotes need escaping. */
@@ -1000,7 +1030,8 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
   // Keep the display awake for the whole run: a sleeping or locked screen stops every capture.
   await run("caffeinate", ["-u", "-t", "2"]).catch(() => undefined);
   const awake = spawn("caffeinate", ["-d", "-w", String(process.pid)], { stdio: "ignore" });
-  let restoredTerrain = false;
+  // Opening the map and closing it both restore a minimized Terrain window; the author's is put away again.
+  let terrainWasMinimized = false;
   let guard: FocusGuard | undefined;
   // Set once this run may have opened the map or started the game; whatever ends the run then
   // quits the game and closes the map.
@@ -1018,6 +1049,8 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
   // that content is ignored until the game saves the bank again.
   let leftover: string | undefined;
   const live: { recording?: Recording | undefined } = {};
+  let result: CaptureTourResult;
+  let closed = true;
   try {
     stopIfCancelled();
     if (request.attach) {
@@ -1036,11 +1069,12 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
       }
       stopIfCancelled();
       await request.writeMap?.();
+      terrainWasMinimized = (await quietly(TERRAIN_STATE)).trim() === "minimized";
       touchedEditor = true;
       // By the folder, not its ComponentList.SC2Components: opened by its component list, the copy's
       // Test Document game runs without the tour's script (a black world, no stop ever announced).
       // The Editor comes forward by itself as it opens a map, even with -g, so the guard starts first.
-      guard = startFocusGuard(guardBin, 1200, log);
+      guard = startFocusGuard(guardBin, GUARD_LIFE_SECONDS, log);
       await run("open", ["-g", "-a", context.requirePath("editorPath"), mapPath]);
       const opened = await waitFor(300, 2, () => mapOpen(mapPath));
       stopIfCancelled();
@@ -1065,7 +1099,6 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
         guard?.gameOnly();
         const clicked = await returningFocus(() => osascript(MENU_CLICK, [captureFragment(mapPath), "File", "Test Document", "15"]).catch(() => ""));
         if (clicked.includes("clicked")) log("Test Document clicked");
-        restoredTerrain = clicked.includes("restored");
         started = await waitFor(30, 2, gameUp);
         stopIfCancelled();
       }
@@ -1082,10 +1115,7 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
           if (Date.now() - lastTry >= RAISE_RETRY_MS) {
             lastTry = Date.now();
             const retried = await returningFocus(() => osascript(MENU_CLICK, [captureFragment(mapPath), "File", "Test Document", "2"]).catch(() => ""));
-            if (retried.includes("clicked")) {
-              log("Test Document clicked");
-              restoredTerrain ||= retried.includes("restored");
-            }
+            if (retried.includes("clicked")) log("Test Document clicked");
           }
           return false;
         });
@@ -1102,8 +1132,10 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
 
-    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, ...(request.attach ? {} : { signIn }), stopGuard: () => guard?.stop(), log }));
+    result = await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, ...(request.attach ? {} : { signIn }), stopGuard: () => guard?.stop(), log }));
   } finally {
+    // Before closeMap, which needs the Editor in front: a run that ended before its game started still guards against it.
+    guard?.stop();
     // Whatever went wrong recording, the rest still runs: the shrinks, quitting the game, closing the map.
     await finishRecording(live, request.outputDir, log);
     await Promise.all(shrinking.values());
@@ -1112,12 +1144,15 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
       await own.running().catch(() => false);
       const game = own.game();
       if (game) await quitOwnedGame(game, macSystem, log).catch((error: unknown) => log(`couldn't quit the game: ${(error as Error).message}`));
-      await closeMap(context, mapPath, log).catch((error: unknown) => log(`couldn't close ${path.basename(mapPath)}: ${(error as Error).message}`));
-      if (restoredTerrain) await quietly(MINIMIZE_TERRAIN);
+      closed = await closeMap(context, mapPath, log).catch((error: unknown) => {
+        log(`couldn't close ${path.basename(mapPath)}: ${(error as Error).message}`);
+        return false;
+      });
+      if (terrainWasMinimized) await quietly(MINIMIZE_TERRAIN);
     }
-    guard?.stop();
     awake.kill();
   }
+  return closed ? result : { ...result, leftOpen: true };
 }
 
 /** Polls `check` every `every` seconds for up to `seconds`; whether it came true. Gives up, false, once `signal` is aborted. */

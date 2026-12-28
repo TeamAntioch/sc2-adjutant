@@ -62,7 +62,7 @@ export type CaptureJob =
     };
 
 export type CaptureJobResult = CaptureTourResult & {
-  /** The capture copy the tour ran on, if the broker made one: removed when the tour finished, kept to debug when it ended early. */
+  /** The capture copy the tour ran on, if the broker made one: removed when the tour finished, kept to debug when it ended early and while the Editor still has it open. */
   readonly copy?: string;
   /** The games this job's tour started, as the broker recorded them: the process a crash folder's `P<pid>` names. */
   readonly games?: readonly GameProcess[];

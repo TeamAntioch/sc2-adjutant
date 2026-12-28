@@ -90,19 +90,21 @@ async function startTest(mapPath: string, context: HostContext, editor: Editor, 
  * open while the Editor is asking something (script errors, say): a Close posted under the prompt
  * could stack a save prompt behind it.
  */
-async function closeMap(mapPath: string, editor: Editor, log: (line: string) => void, earlier: ReadonlySet<string> = new Set()): Promise<void> {
+async function closeMap(mapPath: string, editor: Editor, log: (line: string) => void, earlier: ReadonlySet<string> = new Set()): Promise<boolean> {
   try {
     const state = await readEditor(editor);
-    if (documentsOf(state, mapPath).length === 0) return;
+    if (documentsOf(state, mapPath).length === 0) return true;
     // Dialogs the author had open before the run aren't the map's, and don't keep it open.
     const prompts = state.prompts.filter((prompt) => !earlier.has(prompt.hwnd));
     if (prompts.length > 0) {
       log(`couldn't close ${path.basename(mapPath)}: the Editor is asking: ${await promptText(editor, prompts)}; answer it there, then close the map without saving`);
-      return;
+      return false;
     }
     await closeDocument(mapPath, editor);
+    return true;
   } catch (error) {
     log(`couldn't close ${path.basename(mapPath)}: ${(error as Error).message}`);
+    return false;
   }
 }
 
@@ -241,6 +243,8 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
   let leftover: string | undefined;
   // The Editor's dialogs open before the run, which closing the map at its end ignores.
   let earlier: ReadonlySet<string> = new Set();
+  let result: CaptureTourResult;
+  let closed = true;
   try {
     if (request.attach) {
       if ((await firstAnswer(tolerantCheck(() => gamePids(editor.exe)))).length === 0) throw new Error("no game is running to watch");
@@ -262,7 +266,7 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
       await startTest(mapPath, context, editor, log);
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
-    return await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, gameWorld(request, editor, capture, bank, leftover, log, request.attach ? undefined : () => own.running()));
+    result = await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, gameWorld(request, editor, capture, bank, leftover, log, request.attach ? undefined : () => own.running()));
   } finally {
     try {
       if (touchedEditor) {
@@ -270,12 +274,13 @@ export async function captureTour(request: CaptureTourRequest, context: HostCont
         await own.running().catch(() => false);
         const game = own.game();
         if (game) await quitOwnedGame(game, system, log).catch((error: unknown) => log(`couldn't quit the game: ${(error as Error).message}`));
-        await closeMap(mapPath, editor, log, earlier);
+        closed = await closeMap(mapPath, editor, log, earlier);
       }
     } finally {
       awake.kill();
     }
   }
+  return closed ? result : { ...result, leftOpen: true };
 }
 
 /**
