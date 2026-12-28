@@ -153,7 +153,7 @@ describe("lighting regions", () => {
     const blueprint = parse({ east: 2, extra: { lighting: "Dusk", lights: [{ id: "Dusk", from: "BelShirSunset", exposure: 1.2 }] } });
     const xml = missionGameData(blueprint)["LightData.xml"]!;
     expect(xml.match(/<CLight /g)).toHaveLength(1);
-    const light = /<CLight id="Dusk">[^]*?<\/CLight>/.exec(xml)![0];
+    const light = /<CLight id="Dusk" parent="default">[^]*?<\/CLight>/.exec(xml)![0];
     expect(light).toContain('<Param index="HDRExposure" value="1.200000"/>');
     expect(light).toContain('<LightRegions index="1">');
     expect(lightRegionOverride(blueprint)!.light).toBe("Dusk");
