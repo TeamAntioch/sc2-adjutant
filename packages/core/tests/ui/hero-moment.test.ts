@@ -75,6 +75,16 @@ describe("the hero moment", () => {
     expect(await generated(mod, "bool libHbr1_gf_BeginHeroMoment", /HeroMoment|FlashHero/)).toBe(await golden("HeroMoment-Glow-Lib.galaxy"));
   });
 
+  it("takes the glaze off at the fade's end by fetching it again, told by a count of glows and not by comparing actors, which left it on in game", async () => {
+    const mod = await harbour({ heroMoment: { glazeActor: "QuayGlaze" } });
+    await compileMod(mod.blueprintPath);
+    const galaxy = await inPackage(mod, "Base.SC2Data/LibHbr1.galaxy");
+    expect(galaxy).toMatch(/void libHbr1_ui_heroMoment_GlowOn \(\) \{[^}]*libHbr1_ui_heroMoment_glows \+= 1;\s*if \(libHbr1_ui_heroMoment_fadingHero != null\) \{\s*libHbr1_ui_heroMoment_RemoveGlaze\(libHbr1_ui_heroMoment_fadingHero\);/);
+    expect(galaxy).toMatch(/lv_glow = libHbr1_ui_heroMoment_glows;\s*Wait\(2\.0, c_timeReal\);\s*if \(lv_glow == libHbr1_ui_heroMoment_glows\) \{\s*libHbr1_ui_heroMoment_RemoveGlaze\(libHbr1_ui_heroMoment_fadingHero\);/);
+    expect(galaxy).not.toMatch(/actor libHbr1_ui_heroMoment_\w*[gG]laze;/);
+    expect(galaxy).not.toContain("ActorSend(lv_glaze, libNtve_gf_SetOpacity");
+  });
+
   it("owns the count of in-play lines holding moments off, which Begin waits on beside cinematic mode and another moment", async () => {
     const mod = await harbour({ heroMoment: {} });
     await compileMod(mod.blueprintPath);
@@ -116,12 +126,11 @@ describe("the hero moment", () => {
       "CameraSetValue(libHbr1_ui_heroMoment_player, c_cameraValueHeightOffset, (1.5 + 0.5 * lv_heightWay), 7.0, -1.0, 10.0);",
       "Wait(0.6, c_timeReal);",
       "ActorSend(lv_aura, libNtve_gf_SetOpacity(0.0, 3.0));",
-      "ActorSend(lv_glaze, libNtve_gf_SetOpacity(0.0, 3.0));",
       `libNtve_gf_AttachModelToUnit(libHbr1_ui_heroMoment_hero, "QuayBurst", "Ref_Origin");`,
       `libNtve_gf_AttachModelToUnit(libHbr1_ui_heroMoment_hero, "QuayAura", "Ref_Origin");`,
       "ActorSend(libHbr1_ui_heroMoment_aura, libNtve_gf_SetTintColor(Color(3.92, 7.84, 11.76), 2.0, 0.0));",
       `libNtve_gf_SendActorMessageToUnit(libHbr1_ui_heroMoment_hero, "Create QuayGlaze");`,
-      `libHbr1_ui_heroMoment_glaze = ActorFromScope(ActorScopeFromUnit(libHbr1_ui_heroMoment_hero), "QuayGlaze");`,
+      `lv_glaze = ActorFromScope(ActorScopeFromUnit(lp_hero), "QuayGlaze");`,
       `libNtve_gf_AttachModelToUnit(lp_hero, "QuayFlash", "Ref_Center");`,
       "ActorSend(lv_flash, libNtve_gf_SetScale(3.0, 3.0, 3.0, 0.0));",
       `SoundPlayForPlayer(SoundLink("Quay_Flash", -1), c_maxPlayers, PlayerGroupAll(), 100.0, 0.0);`,

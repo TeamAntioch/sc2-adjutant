@@ -27,10 +27,11 @@
 //   - It puts on the glow: the burst model at the hero's feet for 1.5 s (Begin returns after it),
 //     the aura model there with its tint, and the glaze actor.
 // End Hero Moment stops the sway and restores the camera exactly, waits the hand-back time, unfreezes
-// everything, restores the UI and the selection, and returns; the aura and glaze then fade
-// (SetOpacity, which fades a glaze, seen in game) over the glow's fade and are removed, in a thread
-// of their own. Hero Moment Is Playing is true from Begin's turn to End's return. Two choice levels
-// at once are one moment: the mod shows the picker twice between Begin and End.
+// everything, restores the UI and the selection, and returns; the aura then fades (SetOpacity) over
+// the glow's fade, and it and the glaze are removed at the fade's end, in a thread of their own. A
+// glaze ignores SetOpacity sent from a trigger (seen in game), so it goes at once. Hero Moment Is
+// Playing is true from Begin's turn to End's return. Two choice levels at once are one moment: the
+// mod shows the picker twice between Begin and End.
 //
 // Grant Hero Power (hero, header, prompt, icon, title, description) is a story grant dressed as a
 // level-up (a fight in a Mission's story can grant a hero a weapon so): the whole
@@ -53,7 +54,10 @@
 //     CModel whose parent is Glaze) and `ActorCreation → ModelMaterialApplyTo ::Main`. It's created
 //     on the hero ("Create <id>" sent to the hero) and fetched with ActorFromScope(ActorScopeFromUnit(…),
 //     id). Its colour must be in its data: SetTintColor sent from a trigger does nothing to a glaze
-//     (seen in game), so the look has no glaze tint.
+//     (seen in game), so the look has no glaze tint. It's fetched again to take it off, and a count of
+//     glows says whether a moment since has taken it off. Never compare actors with ==: it's false
+//     even for a handle and itself, though != null works (both seen in game), so a check that two
+//     kept handles were the same glaze left it on for good.
 //
 // The defaults are stock: the burst ShadowManifestationModel and the flash HeroicAuraImpact are
 // Void.SC2Campaign's (GameData/ModelData.xml l. 2515, 4578), so the mod must depend on Void Story
@@ -119,7 +123,7 @@ const HeroMomentLook = z
       .prefault({}),
     /** The beat between the camera's return and play resuming. */
     handBackSeconds: z.number().min(0).default(0.4),
-    /** How long the aura and glaze take to fade once play resumes. */
+    /** How long the aura takes to fade once play resumes; the glaze goes at its end. */
     glowFadeSeconds: Seconds.default(2),
     /** The model that bursts at the hero's feet as the moment starts: a Model's id. */
     burstModel: DataId("Model").default("ShadowManifestationModel"),
@@ -198,9 +202,9 @@ function names(library: UiLibraryContext) {
     baseYaw: n("baseYaw"),
     uiWasVisible: n("uiWasVisible"),
     aura: n("aura"),
-    glaze: n("glaze"),
+    glows: n("glows"),
     fadingAura: n("fadingAura"),
-    fadingGlaze: n("fadingGlaze"),
+    fadingHero: n("fadingHero"),
     sweep: n("sweep"),
     sway: n("sway"),
     fade: n("fade"),
@@ -240,7 +244,7 @@ function script(look: HeroMomentLook, library: UiLibraryContext): string {
     "// The hero moment's state: whether one plays, and how many in-play lines hold moments off,",
     "// which a moment waits for (Missions hold them while a line plays: #656); the hero and its owner;",
     "// the units frozen, whether the freeze holds and a count of freezes; whether the camera sways",
-    `// and the yaw it sways about; the game UI's frames as they were${aura || glaze ? "; the glow on the hero, and the glow fading" : ""}; and the triggers`,
+    `// and the yaw it sways about; the game UI's frames as they were${aura || glaze ? "; the glow on the hero, and the glow fading" : ""}${glaze ? ",\n// with a count of glows and the hero whose glaze is to come off" : ""}; and the triggers`,
     `// for the re-sweep${aura || glaze ? ", the sway and the fade" : " and the sway"}.`,
     `bool ${v.playing};`,
     `int ${v.linesPlaying};`,
@@ -253,7 +257,7 @@ function script(look: HeroMomentLook, library: UiLibraryContext): string {
     `fixed ${v.baseYaw};`,
     `bool[${FRAME_TYPES}] ${v.uiWasVisible};`,
     ...(aura ? [`actor ${v.aura};`, `actor ${v.fadingAura};`] : []),
-    ...(glaze ? [`actor ${v.glaze};`, `actor ${v.fadingGlaze};`] : []),
+    ...(glaze ? [`int ${v.glows};`, `unit ${v.fadingHero};`] : []),
     `trigger ${v.sweep};`,
     `trigger ${v.sway};`,
     ...(aura || glaze ? [`trigger ${v.fade};`] : []),
@@ -420,22 +424,25 @@ function script(look: HeroMomentLook, library: UiLibraryContext): string {
     "",
     ...(glaze
       ? [
-          "// Takes a glaze off at once.",
-          `void ${v.removeGlaze} (actor lp_glaze) {`,
-          `    ActorSend(lp_glaze, "ModelMaterialRemoveFrom ::Main");`,
-          `    ActorSend(lp_glaze, "Destroy Immediate");`,
+          "// Takes lp_hero's glaze off at once.",
+          `void ${v.removeGlaze} (unit lp_hero) {`,
+          "    actor lv_glaze;",
+          "",
+          `    lv_glaze = ActorFromScope(ActorScopeFromUnit(lp_hero), ${galaxyString(glaze)});`,
+          `    ActorSend(lv_glaze, "ModelMaterialRemoveFrom ::Main");`,
+          `    ActorSend(lv_glaze, "Destroy Immediate");`,
           "}",
           "",
         ]
       : []),
-    `// Puts the glow on the hero: the burst at the hero's feet for ${BURST_SECONDS} s${aura ? ", the aura there, tinted" : ""}${glaze ? ",\n// and the glaze, after taking off a last moment's still fading" : ""}.`,
+    `// Puts the glow on the hero: the burst at the hero's feet for ${BURST_SECONDS} s${aura ? ", the aura there, tinted" : ""}${glaze ? ",\n// and the glaze, after taking off a last moment's still on" : ""}.`,
     `void ${v.glowOn} () {`,
     "    actor lv_burst;",
     "",
-    ...(glaze ? [`    if (${v.fadingGlaze} != null) {`, `        ${v.removeGlaze}(${v.fadingGlaze});`, `        ${v.fadingGlaze} = null;`, "    }"] : []),
+    ...(glaze ? [`    ${v.glows} += 1;`, `    if (${v.fadingHero} != null) {`, `        ${v.removeGlaze}(${v.fadingHero});`, `        ${v.fadingHero} = null;`, "    }"] : []),
     `    lv_burst = libNtve_gf_AttachModelToUnit(${v.hero}, ${galaxyString(look.burstModel)}, "Ref_Origin");`,
     ...(aura ? [`    ${v.aura} = libNtve_gf_AttachModelToUnit(${v.hero}, ${galaxyString(aura)}, "Ref_Origin");`, `    ActorSend(${v.aura}, libNtve_gf_SetTintColor(${galaxyColor(look.auraTint)}, ${fx(look.auraHdr)}, 0.0));`] : []),
-    ...(glaze ? [`    libNtve_gf_SendActorMessageToUnit(${v.hero}, ${galaxyString(`Create ${glaze}`)});`, `    ${v.glaze} = ActorFromScope(ActorScopeFromUnit(${v.hero}), ${galaxyString(glaze)});`] : []),
+    ...(glaze ? [`    libNtve_gf_SendActorMessageToUnit(${v.hero}, ${galaxyString(`Create ${glaze}`)});`] : []),
     `    Wait(${fx(BURST_SECONDS)}, c_timeReal);`,
     `    ActorSend(lv_burst, "Destroy Immediate");`,
     "}",
@@ -445,20 +452,20 @@ function script(look: HeroMomentLook, library: UiLibraryContext): string {
           "// Hands the glow to the fade, which fades it out and removes it in its own thread.",
           `void ${v.glowOff} () {`,
           ...(aura ? [`    ${v.fadingAura} = ${v.aura};`, `    ${v.aura} = null;`] : []),
-          ...(glaze ? [`    ${v.fadingGlaze} = ${v.glaze};`, `    ${v.glaze} = null;`] : []),
+          ...(glaze ? [`    ${v.fadingHero} = ${v.hero};`] : []),
           ...run(v.fade, v.fadeFunc),
           "}",
           "",
-          `// The fade: the glow handed to it fades over ${look.glowFadeSeconds} s of real time, then goes${glaze ? ", the glaze unless a\n// moment since has taken it off" : ""}.`,
+          `// The fade: ${aura ? "the aura handed to it fades" : "it waits"} over ${look.glowFadeSeconds} s of real time, then the glow goes${glaze ? ", the glaze unless\n// a moment since has taken it off" : ""}.`,
           `bool ${v.fadeFunc} (bool testConds, bool runActions) {`,
           ...(aura ? ["    actor lv_aura;"] : []),
-          ...(glaze ? ["    actor lv_glaze;"] : []),
+          ...(glaze ? ["    int lv_glow;"] : []),
           "",
           ...(aura ? [`    lv_aura = ${v.fadingAura};`, `    ${v.fadingAura} = null;`, `    ActorSend(lv_aura, libNtve_gf_SetOpacity(0.0, ${fx(look.glowFadeSeconds)}));`] : []),
-          ...(glaze ? [`    lv_glaze = ${v.fadingGlaze};`, "    if (lv_glaze != null) {", `        ActorSend(lv_glaze, libNtve_gf_SetOpacity(0.0, ${fx(look.glowFadeSeconds)}));`, "    }"] : []),
+          ...(glaze ? [`    lv_glow = ${v.glows};`] : []),
           `    Wait(${fx(look.glowFadeSeconds)}, c_timeReal);`,
           ...(aura ? [`    ActorSend(lv_aura, "Destroy Immediate");`] : []),
-          ...(glaze ? [`    if ((lv_glaze != null) && (lv_glaze == ${v.fadingGlaze})) {`, `        ${v.removeGlaze}(lv_glaze);`, `        ${v.fadingGlaze} = null;`, "    }"] : []),
+          ...(glaze ? [`    if (lv_glow == ${v.glows}) {`, `        ${v.removeGlaze}(${v.fadingHero});`, `        ${v.fadingHero} = null;`, "    }"] : []),
           "    return true;",
           "}",
           "",

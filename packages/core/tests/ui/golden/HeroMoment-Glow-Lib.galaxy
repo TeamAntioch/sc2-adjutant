@@ -5,7 +5,8 @@
 // The hero moment's state: whether one plays, and how many in-play lines hold moments off,
 // which a moment waits for (Missions hold them while a line plays: #656); the hero and its owner;
 // the units frozen, whether the freeze holds and a count of freezes; whether the camera sways
-// and the yaw it sways about; the game UI's frames as they were; the glow on the hero, and the glow fading; and the triggers
+// and the yaw it sways about; the game UI's frames as they were; the glow on the hero, and the glow fading,
+// with a count of glows and the hero whose glaze is to come off; and the triggers
 // for the re-sweep, the sway and the fade.
 bool libHbr1_ui_heroMoment_playing;
 int libHbr1_ui_heroMoment_linesPlaying;
@@ -19,8 +20,8 @@ fixed libHbr1_ui_heroMoment_baseYaw;
 bool[64] libHbr1_ui_heroMoment_uiWasVisible;
 actor libHbr1_ui_heroMoment_aura;
 actor libHbr1_ui_heroMoment_fadingAura;
-actor libHbr1_ui_heroMoment_glaze;
-actor libHbr1_ui_heroMoment_fadingGlaze;
+int libHbr1_ui_heroMoment_glows;
+unit libHbr1_ui_heroMoment_fadingHero;
 trigger libHbr1_ui_heroMoment_sweep;
 trigger libHbr1_ui_heroMoment_sway;
 trigger libHbr1_ui_heroMoment_fade;
@@ -208,26 +209,29 @@ void libHbr1_ui_heroMoment_CameraOut () {
     CameraLockInput(libHbr1_ui_heroMoment_player, false);
 }
 
-// Takes a glaze off at once.
-void libHbr1_ui_heroMoment_RemoveGlaze (actor lp_glaze) {
-    ActorSend(lp_glaze, "ModelMaterialRemoveFrom ::Main");
-    ActorSend(lp_glaze, "Destroy Immediate");
+// Takes lp_hero's glaze off at once.
+void libHbr1_ui_heroMoment_RemoveGlaze (unit lp_hero) {
+    actor lv_glaze;
+
+    lv_glaze = ActorFromScope(ActorScopeFromUnit(lp_hero), "QuayGlaze");
+    ActorSend(lv_glaze, "ModelMaterialRemoveFrom ::Main");
+    ActorSend(lv_glaze, "Destroy Immediate");
 }
 
 // Puts the glow on the hero: the burst at the hero's feet for 1.5 s, the aura there, tinted,
-// and the glaze, after taking off a last moment's still fading.
+// and the glaze, after taking off a last moment's still on.
 void libHbr1_ui_heroMoment_GlowOn () {
     actor lv_burst;
 
-    if (libHbr1_ui_heroMoment_fadingGlaze != null) {
-        libHbr1_ui_heroMoment_RemoveGlaze(libHbr1_ui_heroMoment_fadingGlaze);
-        libHbr1_ui_heroMoment_fadingGlaze = null;
+    libHbr1_ui_heroMoment_glows += 1;
+    if (libHbr1_ui_heroMoment_fadingHero != null) {
+        libHbr1_ui_heroMoment_RemoveGlaze(libHbr1_ui_heroMoment_fadingHero);
+        libHbr1_ui_heroMoment_fadingHero = null;
     }
     lv_burst = libNtve_gf_AttachModelToUnit(libHbr1_ui_heroMoment_hero, "ShadowManifestationModel", "Ref_Origin");
     libHbr1_ui_heroMoment_aura = libNtve_gf_AttachModelToUnit(libHbr1_ui_heroMoment_hero, "QuayAura", "Ref_Origin");
     ActorSend(libHbr1_ui_heroMoment_aura, libNtve_gf_SetTintColor(Color(0.00, 100.00, 67.06), 3.0, 0.0));
     libNtve_gf_SendActorMessageToUnit(libHbr1_ui_heroMoment_hero, "Create QuayGlaze");
-    libHbr1_ui_heroMoment_glaze = ActorFromScope(ActorScopeFromUnit(libHbr1_ui_heroMoment_hero), "QuayGlaze");
     Wait(1.5, c_timeReal);
     ActorSend(lv_burst, "Destroy Immediate");
 }
@@ -236,32 +240,28 @@ void libHbr1_ui_heroMoment_GlowOn () {
 void libHbr1_ui_heroMoment_GlowOff () {
     libHbr1_ui_heroMoment_fadingAura = libHbr1_ui_heroMoment_aura;
     libHbr1_ui_heroMoment_aura = null;
-    libHbr1_ui_heroMoment_fadingGlaze = libHbr1_ui_heroMoment_glaze;
-    libHbr1_ui_heroMoment_glaze = null;
+    libHbr1_ui_heroMoment_fadingHero = libHbr1_ui_heroMoment_hero;
     if (libHbr1_ui_heroMoment_fade == null) {
         libHbr1_ui_heroMoment_fade = TriggerCreate("libHbr1_ui_heroMoment_FadeFunc");
     }
     TriggerExecute(libHbr1_ui_heroMoment_fade, false, false);
 }
 
-// The fade: the glow handed to it fades over 2 s of real time, then goes, the glaze unless a
-// moment since has taken it off.
+// The fade: the aura handed to it fades over 2 s of real time, then the glow goes, the glaze unless
+// a moment since has taken it off.
 bool libHbr1_ui_heroMoment_FadeFunc (bool testConds, bool runActions) {
     actor lv_aura;
-    actor lv_glaze;
+    int lv_glow;
 
     lv_aura = libHbr1_ui_heroMoment_fadingAura;
     libHbr1_ui_heroMoment_fadingAura = null;
     ActorSend(lv_aura, libNtve_gf_SetOpacity(0.0, 2.0));
-    lv_glaze = libHbr1_ui_heroMoment_fadingGlaze;
-    if (lv_glaze != null) {
-        ActorSend(lv_glaze, libNtve_gf_SetOpacity(0.0, 2.0));
-    }
+    lv_glow = libHbr1_ui_heroMoment_glows;
     Wait(2.0, c_timeReal);
     ActorSend(lv_aura, "Destroy Immediate");
-    if ((lv_glaze != null) && (lv_glaze == libHbr1_ui_heroMoment_fadingGlaze)) {
-        libHbr1_ui_heroMoment_RemoveGlaze(lv_glaze);
-        libHbr1_ui_heroMoment_fadingGlaze = null;
+    if (lv_glow == libHbr1_ui_heroMoment_glows) {
+        libHbr1_ui_heroMoment_RemoveGlaze(libHbr1_ui_heroMoment_fadingHero);
+        libHbr1_ui_heroMoment_fadingHero = null;
     }
     return true;
 }
