@@ -18,6 +18,8 @@ import { cellRects, cellsOfRects, changedCells, generateBesideKept, holdDoodadPr
 import { readKeptCliffs } from "../kept-terrain/kept-cliffs.js";
 import { readKeptGround } from "../kept-terrain/kept-ground.js";
 import { readKeptTextures } from "../kept-terrain/paint-brushes.js";
+import { vertexHeightAt } from "../study/terrain-grid.js";
+import { readObjectsXml } from "./read-objects-xml.js";
 import { blocksOfRects, type TextureSetEntry, textureSetFingerprint } from "../kept-terrain/texture-sets.js";
 import { hasShadowBake, REBAKE_SENTENCE } from "../kept-terrain/shadow-bake.js";
 import type { EditorChange, EditorDecisions } from "./editor-changes.js";
@@ -138,6 +140,8 @@ export async function zonesBesideKept(mapPackage: string, blueprint: MissionBlue
 
   // The Editor's hand edits to the cells the last compile wrote.
   const keptNow = new Uint8Array(width * height);
+  // Cells whose ground the Editor changed and this compile writes back.
+  const discardedGround = new Uint8Array(width * height);
   for (const entry of record.entries) {
     if (entry.kind !== "terrain-cells" || !EDITED.has(entry.file as ZoneTerrainFile)) continue;
     const file = entry.file as ZoneTerrainFile;
@@ -158,6 +162,7 @@ export async function zonesBesideKept(mapPackage: string, blueprint: MissionBlue
     const name = entryName(entry);
     changes.push({ entry: changeEntry, name, change: "changed in the Editor", label: `${count} cells of a generating Zone, the first at (${rects[0]![0]}, ${rects[0]![1]})` });
     if (decision(name) === "keep") for (let cell = 0; cell < spread.length; cell++) keptNow[cell] ||= spread[cell]!;
+    if (decision(name) === "discard" && file === "t3HeightMap") for (let cell = 0; cell < spread.length; cell++) discardedGround[cell] ||= spread[cell]!;
   }
   if (keptNow.includes(1)) {
     for (let cell = 0; cell < keptNow.length; cell++) keptCells[cell] ||= keptNow[cell]!;
@@ -188,9 +193,27 @@ export async function zonesBesideKept(mapPackage: string, blueprint: MissionBlue
     const more = zones.moved.length > LISTED ? ` and ${zones.moved.length - LISTED} more` : "";
     warnings.push(`${zones.moved.length} Kept doodad${zones.moved.length === 1 ? "" : "s"} on the generating Zones' ground moved with the ground: ${listed.join(", ")}${more}. To hold one at its height instead, list its Id in its Zone's holdDoodads (one already moved in the Mission's own package is set back first, with edit_kept_objects)`);
   }
+  warnings.push(...heldOnDiscardedGround(blueprint, kept, zones, discardedGround, compiledObjects));
   const vertCol = path.join(mapPackage, "t3VertCol");
   if (zones.cliffsChanged && existsSync(vertCol) && hasShadowBake(await readFile(vertCol))) warnings.push(`${REBAKE_SENTENCE}: the generating Zones changed cliffs under the bake in t3VertCol`);
   return { zones, changes, warnings, hiddenCells: hidden!.entry };
+}
+
+/**
+ * A warning for each held doodad (`holdDoodads`) on ground whose Editor edit this compile discards.
+ * The Editor moves a doodad with the ground, and the hold then keeps it where the Editor left it;
+ * whether the author meant that height can't be told from the package.
+ */
+function heldOnDiscardedGround(blueprint: MissionBlueprint, kept: KeptTerrain, zones: ZoneGround, discarded: Uint8Array, compiledObjects: ReadonlySet<number>): string[] {
+  const held = new Set(blueprint.zones.flatMap((zone) => zone.holdDoodads ?? []));
+  if (held.size === 0 || kept.objects === undefined || !discarded.includes(1)) return [];
+  const { width, height, columns, heights } = kept.ground;
+  return readObjectsXml(kept.objects).doodads.flatMap(({ id, type, position: { x, y } }) => {
+    if (!held.has(id) || compiledObjects.has(id) || x < 0 || y < 0 || x >= width || y >= height || !discarded[Math.floor(y) * width + Math.floor(x)]) return [];
+    const by = vertexHeightAt(zones.heights, columns, x, y) - vertexHeightAt(heights, columns, x, y);
+    if (Math.abs(by) < 0.01) return [];
+    return [`Doodad ${id} (${type}) is held where the Editor left it, on ground whose Editor edit was discarded, which goes ${by < 0 ? "down" : "up"} by ${+Math.abs(by).toFixed(3)}: the Editor moves a doodad with the ground, so if it moved this one, set its height back with edit_kept_objects`];
+  });
 }
 
 function packageContent(kept: KeptTerrain, file: ZoneTerrainFile): Buffer | string {

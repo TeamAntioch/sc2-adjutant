@@ -96,6 +96,18 @@ describe("sync beside Kept ground", { timeout: 120_000 }, () => {
     expect((await syncMission(fixture.workspace, fixture.blueprintPath, fixture.mapPackage)).changes).toEqual([]);
   });
 
+  it("leaves a Kept doodad its Zone holds Kept (holdDoodads, #311), so the hold stays", async () => {
+    fixture = await compiledBesideKept();
+    const recorded = new Set((await readCompileRecord(fixture.blueprintPath))!.entries.flatMap((entry) => (entry.kind === "object" ? [entry.id] : [])));
+    // The fixture's Kept rock in the block, which sync would adopt.
+    const rock = (await objectsOf(fixture)).doodads.find((doodad) => doodad.type === "RockLarge" && !recorded.has(doodad.id) && inBlock(doodad.position.x, doodad.position.y))!;
+    const blueprint = JSON.parse(await readFile(fixture.blueprintPath, "utf8")) as { zones: Record<string, unknown>[] };
+    blueprint.zones[0]!.holdDoodads = [rock.id];
+    await writeFile(fixture.blueprintPath, JSON.stringify(blueprint, null, 2));
+    await syncMission(fixture.workspace, fixture.blueprintPath, fixture.mapPackage);
+    expect((await blueprintOf(fixture)).anchors.map((anchor) => anchor.editorId)).not.toContain(rock.id);
+  });
+
   it("brings back a moved Anchor, standing it on the package's ground, and a removed dressing doodad", async () => {
     fixture = await compiledBesideKept();
     const record = (await readCompileRecord(fixture.blueprintPath))!;

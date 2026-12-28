@@ -265,6 +265,23 @@ describe("a Kept doodad a generating Zone holds (holdDoodads, #311)", { timeout:
     expect(await total()).toBeCloseTo(before, 2);
   });
 
+  it("is named when an Editor edit to the ground under it is discarded, since the Editor may have moved it", async () => {
+    fixture = await keptGround();
+    await withZones(fixture, { elevation: 2, connections: [], holdDoodads: [BENCH_ID] });
+    await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    // The Editor's brush lowers the ground under the Bench by about a unit.
+    const file = path.join(fixture.mapPackage, "t3HeightMap");
+    const bytes = await readFile(file);
+    const at = 32 + (WELL.y * COLUMNS + WELL.x + 2) * 6;
+    bytes.writeUInt16LE(bytes.readUInt16LE(at) - 4000, at);
+    await writeFile(file, bytes);
+    const compiled = await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt, decisions: { discard: ["terrain-cells:t3HeightMap"] } });
+    const named = (warnings: readonly string[]) => warnings.filter((warning) => warning.startsWith(`Doodad ${BENCH_ID} (Bench) is held where the Editor left it`));
+    expect(named(compiled.warnings)).toEqual([expect.stringContaining("which goes up by 1.0")]);
+    const again = await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    expect(named(again.warnings)).toEqual([]);
+  });
+
   it("is reported by the compile and the checker when it isn't a Kept doodad on the Zone's ground", async () => {
     fixture = await keptGround();
     await rewriteObjects(fixture.mapPackage, (xml) => xml.replace(`Id="${BENCH_ID}" Position="${WELL.x + 2},${WELL.y},`, `Id="${BENCH_ID}" Position="36,${WELL.y},`));
