@@ -14,7 +14,7 @@ import path from "node:path";
 
 import { type CompileRecord, type CompileRecordEntry, entryName } from "../domain/compile-record.js";
 import type { MissionBlueprint } from "../domain/mission-blueprint.js";
-import { cellRects, cellsOfRects, changedCells, generateBesideKept, type KeptTerrain, seamProblems, terrainCellsFingerprint, type ZoneGround, type ZoneTerrainFile } from "../kept-terrain/generating-zones.js";
+import { cellRects, cellsOfRects, changedCells, generateBesideKept, holdDoodadProblems, type KeptTerrain, seamProblems, terrainCellsFingerprint, type ZoneGround, type ZoneTerrainFile } from "../kept-terrain/generating-zones.js";
 import { readKeptCliffs } from "../kept-terrain/kept-cliffs.js";
 import { readKeptGround } from "../kept-terrain/kept-ground.js";
 import { readKeptTextures } from "../kept-terrain/paint-brushes.js";
@@ -30,8 +30,8 @@ export const TERRAIN_DATA = "Base.SC2Data/GameData/TerrainData.xml";
 
 /** The terrain files a hand edit is looked for in; the rest follow them. */
 const EDITED = new Set<ZoneTerrainFile>(["t3HeightMap", "t3TextureMasks", "t3Terrain.xml"]);
-/** Kept doodads named in a warning before the rest are counted. */
-const LISTED = 5;
+/** Kept doodads named in a warning before the rest are counted: enough to find the Ids a Zone should hold. */
+const LISTED = 20;
 
 export type ZonesBesideKept = {
   readonly zones: ZoneGround;
@@ -181,12 +181,12 @@ export async function zonesBesideKept(mapPackage: string, blueprint: MissionBlue
       `${leftCount} cell${leftCount === 1 ? "" : "s"} the last compile's generating Zones wrote, the first at (${first % width}, ${Math.floor(first / width)}), ${leftCount === 1 ? "is" : "are"} in no generating Zone now, so ${leftCount === 1 ? "it keeps" : "they keep"} the generated ground and ${leftCount === 1 ? "is" : "are"} Kept Content from here on: reshape ${leftCount === 1 ? "it" : "them"} with the brushes (edit-terrain), or bring ${leftCount === 1 ? "it" : "them"} back into a generating Zone`,
     );
   }
-  const problems = seamProblems(blueprint, kept.ground);
+  const problems = [...seamProblems(blueprint, kept.ground), ...holdDoodadProblems(blueprint, kept.objects, { width, height, compiledObjects })];
   warnings.push(...problems.map((problem) => `${problem.path}: ${problem.message}`));
   if (zones.moved.length > 0) {
     const listed = zones.moved.slice(0, LISTED).map((doodad) => `${doodad.type} ${doodad.id} by ${+doodad.by.toFixed(3)}`);
     const more = zones.moved.length > LISTED ? ` and ${zones.moved.length - LISTED} more` : "";
-    warnings.push(`${zones.moved.length} Kept doodad${zones.moved.length === 1 ? "" : "s"} on the generating Zones' ground moved with the ground: ${listed.join(", ")}${more}`);
+    warnings.push(`${zones.moved.length} Kept doodad${zones.moved.length === 1 ? "" : "s"} on the generating Zones' ground moved with the ground: ${listed.join(", ")}${more}. To hold one at its height instead, list its Id in its Zone's holdDoodads (one already moved in the Mission's own package is set back first, with edit_kept_objects)`);
   }
   const vertCol = path.join(mapPackage, "t3VertCol");
   if (zones.cliffsChanged && existsSync(vertCol) && hasShadowBake(await readFile(vertCol))) warnings.push(`${REBAKE_SENTENCE}: the generating Zones changed cliffs under the bake in t3VertCol`);

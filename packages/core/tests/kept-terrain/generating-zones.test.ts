@@ -48,7 +48,7 @@ const square = ({ x, y, width, height }: typeof BLOCK) => [
 ];
 const inBlock = (x: number, y: number) => x >= BLOCK.x && x < BLOCK.x + BLOCK.width && y >= BLOCK.y && y < BLOCK.y + BLOCK.height;
 
-type ZoneFields = { elevation?: number; texture?: string; cliff?: string; connections?: unknown[]; terrain?: "generate" | "kept"; hiddenCells?: number[][] };
+type ZoneFields = { elevation?: number; texture?: string; cliff?: string; connections?: unknown[]; terrain?: "generate" | "kept"; hiddenCells?: number[][]; holdDoodads?: number[] };
 /** The Mission's Blueprint with a generating Zone over BLOCK and a Kept Zone east of it, which a Connection crosses into. */
 async function withZones(fixture: KeptGroundFixture, zone: ZoneFields = {}, extra: Record<string, unknown> = {}): Promise<void> {
   const blueprint = JSON.parse(await readFile(fixture.blueprintPath, "utf8")) as Record<string, unknown>;
@@ -203,6 +203,94 @@ describe("a generating Zone beside Kept ground", { timeout: 120_000 }, () => {
       expect(inBlock(doodad.position.x, doodad.position.y)).toBe(true);
       expect(Math.hypot(doodad.position.x - bench.position.x, doodad.position.y - bench.position.y)).toBeGreaterThan(0.75);
     }
+  });
+});
+
+describe("a Kept doodad a generating Zone holds (holdDoodads, #311)", { timeout: 120_000 }, () => {
+  const doodads = async (mapPackage: string) => readObjectsXml(await readFile(path.join(mapPackage, "Objects"), "utf8")).doodads;
+  const readBench = async (mapPackage: string) => (await doodads(mapPackage)).find((doodad) => doodad.id === BENCH_ID)!;
+  /** The fixture's other Kept doodad on the block, held by nothing. */
+  const readRock = async (mapPackage: string) => (await doodads(mapPackage)).find((doodad) => doodad.type === "RockLarge" && inBlock(doodad.position.x, doodad.position.y))!;
+  const rewriteObjects = async (mapPackage: string, change: (xml: string) => string) => {
+    const file = path.join(mapPackage, "Objects");
+    await writeFile(file, change(await readFile(file, "utf8")));
+  };
+  const movedWarnings = (warnings: readonly string[]) => warnings.filter((warning) => /moved with the ground/.test(warning));
+
+  it("stays at its height in an in-place compile, and in the next one, while the others move", async () => {
+    fixture = await keptGround();
+    const bench = await readBench(fixture.mapPackage);
+    const rock = await readRock(fixture.mapPackage);
+    await withZones(fixture, { elevation: 2, connections: [], holdDoodads: [BENCH_ID] });
+    const compiled = await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    expect(await readBench(fixture.mapPackage)).toEqual(bench);
+    expect((await readRock(fixture.mapPackage)).position.z - rock.position.z).toBeCloseTo(2, 1);
+    // The warning lists the one that moved, not the one held.
+    const [warning, ...rest] = movedWarnings(compiled.warnings);
+    expect(rest).toEqual([]);
+    expect(warning).toContain(`1 Kept doodad on the generating Zones' ground moved with the ground: RockLarge ${rock.id} by `);
+    expect(warning).not.toContain(String(BENCH_ID));
+    expect(compiled.warnings.filter((text) => text.startsWith("zones.0.holdDoodads"))).toEqual([]);
+
+    const again = await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    expect(await readBench(fixture.mapPackage)).toEqual(bench);
+    expect(movedWarnings(again.warnings)).toEqual([]);
+  });
+
+  it("stays at the Mission's own package's height in a compiled copy", async () => {
+    fixture = await keptGround();
+    const bench = await readBench(fixture.mapPackage);
+    await withZones(fixture, { elevation: 2, connections: [], holdDoodads: [BENCH_ID] });
+    const copy = path.join(fixture.missionDir, "output", "1", "Quarry-raised.SC2Map");
+    const compiled = await compileMission(fixture.workspace, fixture.blueprintPath, copy, { savedAt, copy: true });
+    expect(await readBench(copy)).toEqual(bench);
+    expect((await readKeptGround(copy)).levels[64 * COLUMNS + 22]).toBe(2);
+    expect(movedWarnings(compiled.warnings).join()).not.toContain(String(BENCH_ID));
+    expect(await readBench(fixture.mapPackage)).toEqual(bench);
+  });
+
+  it("whose height is above the ground (HeightOffset alone) is written lower as the ground rises, once", async () => {
+    fixture = await keptGround();
+    await rewriteObjects(fixture.mapPackage, (xml) => xml.replace(/(Type="Bench">\s*<Flag Index=")HeightAbsolute/, "$1HeightOffset").replace(new RegExp(`(Id="${BENCH_ID}" Position="[^,]*,[^,]*,)[^"]*`), "$10.5"));
+    const total = async () => {
+      const { position } = await readBench(fixture!.mapPackage);
+      return position.z + vertexHeightAt((await readKeptGround(fixture!.mapPackage)).heights, COLUMNS, position.x, position.y);
+    };
+    const before = await total();
+    await withZones(fixture, { elevation: 2, connections: [], holdDoodads: [BENCH_ID] });
+    await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    expect((await readBench(fixture.mapPackage)).position.z).toBeCloseTo(-1.5, 1);
+    expect(await total()).toBeCloseTo(before, 2);
+    await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    expect(await total()).toBeCloseTo(before, 2);
+  });
+
+  it("is reported by the compile and the checker when it isn't a Kept doodad on the Zone's ground", async () => {
+    fixture = await keptGround();
+    await rewriteObjects(fixture.mapPackage, (xml) => xml.replace(`Id="${BENCH_ID}" Position="${WELL.x + 2},${WELL.y},`, `Id="${BENCH_ID}" Position="36,${WELL.y},`));
+    await withZones(fixture, { elevation: 1, holdDoodads: [BENCH_ID, 123] });
+    const problems = [
+      `Doodad ${BENCH_ID} (Bench) at (36, 64) isn't on ground new_block generates, so nothing moves it: take it off the list`,
+      "The Map Package has no doodad 123 for new_block to hold: take it off the list, or give the Editor Id of the one meant",
+    ];
+    const check = await checkWorkspace(fixture.root);
+    expect(check.problems.filter((problem) => problem.path?.startsWith("zones.0.holdDoodads"))).toEqual(
+      problems.map((message, index) => ({ mission: "quarry", file: "missions/quarry/blueprint.json", path: `zones.0.holdDoodads.${index}`, message, severity: "warning" })),
+    );
+    const compiled = await compileMission(fixture.workspace, fixture.blueprintPath, undefined, { savedAt });
+    expect(compiled.warnings.filter((warning) => warning.startsWith("zones.0.holdDoodads"))).toEqual(problems.map((message, index) => `zones.0.holdDoodads.${index}: ${message}`));
+  });
+
+  it("is refused on a Zone that doesn't generate, and when listed twice", async () => {
+    fixture = await keptGround();
+    const issues = async () => {
+      const result = validateMissionBlueprint(fixture!.workspace, JSON.parse(await readFile(fixture!.blueprintPath, "utf8")));
+      return JSON.stringify(result);
+    };
+    await withZones(fixture, { terrain: "kept", connections: [], holdDoodads: [BENCH_ID] });
+    expect(await issues()).toContain("new_block doesn't generate its ground beside Kept ground");
+    await withZones(fixture, { connections: [], holdDoodads: [BENCH_ID, BENCH_ID] });
+    expect(await issues()).toContain(`Doodad ${BENCH_ID} is already held by new_block: list it once`);
   });
 });
 
