@@ -23,14 +23,15 @@ How to fill pits with water or lava, and raise them at a Beat, through the bluep
 2. **Pick each type and height** from the area's palette. The height sits between the zone's floor and the ground around it; the compiler warns when it won't show or would spill over the rim. Different heights need different pools, never one type stretched.
 3. **List the Beats that move water**: a flood or eruption rises, a drain falls (3-3's tainted water rises 7.8 -> 9.55; 3-11's lava 4.8 -> 8.4 over 15 s). Done when each has a state and a transition.
 4. **Dress the shore** through `dressing.shores` (below). Done when every pool with a bank has a pile, a fringe and sunken pieces chosen against its ground.
-5. **Check it in game**: the surface, the waves at the cliff, the shore, and each rise.
+5. **Break up the open water** (DL-13): no pool is left as a flat sheet. Near the banks and the player's route, stand pieces in it, some wholly under and some just breaking the surface: rocks, or whatever the place's story offers (ruins, a wrecked ship). `sunken` does the shallows; place anything further out as doodad anchors. Done when no screen the player sees is water alone.
+6. **Check it in game**: any waterfall landing in its pool with no gap, the surface, the waves at the cliff, the shore, and each rise. Look at the reflections too: a bright, shiny surface among grass and rock stands out badly (2-2's garden pool). Tone it down with the pool's `color`, or pick a duller `type`.
 
 ## Shore dressing
 
 `dressing.shores` dresses every pool's waterline (the author's review, 2026-10-27: "There's not enough stuff around the shoreline"):
 - `pile`: a pile like a cliff pile's (`large`, `small`, `accent`, `tint`), heaped round a waterline cell, one every `spacing` cells of shore on average (default 2.5): 1-2 large pieces at the line, 3-6 small ones a little up and down the bank;
 - `fringe`: plants and pebbles, one on `fringeChance` of the waterline cells (default 0.6); water plants, alien plants and small rocks. A shore is a natural edge, so its fringe should grow dense and right at the line, never as an even row ([`DRESSING.md`](DRESSING.md#edge-taste)); the fringe isn't clumped by any rule, so keep `fringeChance` high and let the piles make the clumps;
-- `sunken`: big rocks or ruins standing in the shallows to break the surface, one every `sunkenSpacing` cells of shallows (default 6);
+- `sunken`: big rocks, ruins or wreckage that fit the story, standing in the shallows to break the surface, one every `sunkenSpacing` cells of shallows (default 6);
 - `lights`: light doodads strung along the waterline (below);
 - `edits`: Editor edits read back by `npm run sync`, keyed by the doodad's id after `shores/`.
 

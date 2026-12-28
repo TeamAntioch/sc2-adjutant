@@ -71,7 +71,7 @@ To dress a place:
 1. Pick its mood.
 2. Take that mood's motif shares, type count, anchors, density, spacing and snapping, roughly at the median and varied within the quartiles.
 3. Fill each motif from the mission tileset's own types. The pools show which types other authors used for that motif.
-4. Arrange with DL-06's empty ground between places. In a built room, back each place onto a wall and give each working place its kit (machine, supply, stock, light, floor marks): [`INTERIORS.md`](../knowledge/INTERIORS.md).
+4. Arrange with DL-06's open ground between places, which is free to cross but never plain. In a built room, back each place onto a wall and give each working place its kit (machine, supply, stock, light, floor marks): [`INTERIORS.md`](../knowledge/INTERIORS.md).
 
 Never place an exemplar place's members at their recorded offsets. Exact offsets are only for DL-07 shapes.
 

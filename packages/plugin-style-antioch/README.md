@@ -4,7 +4,7 @@ The Antioch **Style Pack** for [sc2-adjutant](https://github.com/TeamAntioch/sc2
 
 ## What's in it
 
-- **Design Lessons** (`exemplar-maps/LESSONS.md`): DL-01 to DL-19. Each one is a rule written as an instruction, with the measurements behind it, its weight, and the part of the Mission Blueprint it shapes.
+- **Design Lessons** (`exemplar-maps/LESSONS.md`): DL-01 to DL-20. Each one is a short rule written as an instruction, with its weight and the part of the Mission Blueprint it shapes. The measurements, frames and author's words behind them are in `exemplar-maps/LESSONS-EVIDENCE.md`.
 - **Style rules** (`rules.ts`): eight of the lessons as code, filling the dresser's and the painter's slots. They cover cliff and shore piles, lip clumps and wear on broken runs, yaw and scale, texture changes at cliffs, blending by tone, variety patches so no zone wears one texture, and advice on repeated landmarks.
 - **Exemplar Maps and Map Studies** (`exemplar-maps/`): 33 maps the pack's author made or edited, each with a Map Study (`study.json`: texturing, cliffs, doodads, lighting and composition, with their thresholds) and layer images of its textures, elevation, doodads and shading.
 - **Mood mixtures** (`exemplar-maps/mixtures.md` and `mixtures.json`): the Exemplar Maps' dressed places grouped into moods, for dressing a new place from its mood rather than copying a layout.
