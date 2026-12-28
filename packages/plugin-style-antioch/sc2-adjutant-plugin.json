@@ -14,8 +14,14 @@
       {
         "id": "lessons",
         "title": "Design Lessons",
-        "description": "The ratified Design Lessons DL-01 to DL-19: each rule, the measured evidence and frames behind it, its weight and the Blueprint hook it shapes.",
+        "description": "The ratified Design Lessons DL-01 to DL-20: each rule in a few sentences, its weight and the Blueprint hook it shapes.",
         "file": "exemplar-maps/LESSONS.md"
+      },
+      {
+        "id": "lessons-evidence",
+        "title": "Evidence for the Design Lessons",
+        "description": "What stands behind each Design Lesson: measurements, what the in-game frames show, the author's words with their dates, and any earlier or longer wording. For explaining or changing a lesson, not for applying one.",
+        "file": "exemplar-maps/LESSONS-EVIDENCE.md"
       },
       {
         "id": "textures",
