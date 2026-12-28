@@ -20,7 +20,8 @@
 //   the sets its cells' blocks are on, which must each hold its texture. A Zone owns its cells whole,
 //   so they are painted up to a boundary between sets.
 // - **Kept objects stay Kept.** A Kept doodad on the cells moves with the ground (as a height brush
-//   moves it), the Zone's dressing keeps clear of it, and nothing is removed.
+//   moves it) unless its Zone's `holdDoodads` lists it, which holds it at the height the package has.
+//   The Zone's dressing keeps clear of every one, and nothing is removed.
 //
 // The compile record lists the cells in each terrain file it writes, with a fingerprint of what it
 // wrote there (terrainCellsFingerprint), so a hand edit in the Editor is found at the next compile
@@ -80,8 +81,9 @@ export type ZoneGround = {
   readonly textureSetTerrain: readonly string[];
   /** The tilesets of the sets the compile leaves alone (kept), whose overrides stay as the package has them. */
   readonly keptSetTilesets: readonly string[];
-  /** The Kept doodads that moved with the ground: their new heights, by Id. */
+  /** The new heights to write, by Id: the Kept doodads that moved with the ground, and the held ones whose height is written above it. */
   readonly doodadHeights: ReadonlyMap<number, number>;
+  /** The Kept doodads that moved with the ground; none a Zone holds. */
   readonly moved: readonly { readonly id: number; readonly type: string; readonly by: number }[];
   /** The Zones' dressing, standing in their cells, clear of Kept doodads, at the new ground's height. */
   readonly dressing: { readonly doodads: PlacedDoodad[]; readonly setPieces: PlacedSetPiece[]; readonly warnings: string[] };
@@ -279,19 +281,23 @@ export function generateBesideKept(
     ? ZONE_TERRAIN_FILES.map((file) => ({ kind: "terrain-cells" as const, file, cells: rects, fingerprint: terrainCellsFingerprint(file, files[file], owned, width, height, files["t3Terrain.xml"].toString()) }))
     : [];
 
-  // Kept doodads on the cells move with the ground; the dressing keeps clear of every Kept doodad.
+  // Kept doodads on the cells move with the ground, but those a Zone holds; the dressing keeps clear of every Kept doodad.
   const doodads = kept.objects === undefined ? [] : readObjectsXml(kept.objects).doodads.filter((doodad) => !compiledObjects.has(doodad.id));
   const doodadHeights = new Map<number, number>();
   const moved: { id: number; type: string; by: number }[] = [];
+  const held = new Set(zones.flatMap((zone) => zone.holdDoodads ?? []));
   for (const doodad of doodads) {
     const { x, y, z } = doodad.position;
     if (x < 0 || y < 0 || x >= width || y >= height || !owned[Math.floor(y) * width + Math.floor(x)]) continue;
-    // HeightOffset alone makes z a height above the ground, which follows without a change.
-    if (doodad.flags.includes("HeightOffset") && !doodad.flags.includes("HeightAbsolute")) continue;
+    // An absolute z is written to move with the ground, and left to hold. HeightOffset alone makes z
+    // a height above the ground, the other way round: left to move, and written to hold.
+    const aboveGround = doodad.flags.includes("HeightOffset") && !doodad.flags.includes("HeightAbsolute");
+    const hold = held.has(doodad.id);
+    if (aboveGround !== hold) continue;
     const by = vertexHeightAt(written.heights, columns, x, y) - vertexHeightAt(ground.heights, columns, x, y);
     if (Math.abs(by) < MOVE_EPSILON) continue;
-    doodadHeights.set(doodad.id, z + by);
-    moved.push({ id: doodad.id, type: doodad.type, by });
+    doodadHeights.set(doodad.id, hold ? z - by : z + by);
+    if (!hold) moved.push({ id: doodad.id, type: doodad.type, by });
   }
   // Only Kept doodads near the cells can crowd the Zones' dressing.
   const bounds = boundsOf(owned, width, height);
@@ -465,6 +471,34 @@ export function ownedCells(blueprint: Pick<MissionBlueprint, "zones">, width: nu
     }
   }
   return { owned, owner };
+}
+
+/**
+ * What's wrong with the generating Zones' `holdDoodads`, against the package's Objects: an Id that is
+ * no Kept doodad there, or one standing off its Zone's cells. `compiledObjects` are the compile's own.
+ */
+export function holdDoodadProblems(
+  blueprint: Pick<MissionBlueprint, "zones">,
+  objects: string | undefined,
+  { width, height, compiledObjects }: { readonly width: number; readonly height: number; readonly compiledObjects: ReadonlySet<number> },
+): { path: string; message: string }[] {
+  const zones = generatingZones(blueprint);
+  if (!zones.some((zone) => zone.holdDoodads?.length)) return [];
+  const doodads = new Map((objects === undefined ? [] : readObjectsXml(objects).doodads).map((doodad) => [doodad.id, doodad]));
+  const { owner } = ownedCells(blueprint, width, height);
+  return blueprint.zones.flatMap((zone, zoneIndex) =>
+    (zone.holdDoodads ?? []).flatMap((id, index) => {
+      const problem = (message: string) => [{ path: `zones.${zoneIndex}.holdDoodads.${index}`, message }];
+      const doodad = doodads.get(id);
+      if (!doodad) return problem(`The Map Package has no doodad ${id} for ${zone.id} to hold: take it off the list, or give the Editor Id of the one meant`);
+      if (compiledObjects.has(id)) return problem(`Doodad ${id} (${doodad.type}) is Compiled Content, not a Kept doodad ${zone.id} can hold: set its height in the Blueprint`);
+      const { x, y } = doodad.position;
+      const on = x >= 0 && y >= 0 && x < width && y < height ? zones[owner[Math.floor(y) * width + Math.floor(x)]!] : undefined;
+      if (on === undefined) return problem(`Doodad ${id} (${doodad.type}) at (${+x.toFixed(2)}, ${+y.toFixed(2)}) isn't on ground ${zone.id} generates, so nothing moves it: take it off the list`);
+      if (on.id !== zone.id) return problem(`Doodad ${id} (${doodad.type}) is held, but it stands on ${on.id}'s ground, not ${zone.id}'s: list it on ${on.id}`);
+      return [];
+    }),
+  );
 }
 
 /** The cells' bounding box. */

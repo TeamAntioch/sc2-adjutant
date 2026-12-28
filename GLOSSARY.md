@@ -249,7 +249,7 @@ The author judging a test map's clips on a page published as an artifact, one ca
 _Avoid_: Video review, clip comparison, A/B page
 
 **Generating Zone**:
-A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground. A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.
+A Zone beside Kept ground whose ground the compile writes: its cells are Compiled Content on the compile record, and every cell round them stays Kept. It meets the Kept ground at a seam, at the Kept cliff level where a Connection crosses, and leaves Kept objects on its ground in place, moved with the ground, but for the doodads it holds at their height (`holdDoodads`). A hand edit to its cells in the Editor is kept or discarded at the next compile, cell by cell.
 _Avoid_: Generated block, new section, regenerated area
 
 **Connection**:

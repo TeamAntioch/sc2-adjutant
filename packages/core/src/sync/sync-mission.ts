@@ -261,7 +261,9 @@ async function syncInputs(workspace: Pick<Workspace, "registry" | "catalog">, bl
   const kept = await keptGround(raw, mapPath, workspace, read.record);
   // A doodad off the record standing on ground the compile writes, the author placed there (or it stood there before): sync adopts it.
   const owns = kept?.owns ?? ((x: number, y: number) => inAZone(raw, x, y));
-  const adopted = read.unowned.filter((doodad) => owns(doodad.position.x, doodad.position.y));
+  // One a Zone holds (holdDoodads) stays Kept: an Anchor would take it over, and its hold with it.
+  const held = new Set((raw.zones as readonly { readonly holdDoodads?: readonly number[] }[] | undefined ?? []).flatMap((zone) => zone.holdDoodads ?? []));
+  const adopted = read.unowned.filter((doodad) => !held.has(doodad.id) && owns(doodad.position.x, doodad.position.y));
   const state = { ...read, adopted: new Set(adopted.map((doodad) => doodad.id)), objects: { ...read.objects, doodads: [...read.objects.doodads, ...adopted] } };
   return { state, ...(kept ? { ground: kept.ground } : {}), ...hiddenFlags };
 }

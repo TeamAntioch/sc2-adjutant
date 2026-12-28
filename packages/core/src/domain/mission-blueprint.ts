@@ -254,6 +254,14 @@ export const ZoneSchema = z
      */
     hiddenCells: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), z.number().int().positive(), z.number().int().positive()])).optional(),
     /**
+     * Kept doodads on this generating Zone's ground, by Editor Id, that hold their height when the
+     * compile raises or lowers the ground under them (road pieces a raised step covers). Every other
+     * Kept doodad there moves with the ground, as the Editor moves it. The height held is the one
+     * the package has at this compile: a doodad an earlier compile moved is set back first
+     * (edit_kept_objects). Beside Kept ground only.
+     */
+    holdDoodads: z.array(z.number().int().positive().max(0x7fffffff)).optional(),
+    /**
      * The lighting region this Zone is painted with (see the Blueprint's `lightRegions`): 1, the
      * map's Light as it is, when left out. A backdrop Zone isn't painted: it takes its nearest walkable Zone's.
      */
@@ -1996,6 +2004,27 @@ export function checkHiddenCells(
   });
 }
 
+/** Issues in the Zones' `holdDoodads`: on a Zone that doesn't generate its ground beside Kept ground, or a doodad listed twice. */
+export function checkHoldDoodads(blueprint: { readonly zones: readonly z.infer<typeof ZoneSchema>[] }, context: z.RefinementCtx): void {
+  const listed = new Map<number, string>();
+  blueprint.zones.forEach((zone, zoneIndex) => {
+    if (!zone.holdDoodads?.length) return;
+    if (zone.terrain !== "generate") {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${zone.id} doesn't generate its ground beside Kept ground (terrain "generate"), so the compile moves no Kept doodad on it: list held doodads on the generating Zone they stand on`,
+        path: ["zones", zoneIndex, "holdDoodads"],
+      });
+      return;
+    }
+    zone.holdDoodads.forEach((id, index) => {
+      const other = listed.get(id);
+      if (other !== undefined) context.addIssue({ code: z.ZodIssueCode.custom, message: `Doodad ${id} is already held by ${other}: list it once`, path: ["zones", zoneIndex, "holdDoodads", index] });
+      else listed.set(id, zone.id);
+    });
+  });
+}
+
 /** The fields a Mission Blueprint and a Melee Map Blueprint share and draw the terrain from. */
 type TerrainFields = {
   readonly zones: readonly z.infer<typeof ZoneSchema>[];
@@ -2389,6 +2418,7 @@ const CoreBlueprintSchema = z
     checkTextureSets(blueprint, named > 0, context);
     checkCliffSets(blueprint, named > 0, context);
     checkHiddenCells(blueprint, context);
+    checkHoldDoodads(blueprint, context);
     checkPaintRegions(blueprint, named > 0, context);
     checkIds("paintRegions");
     checkIds("anchors");

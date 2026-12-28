@@ -31,12 +31,13 @@ import { documentHeaderProblems, keptContentProblems, localDependencies, mapInfo
 import { blueprintCues, generatingZones, type MissionBlueprint } from "../domain/mission-blueprint.js";
 import { missionPackageMode } from "../domain/mission-package-mode.js";
 import { ownSounds } from "../map/mission-conversation.js";
-import { seamProblems } from "../kept-terrain/generating-zones.js";
+import { holdDoodadProblems, seamProblems } from "../kept-terrain/generating-zones.js";
 import { readKeptGround } from "../kept-terrain/kept-ground.js";
 import { shadowBakeWarning } from "../kept-terrain/shadow-bake.js";
 import { type ReferencedBlueprintTrigger, keptReferenceProblems } from "../map/kept-references.js";
 import { missionMapPackage, readCompileRecord } from "../map/mission-package.js";
 import { hiddenCellProblems } from "../map/hidden-cell-checks.js";
+import { compiledObjectIds } from "../map/zones-beside-kept.js";
 import { missionCatalog, withMissionModelAnims } from "../map/mission-catalog.js";
 import { absentProblem, workspaceFileProblem } from "../mods/asset-sources.js";
 import { buildMechanicGameData, uiCall } from "../triggers/build-mission-triggers.js";
@@ -238,6 +239,18 @@ export async function checkWorkspace(root: string, options: CheckWorkspaceOption
         }
       } catch (error) {
         problems.push({ mission, file, path: "zones", message: `The seams beside Kept ground weren't checked: ${messageOf(error)}`, severity: "warning" });
+      }
+      // The Kept doodads a Zone holds at their height, in the package and on its ground.
+      if (result.blueprint.zones.some((zone) => zone.holdDoodads?.length) && "record" in recorded) {
+        try {
+          const mapPackage = mapDir ?? (await missionMapPackage(blueprintPath));
+          if (existsSync(path.join(mapPackage, "Objects"))) {
+            const compiledObjects = compiledObjectIds(result.blueprint, recorded.record ?? EMPTY_COMPILE_RECORD);
+            for (const problem of holdDoodadProblems(result.blueprint, await readFile(path.join(mapPackage, "Objects"), "utf8"), { ...result.blueprint.mapSize, compiledObjects })) problems.push({ mission, file, path: problem.path, message: problem.message, severity: "warning" });
+          }
+        } catch (error) {
+          problems.push({ mission, file, path: "zones", message: `The held doodads weren't checked: ${messageOf(error)}`, severity: "warning" });
+        }
       }
     }
     // Its hidden cells, from the package: something under each hole, and whether units can walk over it (#599).

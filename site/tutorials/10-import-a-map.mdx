@@ -1,7 +1,7 @@
 export const meta = {
   title: "Bring in a map from elsewhere",
   summary: "Import a map someone shared, packed into one .SC2Map file, as a Mission of your Campaign: Claude unpacks it into your Workspace byte for byte, every file checked, and the first compile changes nothing.",
-  minutes: 10,
+  minutes: 15,
 };
 
 You'll make a Mission of a map you didn't build with sc2-adjutant: one shared on SC2 Mapster, a Battle.net download, or a map you made in the Editor years ago. Everything in it starts as **Kept Content**: the compile leaves it as the Editor wrote it until you give a part to the Blueprint.
@@ -46,6 +46,26 @@ The Workspace checks clean, and the compile changed nothing: every part of the m
 </Claude>
 
 From here the Mission is like any other: give it Zones over the map's own ground, Beats and a Screenplay, and the compile writes them beside the Kept parts. The [`level-design`](/skills/level-design/) skill says how Zones sit over Kept terrain.
+
+</Objective>
+
+<Objective id="raise" title="Raise some ground, and hold what it should cover">
+
+A Zone over an imported map can write its own ground: a **Generating Zone**. The Kept doodads standing on it move up or down with the ground, as they do in the Editor. Sometimes a few shouldn't, such as road pieces that a raised step should cover. Say so, and the Zone **holds** them at their height.
+
+<You>Raise the yard by the gate one level, as a Zone of its own. The road pieces there should stay where they are, under the new ground.</You>
+
+Claude draws the Zone, and compiles into a **copy** first, which leaves the Mission's own map alone, to see which doodads would move.
+
+<Claude>
+<ToolCall name="compile_map" args={{ mission: "old-quarry", outputDir: "missions/old-quarry/output/yard/Old-Quarry-yard.SC2Map", copy: true }}>compiles a copy, and lists the Kept doodads that moved with the raised ground, by Editor Id</ToolCall>
+
+Four Kept doodads stand on the yard and moved up with it in the copy: two road pieces, 412 and 413, a crate and a lamp. I'll list the road pieces in the Zone's `holdDoodads`, `[412, 413]`, so the step covers them, and let the crate and the lamp rise.
+
+<ToolCall name="compile_map" args={{ mission: "old-quarry" }}>raises the yard, moves the crate and the lamp with it, and leaves the road pieces at their height</ToolCall>
+</Claude>
+
+The hold applies every time the Mission compiles, in place or into a copy for a [Still Review](/tutorials/still-review/). It keeps the height the map has now. If an earlier compile already moved a doodad you want held, ask Claude to set its height back first.
 
 </Objective>
 
