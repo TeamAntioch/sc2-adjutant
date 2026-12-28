@@ -1,9 +1,10 @@
 // Which games a capture may quit, and how, for both Host Adapters. The Editor Broker records each
 // game a job starts as its pid and start time (a pid is reused once its process exits); a capture
 // quits only a game it recorded, by pid, never every game process, since the author may be playing
-// one. The quit is the game's own, so it writes its logs on the way out: a quit request (Mac:
-// Cmd+Option+Q; Windows: close the window), then Yes in its Confirm Exit dialog; the process is
-// killed only if it hasn't exited by a timeout. All of it runs against a `GameSystem`, which the
+// one. Where the adapter can ask the game to quit (Windows: close the window), the quit is the game's
+// own, so it writes its logs on the way out: the request, then Yes in its Confirm Exit dialog, and
+// the process is killed only if it hasn't exited by a timeout. On the Mac nothing answers that
+// dialog without taking the author's focus, so the process is killed at once. All of it runs against a `GameSystem`, which the
 // adapters give their machine's and the tests a fake process table.
 
 import { FOREIGN_GAME_REFUSAL, type GameProcess } from "../plugins/plugin-api.js";
@@ -12,10 +13,13 @@ import { FOREIGN_GAME_REFUSAL, type GameProcess } from "../plugins/plugin-api.js
 export type GameSystem = {
   /** Every running game, with the start time the machine reports. */
   readonly list: () => Promise<GameProcess[]>;
-  /** Asks this game to quit: the key or the window close that brings up its Confirm Exit dialog. */
-  readonly requestQuit: (pid: number) => Promise<void>;
-  /** Presses Yes in this game's Confirm Exit dialog. */
-  readonly confirmQuit: (pid: number) => Promise<void>;
+  /** The game's own quit; without it, a game is killed at once. */
+  readonly graceful?: {
+    /** Asks this game to quit: the window close that brings up its Confirm Exit dialog. */
+    readonly requestQuit: (pid: number) => Promise<void>;
+    /** Presses Yes in this game's Confirm Exit dialog. */
+    readonly confirmQuit: (pid: number) => Promise<void>;
+  };
   /** Ends this process at once. */
   readonly kill: (pid: number) => Promise<void>;
   readonly sleep: (seconds: number) => Promise<void>;
@@ -77,14 +81,23 @@ export function ownedGame(system: GameSystem, onStarted?: (game: GameProcess) =>
 }
 
 /**
- * Quits this game and no other, gracefully: the quit request, then Yes, then up to `graceSeconds` for it
- * to exit, then SIGKILL on its pid if it is still the same process. "gone" when no process matches
- * the pid and start time; "closed" when it exited on its own; "killed" after the timeout. Logs which.
+ * Quits this game and no other. Where the system has a graceful quit: the quit request, then Yes, then
+ * up to `graceSeconds` for it to exit. Then, or at once without one, SIGKILL on its pid if it is still the same process. "gone" when no process matches
+ * the pid and start time; "closed" when it exited on its own; "killed" when it had to be. Logs which.
  */
 export async function quitOwnedGame(game: GameProcess, system: GameSystem, log: (line: string) => void, graceSeconds = QUIT_GRACE_SECONDS): Promise<"closed" | "killed" | "gone"> {
   if (!(await stillRuns(game, system))) {
     log(`game ${game.pid} isn't running (or its pid was reused): left alone`);
     return "gone";
+  }
+  const kill = async (): Promise<"killed"> => {
+    await system.kill(game.pid).catch((error: unknown) => log(`couldn't kill game ${game.pid}: ${(error as Error).message}`));
+    await system.sleep(1);
+    return "killed";
+  };
+  if (!system.graceful) {
+    log(`ending game ${game.pid}`);
+    return kill();
   }
   const attempt = async (what: string, press: (pid: number) => Promise<void>) => {
     try {
@@ -93,9 +106,9 @@ export async function quitOwnedGame(game: GameProcess, system: GameSystem, log: 
       log(`couldn't send ${what} to game ${game.pid}: ${(error as Error).message}`);
     }
   };
-  await attempt("the quit request", system.requestQuit);
+  await attempt("the quit request", system.graceful.requestQuit);
   await system.sleep(DIALOG_SECONDS);
-  if (await stillRuns(game, system)) await attempt("Yes", system.confirmQuit);
+  if (await stillRuns(game, system)) await attempt("Yes", system.graceful.confirmQuit);
   for (let waited = 0; waited < graceSeconds; waited += POLL_SECONDS) {
     if (!(await stillRuns(game, system))) {
       log(`game ${game.pid} quit gracefully (quit request, then Yes)`);
@@ -109,8 +122,6 @@ export async function quitOwnedGame(game: GameProcess, system: GameSystem, log: 
     return "closed";
   }
   log(`game ${game.pid} still running ${graceSeconds} s after the quit request and Yes: killing it`);
-  await system.kill(game.pid).catch((error: unknown) => log(`couldn't kill game ${game.pid}: ${(error as Error).message}`));
-  await system.sleep(1);
-  return "killed";
+  return kill();
 }
 

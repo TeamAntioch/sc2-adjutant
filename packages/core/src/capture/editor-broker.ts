@@ -10,7 +10,7 @@
 // It runs the other Editor actions that click menus (open, Test Document, save) as jobs too, in
 // the same queue; after a Test Document it holds the queue until that game quits (game.list, else
 // game.running). It records each game a job starts, by pid and start time: a capture's is the
-// tool's, quit by pid and gracefully once the job ends or fails (game.quit); a Test Document's is the
+// tool's, quit by pid once the job ends or fails (game.quit); a Test Document's is the
 // author's to play, never quit, and a capture refuses while any game it didn't start runs, unless
 // its settings say quitOtherGames (effect-tour capture --quit-other-games, for unattended runs):
 // then the host quits every game first, logging each, and a Test Document game the queue is held
@@ -210,7 +210,7 @@ export async function startEditorBroker(options: EditorBrokerOptions): Promise<E
     }
   }
 
-  /** Quits the games a capture started, by pid and start time, gracefully; an author's test game is never touched. */
+  /** Quits the games a capture started, by pid and start time; an author's test game is never touched. */
   async function quitToolGames(): Promise<void> {
     for (const record of games.filter((each) => each.owner === "tool")) {
       try {

@@ -88,8 +88,10 @@ export function windowsSystem(editor: string): GameSystem {
   };
   return {
     list: () => gameProcesses(editor),
-    requestQuit: async (pid) => void (await runHelper(editor, ["close", await windowOf(pid)])),
-    confirmQuit: async (pid) => void (await runHelper(editor, ["key", await windowOf(pid), "y"])),
+    graceful: {
+      requestQuit: async (pid) => void (await runHelper(editor, ["close", await windowOf(pid)])),
+      confirmQuit: async (pid) => void (await runHelper(editor, ["key", await windowOf(pid), "y"])),
+    },
     kill: async (pid) => {
       process.kill(pid);
     },

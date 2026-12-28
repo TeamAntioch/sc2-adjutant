@@ -1,6 +1,5 @@
 // Reading and driving the game's processes on the Mac, for the capture's game ownership (the
-// logic, shared with the Windows adapter, is core's game-ownership.ts). Keys go to the game's own
-// process through System Events, brought forward first.
+// logic, shared with the Windows adapter, is core's game-ownership.ts).
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -20,35 +19,35 @@ export function parseGames(output: string): GameProcess[] {
   return games;
 }
 
-/** Brings the game's process forward and sends it one key (an AppleScript key spec in argv). */
-export const KEY_TO_GAME = `
-on run argv
-  set p to (item 1 of argv) as integer
-  set k to item 2 of argv
-  tell application "System Events"
-    set proc to first process whose unix id is p
-    set frontmost of proc to true
-    delay 0.3
-    if not (frontmost of proc) then error "couldn't bring the game forward"
-    if k is "quit" then
-      keystroke "q" using {command down, option down}
-    else
-      keystroke k
-    end if
-  end tell
-end run`;
+/**
+ * Whether `ps` output in parseGames' format shows the game's sign-in browser, started since the game
+ * was. The game opens it only for Battle.net's sign-in page, and only one that started after it is
+ * its own: the Editor has the same browser.
+ */
+export function showsSignIn(output: string, game: GameProcess): boolean {
+  return output.split("\n").some((line) => {
+    const match = /^\s*\d+\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(.*)$/.exec(line);
+    return match !== null && match[2]!.includes("/BlizzardBrowser.app/Contents/MacOS/BlizzardBrowser") && Date.parse(match[1]!) >= Date.parse(game.startedAt);
+  });
+}
 
-/** The key that answers Yes in the game's Confirm Exit dialog. Needs a real run to confirm. */
-export const YES_KEY = "y";
+/** Every process, with its start time and command, as parseGames reads them. */
+const processes = async (): Promise<string> =>
+  (await run("ps", ["-axww", "-o", "pid=,lstart=,command="], { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
-/** The real machine: `ps`, System Events keystrokes (Cmd+Option+Q, then Yes) to the game's process, and SIGKILL on its pid. */
+/** Whether this game has Battle.net's sign-in page open (showsSignIn). */
+export const askedToSignIn = async (game: GameProcess): Promise<boolean> => showsSignIn(await processes(), game);
+
+/**
+ * The real machine: `ps`, and SIGKILL on a game's pid. It has no graceful quit. The game's own Quit
+ * menu item works in the background, but opens a Confirm Exit dialog that ignored Return, Y, Space
+ * and a click sent to its process there (2026-12-27); bringing the game forward for Cmd+Option+Q and Y took the
+ * author's focus twice, and all but 6 of 426 games were killed 20 s later anyway.
+ */
 export const macSystem: GameSystem = {
   async list() {
-    const { stdout } = await run("ps", ["-axww", "-o", "pid=,lstart=,command="], { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024 });
-    return parseGames(stdout);
+    return parseGames(await processes());
   },
-  requestQuit: async (pid) => void (await run("osascript", ["-e", KEY_TO_GAME, String(pid), "quit"])),
-  confirmQuit: async (pid) => void (await run("osascript", ["-e", KEY_TO_GAME, String(pid), YES_KEY])),
   async kill(pid) {
     process.kill(pid, "SIGKILL");
   },
