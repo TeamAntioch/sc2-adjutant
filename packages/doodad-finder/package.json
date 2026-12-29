@@ -26,7 +26,7 @@
     "@team-antioch/sc2-adjutant": "^0.7.0"
   },
   "dependencies": {
-    "@team-antioch/sc2-asset-catalog": "0.7.0",
-    "@team-antioch/sc2-doodad-finder": "0.7.0"
+    "@team-antioch/sc2-asset-catalog": "0.9.0",
+    "@team-antioch/sc2-doodad-finder": "0.9.0"
   }
 }
