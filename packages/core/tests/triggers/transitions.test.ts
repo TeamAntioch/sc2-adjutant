@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { getStockLight } from "../../src/catalog/light-catalog.js";
-import { lightXml, missionLightFields } from "../../src/map/write-lights.js";
+import { lightDataXml, lightXml, missionLightFields, withLights } from "../../src/map/write-lights.js";
 import { CrossingBlueprintSchema, crossingRaw, crossingScript } from "../support/workspaces.js";
 import { missionGameData } from "../../src/map/map-catalogs.js";
 import { buildMissionTriggers } from "../../src/triggers/build-mission-triggers.js";
@@ -50,8 +50,20 @@ describe("mission lights (DL-09)", () => {
 
   it("puts the mission's lights in LightData.xml and points the tileset at its light", () => {
     const files = missionGameData(CrossingBlueprintSchema.parse(withLighting));
-    expect(files["LightData.xml"]).toContain('<CLight id="MoonDusk">');
+    expect(files["LightData.xml"]).toContain('<CLight id="MoonDusk" parent="default">');
     expect(files["TerrainData.xml"]).toContain('<Lighting value="MoonDusk"/>');
+  });
+
+  it("names the game's base light as a copied light's parent, or the game draws it red", () => {
+    const { lights } = CrossingBlueprintSchema.parse(withLighting);
+    const regions = { light: "BelShirSunset", fields: { "ToDInfoArray/0/LightRegions/0/UseDefault": "0" } };
+    const xml = lightDataXml(lights, regions)!;
+    expect(xml).toContain('<CLight id="MoonDusk" parent="default">');
+    // Not a copy: it merges with the stock light, whose parent it leaves alone.
+    expect(xml).toContain('<CLight id="BelShirSunset">');
+    // A map compiled before the fix gets the parent when its light is written again.
+    const before = xml.replace(' parent="default"', "");
+    expect(withLights(before, lights)).toBe(xml);
   });
 });
 

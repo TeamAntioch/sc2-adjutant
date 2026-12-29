@@ -1,6 +1,7 @@
 // A mission's own lights (DL-09): each a full copy of a stock light, retuned by a few knobs, written
 // to the map's LightData.xml. A full copy means the light doesn't depend on inheriting from a
 // light the map may not load, and the exemplars' overrides mostly change only 1-3 fields anyway.
+// Its one parent is the game's own base light, `default`, as stock lights' is (BASE_LIGHT).
 
 import { blueprintCatalog } from "../catalog/catalog-layer.js";
 import { getStockLight, isKnownLight } from "../catalog/light-catalog.js";
@@ -50,8 +51,15 @@ export function missionLightFields(light: MissionLight): Record<string, string> 
 
 type Node = { value?: string; children: Map<string, Node> };
 
-/** One CLight from flattened fields, every field as a child element (`<X value="v"/>`). */
-export function lightXml(id: string, fields: Readonly<Record<string, string>>): string {
+/**
+ * The base CLight every map loads (core.sc2mod). It holds the empty first time of day a light's own
+ * fields go over: a new CLight without it as parent is drawn with a dark red wash, whatever its
+ * fields say (seen in game 2026-12-28, docs/reference/map-package-findings.md).
+ */
+const BASE_LIGHT = "default";
+
+/** One CLight from flattened fields, every field as a child element (`<X value="v"/>`). A new light names its `parent`; an override of a stock one leaves it alone. */
+export function lightXml(id: string, fields: Readonly<Record<string, string>>, parent?: string): string {
   const root: Node = { children: new Map() };
   for (const [key, value] of Object.entries(fields)) {
     const segments = key.split("/");
@@ -80,7 +88,7 @@ export function lightXml(id: string, fields: Readonly<Record<string, string>>): 
     }
   };
   write(root, "        ");
-  return [`    <CLight id="${id}">`, ...lines, "    </CLight>"].join("\r\n");
+  return [`    <CLight id="${id}"${parent === undefined ? "" : ` parent="${parent}"`}>`, ...lines, "    </CLight>"].join("\r\n");
 }
 
 /** The Light ids a Mission's Blueprint names, each with where: its `lighting` and its transitions'. */
@@ -143,7 +151,7 @@ function regionOnlyXml(lights: readonly MissionLight[], regions: LightRegionOver
 
 /** LightData.xml for the mission's lights and its lighting regions, or undefined when it has neither. */
 export function lightDataXml(lights: readonly MissionLight[], regions?: LightRegionOverride): string | undefined {
-  const body = [...lights.map((light) => lightXml(light.id, writtenFields(light, regions))), ...[regionOnlyXml(lights, regions)].filter((xml) => xml !== undefined)];
+  const body = [...lights.map((light) => lightXml(light.id, writtenFields(light, regions), BASE_LIGHT)), ...[regionOnlyXml(lights, regions)].filter((xml) => xml !== undefined)];
   if (body.length === 0) return undefined;
   return ['<?xml version="1.0" encoding="utf-8"?>', "<Catalog>", ...body, "</Catalog>", ""].join("\r\n");
 }
@@ -157,7 +165,7 @@ export function withLights(existing: string | undefined, lights: readonly Missio
   if (existing === undefined) return lightDataXml(lights, regions);
   let updated = existing;
   for (const light of lights) {
-    const xml = lightXml(light.id, writtenFields(light, regions));
+    const xml = lightXml(light.id, writtenFields(light, regions), BASE_LIGHT);
     const written = new RegExp(`[ \\t]*<CLight id="${light.id}"[ >][^]*?</CLight>`);
     if (written.test(updated)) {
       updated = updated.replace(written, () => xml);
