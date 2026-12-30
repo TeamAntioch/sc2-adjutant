@@ -168,7 +168,7 @@ describe("captureClips", () => {
    * A test map's clip copy and list in an output/ folder, and a host whose game "films" a run in
    * which clip 2's Cue is never seen, or one that went as `ran` says, and records its sound (editor.recordTour) unless `records` is false.
    */
-  async function setup({ records = true, ran }: { records?: boolean; ran?: { end: CaptureTourResult["end"]; stops: string } } = {}) {
+  async function setup({ records = true, ran }: { records?: boolean; ran?: { end: CaptureTourResult["end"]; stops: string; scriptRan?: boolean } } = {}) {
     const folder = await mkdtemp(path.join(os.tmpdir(), "sc2-adjutant-clips-"));
     folders.push(folder);
     const cacheDir = path.join(folder, "cache");
@@ -198,7 +198,7 @@ describe("captureClips", () => {
         await mkdir(tour.outputDir, { recursive: true });
         execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1600x900:rate=30", "-t", "10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(tour.outputDir, "video.mp4")]);
         await writeFile(path.join(tour.outputDir, "video-stops.txt"), ran?.stops ?? "c1 2.000\n1 2.100\nc3 6.000\n3 6.100\n");
-        return { frames: 2, end: ran?.end ?? ("done" as const) };
+        return { frames: 2, end: ran?.end ?? ("done" as const), ...(ran?.scriptRan !== undefined ? { scriptRan: ran.scriptRan } : {}) };
       }) as typeof loaded.run,
     };
     await startTestBroker(host);
@@ -248,13 +248,18 @@ describe("captureClips", () => {
     await expect(captureClips({ mapPath: map }, { host, name: "first" })).rejects.toThrow(/already holds a clip capture/);
   }, FFMPEG_TIMEOUT);
   it.skipIf(!canCut)("says the map script most likely didn't compile when the run never started, and only then", async () => {
-    const summary = async (end: CaptureTourResult["end"]) => {
-      const { host, testMap } = await setup({ ran: { end, stops: "" } });
+    const summary = async (end: CaptureTourResult["end"], scriptRan?: boolean) => {
+      const { host, testMap } = await setup({ ran: { end, stops: "", ...(scriptRan !== undefined ? { scriptRan } : {}) } });
       const result = await captureClips({ mapPath: testMap }, { host, name: "none" });
       expect(result.missing).toHaveLength(3);
       return result.summary;
     };
     expect(await summary("never started")).toContain("most likely the game couldn't compile the map script");
+    expect(await summary("never started", false)).toContain("most likely the game couldn't compile the map script");
+    // The script ran, so it's the first clip that never began.
+    const ran = await summary("never started", true);
+    expect(ran).toContain("look at the first clip's setup");
+    expect(ran).not.toContain("compile");
     expect(await summary("game exited")).not.toContain("compile");
     expect(await summary("done")).not.toContain("compile");
   }, FFMPEG_TIMEOUT);

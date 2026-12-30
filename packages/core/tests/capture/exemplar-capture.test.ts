@@ -112,6 +112,7 @@ describe("captureExemplarTours", () => {
         outputDir: path.join(captures, "1-1", "captures", "default"),
         frameDigits: 3,
         recordKeys: ["x", "y"],
+        runningSeconds: 30,
         width: 1600,
         quality: 80,
         startSeconds: 300,

@@ -28,7 +28,7 @@ import type { Host } from "../host/host.js";
 import { hostContext } from "../host/machine-config.js";
 import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type GameProcess } from "../plugins/plugin-api.js";
 import { discardBankRun, finishBankRun, restoreBankRun, snapshotBanks, unrestoredFixtureRun, type BankRun } from "./bank-snapshots.js";
-import { type CopyRecipe, MAX_STOPS, recipeBank, TOUR_HOLD_SECONDS, writeCaptureCopy } from "./capture-copy.js";
+import { type CopyRecipe, MAX_STOPS, recipeBank, RUNNING_SECONDS, saysRunning, TOUR_HOLD_SECONDS, writeCaptureCopy } from "./capture-copy.js";
 import {
   BROKER_PROTOCOL,
   type BrokerGameSummary,
@@ -546,6 +546,8 @@ async function runBatch(host: Host, batch: readonly Entry[], record: (line: stri
     // A generated tour holds each stop TOUR_HOLD_SECONDS after announcing it, so the host drops a
     // frame taken later. A map's own script holds its stops for no time the broker knows.
     ...(recipe.script === "generated" ? { holdSeconds: TOUR_HOLD_SECONDS } : {}),
+    // Only a copy says its script runs; the author's own game, attached to, doesn't.
+    ...(!job.attach && (await saysRunning(job.source, recipe)) ? { runningSeconds: RUNNING_SECONDS } : {}),
     log,
     signal,
     onGameStarted,
@@ -559,7 +561,7 @@ async function runBatch(host: Host, batch: readonly Entry[], record: (line: stri
     // A Host Adapter built before `late` sends none.
     const late = result.late ?? [];
     leftOpen = result.leftOpen === true;
-    results = merged ? (await splitFrames(scratch, batch, result.end, late)).map((each) => ({ ...each, ...(leftOpen ? { leftOpen } : {}) })) : [{ ...result, late }];
+    results = merged ? (await splitFrames(scratch, batch, result.end, late)).map((each) => ({ ...each, ...(result.scriptRan !== undefined ? { scriptRan: result.scriptRan } : {}), ...(leftOpen ? { leftOpen } : {}) })) : [{ ...result, late }];
   } finally {
     if (merged) await rm(scratch, { recursive: true, force: true });
   }

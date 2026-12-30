@@ -25,7 +25,7 @@ A button has a `label` (up to 24 characters), a `description` (up to 400), an op
 
 A group named in `dropdowns` takes one row: a button with the group's name after a `+`. Pressing it opens the group's buttons in a list beside the panel and changes the `+` to a `-`. Pressing it again closes the list, and opening another dropdown closes this one. Picking an option runs it and closes the list. The dropdown goes on showing the group's name, not the last pick. A dropdown has room for 15 options. Each option shows its own description on hover, and the group's button lists its options.
 
-The build refuses, writing nothing, a test whose code calls a function that doesn't exist or gives one the wrong number of arguments ([the native-call check](./galaxy-natives.md#a-test-maps-build)). It can't see a wrong argument type, a constant that doesn't exist or a syntax error, and any of them stops the whole map script the same way: the map loads with no menu, and `ScriptError.txt` can be empty.
+The build refuses, writing nothing, a test whose code calls a function that doesn't exist or gives one the wrong number of arguments ([the native-call check](./galaxy-natives.md#a-test-maps-build)), or one whose functions the map's script defines too, as a map with a `DebugMenu_Init` of its own does. It can't see a wrong argument type, a constant that doesn't exist or a syntax error, and any of them stops the whole map script the same way: the map loads with no menu, and `ScriptError.txt` can be empty.
 
 ## Clips
 

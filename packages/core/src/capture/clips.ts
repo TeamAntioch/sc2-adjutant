@@ -212,7 +212,10 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** What a run whose script never started most likely means: the game says nothing of its own. */
 const NEVER_RAN =
-  "Every clip is missing and the Clip Run never started, so most likely the game couldn't compile the map script: the map then loads with none of its triggers, and ScriptError.txt can stay empty. build_test_map checks the names and argument counts of the test's calls, so look for what it can't: an argument of the wrong type, a constant or variable that doesn't exist, a syntax error, or a Mod the map loads that changed since the build. Fix it and build again before filming again";
+  "Every clip is missing and the Clip Run never started, so most likely the game couldn't compile the map script: the map then loads with none of its triggers, and ScriptError.txt can stay empty. build_test_map checks the names and argument counts of the test's calls and that no function is defined twice, so look for what it can't: an argument of the wrong type, a constant or variable that doesn't exist, a syntax error, or a Mod the map loads that changed since the build. Fix it and build again before filming again";
+
+/** What a run whose script ran but reached no clip means. */
+const NO_CLIP_BEGAN = "The map's script ran but no clip began, so look at the first clip's setup: a Wait or a loop in it that doesn't end holds up the whole run";
 
 /** Films a test map's Clip Run and cuts one clip per Cue, as above. */
 export async function captureClips(source: ClipsSource, options: CaptureClipsOptions): Promise<CaptureClipsResult> {
@@ -296,7 +299,7 @@ export async function captureClips(source: ClipsSource, options: CaptureClipsOpt
     ...(missing.length ? [`; no Cue seen for ${missing.join(", ")}`] : []),
     ...(failedNames.length ? [`; couldn't cut ${failedClips.map((clip) => `${named(clip)}: ${clip.failedCut}`).join("; ")}`] : []),
     ...(list.skipped?.length ? [`; not filmed, as the clip copy was built without them: ${list.skipped.join(", ")}`] : []),
-    ...(neverRan ? [`. ${NEVER_RAN}`] : []),
+    ...(neverRan ? [`. ${result.scriptRan ? NO_CLIP_BEGAN : NEVER_RAN}`] : []),
   ].join("");
   log(summary);
   return { summary, outputDir, clipsJson, capture, missing, failed: failedNames, copy, logs: result.logs };

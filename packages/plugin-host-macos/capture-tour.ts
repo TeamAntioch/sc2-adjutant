@@ -22,7 +22,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -50,6 +50,23 @@ const BROKER_COPY_NAME = / [^/]*-[0-9a-z]{9,}\.SC2Map$/i;
 export const titledMapNames = (titles: string): string[] =>
   [...titles.matchAll(/\/([^/\t\n]+?\.SC2Map)/gi)].map((match) => match[1]!);
 const BANKS = path.join(os.homedir(), "Library/Application Support/Blizzard/StarCraft II/Banks");
+
+/** Where the game writes its logs (`game.logsFolder`), as it runs. */
+export const GAME_LOGS = path.join(os.homedir(), "Library/Application Support/Blizzard/StarCraft II/GameLogs");
+
+/**
+ * Whether a game started since `since` (ms) has loaded its map: the game creates its Text log
+ * (`<time> Text.txt`) as the map starts, 27 s after the game does in the median tour and 75 s in
+ * the slowest, whether or not the map's script compiled: 696 of 697 tours checked had one
+ * (2026-12-29), all 678 that reached a stop among them. The names start with the time, so the last
+ * is the newest.
+ */
+export async function mapLoadedSince(since: number, folder = GAME_LOGS): Promise<boolean> {
+  const newest = (await readdir(folder).catch(() => [])).filter((name) => name.endsWith(" Text.txt")).sort().at(-1);
+  if (newest === undefined) return false;
+  const made = await stat(path.join(folder, newest)).catch(() => undefined);
+  return made !== undefined && made.birthtimeMs >= since;
+}
 
 /** Every window of the processes whose owner name contains argv[0]: owner, layer, id, size, title, tab-separated. */
 const WINDOW_LIST = `
@@ -836,6 +853,8 @@ type MacWorldParts = {
   readonly live: { recording?: Recording | undefined };
   /** Whether the game has stopped to ask for a Battle.net sign-in; without it, the watch doesn't look. */
   readonly signIn?: () => Promise<boolean>;
+  /** Whether the game has loaded the map; without it, the watch can't tell a script that never ran from a slow load. */
+  readonly mapLoaded?: () => Promise<boolean>;
   /** Stops keeping the game from the front, for the keys that need it there. */
   readonly stopGuard?: () => void;
   readonly log: (line: string) => void;
@@ -876,10 +895,11 @@ export async function retryingSignIn<T>(attempt: () => Promise<T>, log: (line: s
  * recording leaves (STILL_WINDOW), tried once a second up to STILL_RESIZE_TRIES times.
  */
 export function macWorld(request: CaptureTourRequest, context: HostContext, parts: MacWorldParts): TourWorld {
-  const { bankFile, crop, gameUp, shrinking, live, signIn, stopGuard, log } = parts;
+  const { bankFile, crop, gameUp, shrinking, live, signIn, mapLoaded, stopGuard, log } = parts;
   // Looked for once a second until the first Stop, which only a loaded map announces.
   let loading = signIn !== undefined;
   let lastSignIn = 0;
+  let lastLoadCheck = 0;
   let lastResize = 0;
   let resizeTries = 0;
   let recordTries = 0;
@@ -981,6 +1001,16 @@ export function macWorld(request: CaptureTourRequest, context: HostContext, part
       stopGuard?.();
       await returningFocus(() => quietly(PRESS_SPACE));
     },
+    // Once a second: a recording's watch passes ten times as often.
+    ...(mapLoaded
+      ? {
+          mapLoaded: async () => {
+            if (Date.now() - lastLoadCheck < 1000) return false;
+            lastLoadCheck = Date.now();
+            return mapLoaded();
+          },
+        }
+      : {}),
     record: (line) => appendFile(path.join(request.outputDir, "stops.txt"), line),
     wait: async (seconds) => {
       await sleep(seconds);
@@ -1051,6 +1081,8 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
   const live: { recording?: Recording | undefined } = {};
   let result: CaptureTourResult;
   let closed = true;
+  // Before this run could have started its game: an earlier game's logs are older.
+  const began = Date.now();
   try {
     stopIfCancelled();
     if (request.attach) {
@@ -1132,7 +1164,7 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
     }
     log("game started; it can sit behind other windows now (don't minimize it)");
 
-    result = await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, ...(request.attach ? {} : { signIn }), stopGuard: () => guard?.stop(), log }));
+    result = await watchTour({ ...request, ...(leftover !== undefined ? { leftover } : {}) }, macWorld(request, context, { bankFile, crop, gameUp, shrinking, live, ...(request.attach ? {} : { signIn, mapLoaded: () => mapLoadedSince(began) }), stopGuard: () => guard?.stop(), log }));
   } finally {
     // Before closeMap, which needs the Editor in front: a run that ended before its game started still guards against it.
     guard?.stop();

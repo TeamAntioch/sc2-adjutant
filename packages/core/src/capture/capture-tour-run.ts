@@ -65,6 +65,8 @@ export type CaptureTourRun = {
 export type CaptureTourRunResult = {
   readonly frames: number;
   readonly end: CaptureTourResult["end"];
+  /** For a tour that never started, whether the map's script ran at all, when the Host Adapter could tell. */
+  readonly scriptRan?: boolean;
   /** The Stops whose frame was captured after the camera moved on, and dropped. */
   readonly late: readonly number[];
   /** The copy the tour ran on: removed when it finished, kept to debug one that ended early. Absent with `attach`. */
@@ -114,6 +116,7 @@ export async function runCaptureTour(host: Host, run: CaptureTourRun): Promise<C
   return {
     frames: result.frames,
     end: result.end,
+    ...(result.scriptRan !== undefined ? { scriptRan: result.scriptRan } : {}),
     late: result.late ?? [],
     ...(result.copy ? { copy: result.copy } : {}),
     ...(recording ? { recording } : {}),

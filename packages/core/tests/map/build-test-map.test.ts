@@ -345,6 +345,18 @@ describe("a test map", () => {
       expect(await Promise.all(files.map((file) => readFile(file, "utf8")))).toEqual(before);
     });
 
+    it("is refused when the map has a Debug Menu of its own, whose functions the test's defines again", async () => {
+      const { root, spec, base, map } = await setup();
+      const script = path.join(base, "MapScript.galaxy");
+      // A declaration ahead of its definition isn't a second one.
+      await writeFile(script, (await readFile(script, "utf8")).replace("void InitLibs", "void DebugMenu_Init ();\r\nvoid DebugMenu_Init () {\r\n}\r\n\r\nvoid gf_Declared ();\r\nvoid gf_Declared () {\r\n}\r\n\r\nvoid InitLibs"));
+      const reach = await reachOf(root, "void libTest_InitLib () {\n}\n");
+      const building = buildTestMap(await readTestMapSpec(spec), { reach });
+      await expect(building).rejects.toThrow(/MapScript\.galaxy defines DebugMenu_Init 2 times \(lines \d+, \d+\): rename the map's or the test's/);
+      await expect(building).rejects.not.toThrow("gf_Declared");
+      expect(existsSync(map)).toBe(false);
+    });
+
     it("may call what the map and its mods' scripts define", async () => {
       const { root, spec, base } = await setup({ buttons: [button("A", { run: "gf_OfTheMap()" }), button("B", { run: "ModHelper()" })] });
       const script = path.join(base, "MapScript.galaxy");
