@@ -9,6 +9,7 @@ import path from "node:path";
 
 import { readMapInfo } from "../map/read-map-info.js";
 import { MapTriggers } from "../triggers/map-triggers.js";
+import { RUNNING_KEY } from "./capture-tour.js";
 
 /** The bank the tour saves, with int key `stop` and fixed keys `x` and `y` (the camera target, in cells). */
 export const TOUR_BANK = "ExTour";
@@ -25,6 +26,15 @@ export const MAX_STOPS = 1024;
  * against (`CaptureTourRequest.holdSeconds`), so a frame taken after the camera moved is dropped.
  */
 export const TOUR_HOLD_SECONDS = 2.5;
+
+/**
+ * How long after its map has loaded a copy's script may take to save RUNNING_KEY before the tour is
+ * given up, in seconds. It saves it at map init, so this is long: of 678 tours on one Mac that
+ * reached a Stop (2026-11-11 to 2026-12-29), 99% had reached it 24 s after the load, most after a
+ * wait of 5 to 12 s of their own. The first Stop itself can't be the sign: a slow first clip's setup
+ * put it 83 s after the load.
+ */
+export const RUNNING_SECONDS = 30;
 
 /** A stop's camera: see `TourOptions.cameras`. */
 export type TourCamera = { readonly distance: number; readonly pitch: number; readonly yawOffset: number };
@@ -53,7 +63,8 @@ export type CustomScript = { readonly id: string; readonly script: string; reado
 /**
  * How a capture copy is built. `generated`: the map's script is replaced by the camera tour of
  * TourOptions, which saves bank TOUR_BANK and holds each stop TOUR_HOLD_SECONDS. `own`: the map's
- * script stays, and announces its stops in `bank` (`BankLoad("<bank>", 1)`).
+ * script stays, and announces its stops in `bank` (`BankLoad("<bank>", 1)`). Either way the copy
+ * saves RUNNING_KEY in that bank as the map starts (saysRunning).
  */
 export type CopyRecipe = (({ readonly script: "generated" } & TourOptions) | { readonly script: "own"; readonly bank: string }) & {
   /** A Light id to set: the generated tour sets it as it starts; an own script's map gets it at map init and a second later, over any its own triggers set. */
@@ -84,8 +95,8 @@ export function checkTour(options: TourOptions): void {
  * starts (docs/reference/editor-and-engine.md, "Test Document and MapScript.galaxy"). The map's own
  * script is replaced by an empty one with the tour in it, and its imported trigger libraries go too:
  * they override the game's own and can fail to compile, which silently stops every trigger, the
- * tour included. An own script is kept; a lighting or custom script is added to its Triggers and,
- * when the map has one, its MapScript.galaxy. Only the Editor Broker calls it, inside writeMap.
+ * tour included. An own script is kept; the script that saves RUNNING_KEY, and a lighting or custom
+ * script, are added to its Triggers and, when the map has one, its MapScript.galaxy. Only the Editor Broker calls it, inside writeMap.
  */
 export async function writeCaptureCopy(source: string, copy: string, recipe: CopyRecipe): Promise<void> {
   if (recipe.script === "generated") checkTour(recipe);
@@ -103,11 +114,51 @@ export async function writeCaptureCopy(source: string, copy: string, recipe: Cop
     if (recipe.customScript) await (await MapTriggers.openPackage(copy)).withCustomScript(recipe.customScript).saveTo(copy);
     return;
   }
-  // An own script is kept: a lighting or custom script goes into its Triggers and, when it has one, its MapScript.galaxy, replacing any of the same id.
-  let triggers = await MapTriggers.openPackage(copy);
+  // An own script is kept: the running script, and a lighting or custom script, go into its Triggers and, when it has one, its MapScript.galaxy, replacing any of the same id.
+  const opened = await MapTriggers.openPackage(copy);
+  const running = withRunningScript(opened, recipe.bank);
+  let triggers = running ?? opened;
   if (recipe.lighting !== undefined) triggers = triggers.withCustomScript({ id: LIGHTING_SCRIPT_ID, script: lightingScript(recipe.lighting), init: LIGHTING_INIT });
   if (recipe.customScript) triggers = triggers.withCustomScript(recipe.customScript);
-  if (recipe.lighting !== undefined || recipe.customScript) await triggers.saveTo(copy);
+  if (running || recipe.lighting !== undefined || recipe.customScript) await triggers.saveTo(copy);
+}
+
+/**
+ * Whether the copy built from `source` by `recipe` saves RUNNING_KEY. A generated tour always does;
+ * an own script does when it has the map initialization a custom script is called from, which one
+ * written by hand may not. A tour of one that doesn't waits out its `startSeconds`.
+ */
+export async function saysRunning(source: string, recipe: CopyRecipe): Promise<boolean> {
+  return recipe.script === "generated" || withRunningScript(await MapTriggers.openPackage(source), recipe.bank) !== undefined;
+}
+
+/** `triggers` with the script that saves RUNNING_KEY in `bank`, or undefined when its map script has no place for one. */
+function withRunningScript(triggers: MapTriggers, bank: string): MapTriggers | undefined {
+  if (triggers.script === undefined) return undefined;
+  try {
+    return triggers.withCustomScript({ id: RUNNING_SCRIPT_ID, script: runningScript(bank), init: RUNNING_INIT });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The custom script that says an own script's copy runs. */
+const RUNNING_SCRIPT_ID = "CaptureCopyRunning";
+const RUNNING_INIT = "CaptureCopy_RunningInit";
+
+/** Galaxy that saves RUNNING_KEY in `bank` as the map starts, with no wait, so before any Stop the map's own script announces. */
+export function runningScript(bank: string): string {
+  return `bool CaptureCopy_Running (bool testConds, bool runActions) {
+    bank lv_bank;
+    lv_bank = BankLoad(${galaxyString(bank)}, 1);
+    BankValueSetFromInt(lv_bank, "tour", "${RUNNING_KEY}", 1);
+    BankSave(lv_bank);
+    return true;
+}
+
+void ${RUNNING_INIT} () {
+    TriggerAddEventMapInit(TriggerCreate("CaptureCopy_Running"));
+}`;
 }
 
 /** The custom script that sets a lighting in an own script's copy. */
@@ -249,6 +300,9 @@ bool ExTour_Run(bool testConds, bool runActions) {
     hi = Point(${fixed(right, 1)}, ${fixed(top, 1)});
     n = 0;
     exTourBank = BankLoad("${TOUR_BANK}", 1);
+    // Says the script runs, before the first stop.
+    BankValueSetFromInt(exTourBank, "tour", "${RUNNING_KEY}", 1);
+    BankSave(exTourBank);
     if (exTourLighting != "") {
         GameSetLighting(exTourLighting, 0.0);
     }

@@ -19,6 +19,13 @@ const POLL_SECONDS = 0.5;
 const RECORDING_POLL_SECONDS = 0.1;
 /** How often Space is pressed while no Stop comes, once pressSpaceAfterSeconds have passed, in seconds. */
 const SPACE_EVERY_SECONDS = 10;
+/**
+ * The bank's int key a capture copy's script saves as the map starts, before anything else it does
+ * (writeCaptureCopy adds it). A script the game couldn't compile never saves it, and the game says
+ * nothing of its own: the map loads with none of its triggers.
+ */
+export const RUNNING_KEY = "running";
+
 /** A pass slower than this, in seconds, is logged: a watch this slow misses Stops. */
 const SLOW_PASS_SECONDS = 1.5;
 
@@ -59,6 +66,11 @@ export type TourWorld = {
   /** Deletes a frame captured too late to trust; slow work (a crop still writing it) is left to finish in the background, as the watch waits for the call. */
   readonly discard: (frame: string) => Promise<void>;
   readonly pressSpace: () => Promise<void>;
+  /**
+   * Whether the game has loaded the map, asked each pass until it has. Left out by a Host Adapter
+   * that can't tell, whose tours then wait out `startSeconds` for a script that never runs.
+   */
+  readonly mapLoaded?: () => Promise<boolean>;
   /** Appends a line to stops.txt. */
   readonly record: (line: string) => Promise<void>;
   readonly wait: (seconds: number) => Promise<void>;
@@ -72,7 +84,7 @@ export type TourWorld = {
 };
 
 /** What the watch needs of a CaptureTourRequest, and the bank an earlier run left when it attaches to a game already running. */
-export type TourWatch = Pick<CaptureTourRequest, "outputDir" | "frameDigits" | "recordKeys" | "startSeconds" | "pressSpaceAfterSeconds" | "holdSeconds" | "signal"> & {
+export type TourWatch = Pick<CaptureTourRequest, "outputDir" | "frameDigits" | "recordKeys" | "startSeconds" | "runningSeconds" | "pressSpaceAfterSeconds" | "holdSeconds" | "signal"> & {
   /** The bank as an earlier run left it, attached to a game already running: ignored until the game saves it again. */
   readonly leftover?: string;
 };
@@ -83,7 +95,10 @@ export type TourWatch = Pick<CaptureTourRequest, "outputDir" | "frameDigits" | "
  * `recordKeys` are given. Ends "done" at Stop -1, "game exited" when the game quits first, and
  * "never started" with no Stop within `startSeconds`, having pressed Space every 10 s after
  * `pressSpaceAfterSeconds`, for a loading screen that waits for it. Once the first Stop comes it
- * neither times out nor presses Space. With `holdSeconds`, a frame whose capture finished after the
+ * neither times out nor presses Space. With `runningSeconds`, it doesn't wait `startSeconds` for a
+ * script that never runs: it ends "never started" that long after the map loaded when the script
+ * hasn't saved RUNNING_KEY, having pressed Space from halfway. A script that has saved it is past
+ * any loading screen, so Space isn't pressed for it. With `holdSeconds`, a frame whose capture finished after the
  * bank's save plus the hold is deleted and its Stop listed as late, not taken again: the camera may
  * have moved on. Rejects when `signal` is aborted.
  */
@@ -95,6 +110,10 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
   let frames = 0;
   const late: number[] = [];
   let lastSpace: number | undefined;
+  // Whether the copy's script has said it runs, and when the map was first seen loaded.
+  let running = false;
+  let loadedAt: number | undefined;
+  const scriptRan = () => (running ? { scriptRan: true } : {});
   const every = world.recorder ? RECORDING_POLL_SECONDS : POLL_SECONDS;
   let passed = world.now();
   const cues = cueing(watch.outputDir, world);
@@ -129,14 +148,26 @@ export async function watchTour(watch: TourWatch, world: TourWorld): Promise<Cap
       // Once the tour has started, a bank caught mid-write is just read again.
       if (waiting === undefined) continue;
       const waited = (world.now() - waiting) / 1000;
-      if (waited >= watch.pressSpaceAfterSeconds && (lastSpace === undefined || waited - lastSpace >= SPACE_EVERY_SECONDS)) {
+      if (!running && leftover === undefined && bankValue(bank, RUNNING_KEY, "int") !== undefined) {
+        running = true;
+        world.log("the map's script is running");
+      }
+      if (!running && loadedAt === undefined && watch.runningSeconds !== undefined && (await world.mapLoaded?.())) loadedAt = world.now();
+      // How long the loaded map's script has said nothing; undefined when it has, or the map isn't known to have loaded.
+      const silent = running || loadedAt === undefined || watch.runningSeconds === undefined ? undefined : (world.now() - loadedAt) / 1000;
+      if (silent !== undefined && silent >= watch.runningSeconds!) {
+        world.log(`the map loaded ${silent.toFixed(0)} s ago and its script never ran: stopping now, not at ${watch.startSeconds} s`);
+        return { frames, end: "never started", late, scriptRan: false };
+      }
+      const spaceDue = !running && (waited >= watch.pressSpaceAfterSeconds || (silent !== undefined && silent >= watch.runningSeconds! / 2));
+      if (spaceDue && (lastSpace === undefined || waited - lastSpace >= SPACE_EVERY_SECONDS)) {
         lastSpace = waited;
         world.log("no stop yet; pressing Space in the game (takes focus)");
         await world.pressSpace();
       }
       if (waited > watch.startSeconds) {
         world.log("the tour never started");
-        return { frames, end: "never started", late };
+        return { frames, end: "never started", late, ...scriptRan() };
       }
       continue;
     }

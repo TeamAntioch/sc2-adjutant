@@ -565,6 +565,13 @@ export type CaptureTourRequest = {
   /** How long to wait for the first stop once the game runs, in seconds, before giving up. */
   readonly startSeconds: number;
   /**
+   * How long after the game has loaded the map its script may take to save the bank's int key
+   * `running`, in seconds, before the tour ends as never started: a script the game couldn't
+   * compile never saves it. Core gives it for the copies it builds, which save the key as the map
+   * starts. Only for a Host Adapter that can tell when the map has loaded (TourWorld's `mapLoaded`).
+   */
+  readonly runningSeconds?: number;
+  /**
    * How long the map holds each stop after saving the bank that announces it, in seconds of real
    * time, before the camera moves on: a tour's `Wait(<hold>, c_timeReal)` after its BankSave.
    * Given, a frame whose capture finished later than the bank file's modified time plus the hold
@@ -624,6 +631,11 @@ export type CaptureTourResult = {
   readonly frames: number;
   /** Why the tour stopped: the map announced its end, the game quit first, or no stop was announced in time. */
   readonly end: "done" | "game exited" | "never started";
+  /**
+   * For a tour that never started, whether the map's script ran at all: false when the map loaded
+   * and the script never saved `running`, true when it did and no stop followed. Absent when it isn't known.
+   */
+  readonly scriptRan?: boolean;
   /**
    * The stops whose frame was captured after the stop's hold (`holdSeconds`) and deleted, in tour
    * order. Optional, so a Host Adapter written before it still fits: core reads none as none late.

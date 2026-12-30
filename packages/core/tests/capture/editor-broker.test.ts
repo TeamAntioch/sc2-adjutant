@@ -19,7 +19,7 @@ import type { Host } from "../../src/host/host.js";
 import { emptyMachineConfig } from "../../src/host/machine-config.js";
 import { FOREIGN_GAME_REFUSAL, type CaptureTourRequest, type CaptureTourResult, type GameProcess } from "../../src/plugins/plugin-api.js";
 import { writeMapInfo } from "../../src/terrain/write-map-info.js";
-import { withCustomScript } from "../../src/triggers/custom-script.js";
+import { withCustomScript, withoutCustomScriptInMapScript } from "../../src/triggers/custom-script.js";
 
 const folders: string[] = [];
 const brokers: EditorBroker[] = [];
@@ -45,6 +45,7 @@ async function setup({ before, processes, late = [], leftOpen = () => false }: {
   const closeGames: (readonly GameProcess[] | undefined)[] = [];
   // Each tour's hold, as the request gave it.
   const holds: (number | undefined)[] = [];
+  const runnings: (number | undefined)[] = [];
   // What each tour ran on: its map, its bank, whether the map was there before writeMap, and its files after.
   const built: { mapPath: string; bank: string; existed: boolean; triggers: string; mapInfo: Buffer; mapScript?: string; attach?: true }[] = [];
   let nextPid = 500;
@@ -66,6 +67,7 @@ async function setup({ before, processes, late = [], leftOpen = () => false }: {
     }
     calls.push(`tour ${path.basename(request.mapPath)}`);
     holds.push(request.holdSeconds);
+    runnings.push(request.runningSeconds);
     try {
       const early = await before?.(request);
       if (early) return early;
@@ -186,7 +188,7 @@ async function setup({ before, processes, late = [], leftOpen = () => false }: {
     outputDir: path.join(folder, "out", label),
     ...extra,
   });
-  return { folder, cacheDir, host, socketPath, start, map, ownMap, job, ownJob, built, calls, holds, brokerLog, overlapped: () => overlapped, quitGame: () => (game = false), table, quits, closeGames, spawnGame };
+  return { folder, cacheDir, host, socketPath, start, map, ownMap, job, ownJob, built, calls, holds, runnings, brokerLog, overlapped: () => overlapped, quitGame: () => (game = false), table, quits, closeGames, spawnGame };
 }
 
 /** A MapScript.galaxy as the Editor writes one, cut down to what a custom script is compiled into. */
@@ -343,13 +345,28 @@ describe("the Editor Broker", () => {
       expect(copy!.existed).toBe(false);
       expect(copy!.bank).toBe("OwnBank");
       expect(hidesErrors(copy!.mapInfo)).toBe(true);
-      // The map's own script runs: nothing is added to it.
-      expect(copy!.triggers).toBe((await readFile(path.join(source, "Triggers"), "utf8")).replace(/&quot;/g, '"'));
-      expect(copy!.mapScript).toBe(OWN_MAP_SCRIPT);
+      // The map's own script runs, with only the script that says so added, and the host is asked to look for it.
+      expect(copy!.triggers).toContain("exTourX[0] = 12.00;");
+      for (const script of [copy!.triggers, copy!.mapScript]) {
+        expect(script).toContain('lv_bank = BankLoad("OwnBank", 1);');
+        expect(script).toContain('BankValueSetFromInt(lv_bank, "tour", "running", 1);');
+      }
+      expect(withoutCustomScriptInMapScript(copy!.mapScript!, "CaptureCopyRunning")).toBe(OWN_MAP_SCRIPT);
       expect(t.holds).toEqual([undefined]);
+      expect(t.runnings).toEqual([30]);
       // The source is left as it was, and the finished copy is gone.
       expect(hidesErrors(await readFile(path.join(source, "MapInfo")))).toBe(false);
       expect(existsSync(result.copy!)).toBe(false);
+    });
+
+    it("films a map whose script has no place for the script that says it runs as it is, and doesn't ask the host to look for it", async () => {
+      const t = await setup();
+      await t.start();
+      const source = await t.ownMap("Handmade", [12]);
+      await writeFile(path.join(source, "MapScript.galaxy"), "void InitMap () {\n}\n");
+      expect((await runCaptureJob(t.ownJob(source, "hand"), { socketPath: t.socketPath })).end).toBe("done");
+      expect(t.built[0]!.mapScript).toBe("void InitMap () {\n}\n");
+      expect(t.runnings).toEqual([undefined]);
     });
 
     it("sets a lighting and adds a custom script to an own script's copy, in Triggers and MapScript.galaxy, and keeps errors on screen when asked", async () => {

@@ -16,7 +16,7 @@ import type { GameLibrary } from "../mods/library-galaxy.js";
 import { librariesInReach } from "../mods/library-reach.js";
 import { mapModPackages } from "../mods/workspace-mods.js";
 import type { Workspace } from "../plugins/workspace.js";
-import { describeNativeCall, nativeCallFindings } from "../triggers/native-calls.js";
+import { describeNativeCall, functionsDefinedTwice, nativeCallFindings } from "../triggers/native-calls.js";
 import { MapTriggers } from "../triggers/map-triggers.js";
 import { galaxyIdentifier } from "../triggers/trigger-model.js";
 import { realPathOf } from "../util/inside.js";
@@ -138,8 +138,8 @@ function includedFrom(packages: readonly string[]): (file: string) => string | u
 
 /**
  * Builds the test map a plan describes. Nothing is written until the whole script is made
- * and its calls checked: one to a function that doesn't exist, or with a number of arguments it
- * doesn't take, refuses the build, since the game would load the map with none of its script and may
+ * and checked: a call to a function that doesn't exist, or with a number of arguments it doesn't
+ * take, or a function the map's script and the test's both define, refuses the build, since the game would load the map with none of its script and may
  * log nothing. `reach` is what its mods add (testReach); without it, a name one of them
  * could define is only warned of. With `film`, the clip copy plays only the clips of those labels.
  */
@@ -174,10 +174,12 @@ export async function buildTestMap(plan: TestMapPlan, { film, reach }: { readonl
   // Only the test's own code: the map's was checked by its own compile.
   const findings = nativeCallFindings(clipScript ?? script, reach?.libraries, { within: mapScript, included: includedFrom([source, ...(reach?.mods ?? [])]) });
   const described = (broken: boolean) => findings.filter(({ kind }) => (kind === "unknown" || kind === "arguments") === broken).map((finding) => describeNativeCall(finding, "the test's script"));
-  const broken = described(true);
-  if (broken.length > 0) throw new Error(`Not built: the game wouldn't compile the test map's script, so none of it would run:\n${broken.map((line) => `  ${line}`).join("\n")}`);
   const written = files(script);
   const clipWritten = clipScript !== undefined ? files(clipScript) : undefined;
+  // In the whole script, where the map's own functions can clash with the test's: a map with a Debug Menu of its own, say.
+  const twice = functionsDefinedTwice((clipWritten ?? written).script!).map(({ name, lines }) => `MapScript.galaxy defines ${name} ${lines.length} times (lines ${lines.join(", ")}): rename the map's or the test's`);
+  const broken = [...described(true), ...twice];
+  if (broken.length > 0) throw new Error(`Not built: the game wouldn't compile the test map's script, so none of it would run:\n${broken.map((line) => `  ${line}`).join("\n")}`);
 
   if (plan.base !== undefined) {
     await rm(map, { recursive: true, force: true });

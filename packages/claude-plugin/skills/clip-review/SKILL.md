@@ -25,7 +25,7 @@ Add `clips` to the test's spec, beside its `buttons`; the `debug-menu` skill's C
 - **A `camera` on every clip**, framing where the thing happens: `point`, or `unit` to follow one. A clip with none inherits the last clip's camera.
 - **`seconds`** covers the whole thing playing out, from the order to the last hit landing.
 
-Build the test map with `build_test_map`. It writes the clip copy and clip list beside the test map. It refuses a call to a function that doesn't exist or with the wrong number of arguments: fix each one it lists. Check every warning about the test's functions first too: a name that doesn't exist stops the whole map script, and every clip with it.
+Build the test map with `build_test_map`. It writes the clip copy and clip list beside the test map. It refuses a call to a function that doesn't exist or with the wrong number of arguments, and a function that the map and the test both define: fix each one it lists. Check every warning about the test's functions first too: a name that doesn't exist stops the whole map script, and every clip with it.
 
 Show the author the clip list, one line per clip: its label and what it should show.
 

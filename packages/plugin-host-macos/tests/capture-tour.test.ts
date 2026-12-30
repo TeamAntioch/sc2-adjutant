@@ -1,13 +1,13 @@
 // The Mac's TourWorld (macWorld in capture-tour.ts): the parts of it that run without the game.
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { CaptureTourRequest, HostContext } from "@team-antioch/sc2-adjutant/plugin-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { finishRecording, macWorld, retryingSignIn, SignInAsked } from "../capture-tour.ts";
+import { finishRecording, macWorld, mapLoadedSince, retryingSignIn, SignInAsked } from "../capture-tour.ts";
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -32,6 +32,22 @@ describe("the Mac's TourWorld", () => {
     cropped();
     await Promise.all(shrinking.values());
     expect(existsSync(frame)).toBe(false);
+  });
+});
+
+describe("whether the game has loaded the map", () => {
+  it("is told by the newest Text log, made since the run began", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "sc2-adjutant-game-logs-"));
+    folders.push(folder);
+    expect(await mapLoadedSince(0, folder)).toBe(false);
+    await writeFile(path.join(folder, "2026-12-29 15.12.05 Text.txt"), "");
+    // The game's other logs come before the map has loaded.
+    await writeFile(path.join(folder, "2026-12-29 15.13.48 SystemInfo.txt"), "");
+    const { birthtimeMs } = await stat(path.join(folder, "2026-12-29 15.12.05 Text.txt"));
+    expect(await mapLoadedSince(birthtimeMs - 1, folder)).toBe(true);
+    // An earlier game's log says nothing of this one.
+    expect(await mapLoadedSince(birthtimeMs + 1, folder)).toBe(false);
+    expect(await mapLoadedSince(0, path.join(folder, "none"))).toBe(false);
   });
 });
 

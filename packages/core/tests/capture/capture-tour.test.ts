@@ -30,6 +30,9 @@ const bank = (stop: number, options: { cue?: number; x?: string; y?: string } = 
     "</Bank>",
   ].join("\r\n");
 
+/** The bank a capture copy's script saves as the map starts, before any Stop. */
+const running = ['<?xml version="1.0" encoding="utf-8"?>', '<Bank version="1">', '    <Section name="tour">', '        <Key name="running">', '            <Value int="1"/>', "        </Key>", "    </Section>", "</Bank>"].join("\r\n");
+
 const folders: string[] = [];
 afterEach(async () => {
   await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
@@ -46,6 +49,8 @@ type FakeGame = {
   /** Each bank the game saves, from its time in seconds after the watch starts. */
   readonly banks: readonly (readonly [number, string])[];
   readonly exitAt?: number;
+  /** When the map has loaded, on a host that can tell; Infinity when it never does. */
+  readonly loadedAt?: number;
   /** Frames (by file name) whose first capture fails. */
   readonly captureFails?: readonly string[];
   /** How long each capture takes, in seconds of the clock. */
@@ -93,6 +98,7 @@ function fakeGame(game: FakeGame) {
     },
     now: () => now,
     log: (line) => log.push(line),
+    ...(game.loadedAt !== undefined ? { mapLoaded: async () => now >= game.loadedAt! * 1000 } : {}),
     poll: async () => {
       polls.push(now / 1000);
     },
@@ -170,6 +176,44 @@ describe("how a Capture Tour ends", () => {
     expect(await watchTour({ ...SETTINGS, outputDir: await outputDir() }, game.world)).toEqual({ frames: 0, end: "never started", late: [] });
     expect(game.spaces).toEqual([30, 40, 50, 60]);
     expect(game.log).toContain("the tour never started");
+  });
+
+  describe("whose copy says when its script runs", () => {
+    const COPY = { ...SETTINGS, startSeconds: 300, runningSeconds: 30, pressSpaceAfterSeconds: 90 } as const;
+
+    it("ends soon after the map loaded when its script never ran, having pressed Space from halfway", async () => {
+      const game = fakeGame({ banks: [], loadedAt: 28 });
+      expect(await watchTour({ ...COPY, outputDir: await outputDir() }, game.world)).toEqual({ frames: 0, end: "never started", late: [], scriptRan: false });
+      expect(game.world.now() / 1000).toBeCloseTo(58, 0);
+      expect(game.spaces).toEqual([43, 53]);
+      expect(game.log.at(-1)).toContain("its script never ran");
+    });
+
+    it("waits for the first Stop of a script that runs, however long its setup takes, without pressing Space", async () => {
+      const game = fakeGame({ banks: [[29, running], [140, bank(1)], [150, bank(-1)]], loadedAt: 28 });
+      expect(await watchTour({ ...COPY, outputDir: await outputDir() }, game.world)).toEqual({ frames: 1, end: "done", late: [] });
+      expect(game.spaces).toEqual([]);
+    });
+
+    it("films a script that only starts once Space is pressed at its loading screen", async () => {
+      const game = fakeGame({ banks: [[45, running], [60, bank(1)], [70, bank(-1)]], loadedAt: 28 });
+      expect(await watchTour({ ...COPY, outputDir: await outputDir() }, game.world)).toEqual({ frames: 1, end: "done", late: [] });
+      expect(game.spaces).toEqual([43]);
+    });
+
+    it("says the script ran when no Stop follows within startSeconds", async () => {
+      const game = fakeGame({ banks: [[29, running]], loadedAt: 28 });
+      expect(await watchTour({ ...COPY, outputDir: await outputDir() }, game.world)).toEqual({ frames: 0, end: "never started", late: [], scriptRan: true });
+      expect(game.world.now() / 1000).toBeGreaterThan(300);
+    });
+
+    it.each([
+      ["while the map is still loading", { banks: [[200, running], [210, bank(1)], [220, bank(-1)]], loadedAt: 199 }],
+      ["on a host that can't tell when the map has loaded", { banks: [[200, running], [210, bank(1)], [220, bank(-1)]] }],
+    ] as const)("doesn't give up early %s", async (_, played) => {
+      const game = fakeGame(played);
+      expect(await watchTour({ ...COPY, outputDir: await outputDir() }, game.world)).toEqual({ frames: 1, end: "done", late: [] });
+    });
   });
 
   it("stops pressing Space once a Stop comes", async () => {

@@ -121,7 +121,7 @@ type ScannedCall = {
   readonly within?: string;
   readonly header?: string;
 };
-type Scan = { readonly calls: readonly ScannedCall[]; readonly defined: ReadonlySet<string>; readonly includes: readonly string[] };
+type Scan = { readonly calls: readonly ScannedCall[]; readonly defined: ReadonlySet<string>; readonly bodies: readonly { readonly name: string; readonly at: number }[]; readonly includes: readonly string[] };
 type Header = { readonly at: number; readonly text: string };
 
 /** Each section header (`// Trigger: Landfall` between two rules): its text and where it starts, in order. */
@@ -143,12 +143,13 @@ function headerBefore(headers: readonly Header[], at: number): string | undefine
  * A script's calls, each with its argument count, the function it is in and that function's
  * section header; the functions it defines or declares (a name after its type: `bool gt_X_Func (`,
  * `native int F (`) and its funcref variables (`funcref<gf_X> lv_cb`), which are called as
- * functions; and its includes. One walk: bodies don't nest, and headers are looked up once a body.
+ * functions; each function it defines with a body, as often as it does; and its includes. One walk: bodies don't nest, and headers are looked up once a body.
  */
 function scan(script: string): Scan {
   const list = tokens(script);
   const headers = sectionHeaders(script);
   const defined = new Set<string>();
+  const bodies: { name: string; at: number }[] = [];
   const includes: string[] = [];
   const calls: ScannedCall[] = [];
   // The function whose body the walk is in, with its header and its closing token's index.
@@ -176,6 +177,7 @@ function scan(script: string): Scan {
     if (isName(list[index - 1]?.text)) {
       defined.add(text);
       if (!body && list[close + 1]?.text === "{") {
+        bodies.push({ name: text, at });
         const end = closing(list, close + 1);
         const header = headerBefore(headers, at);
         body = { name: text, ...(header !== undefined ? { header } : {}), to: end < 0 ? list.length : end };
@@ -192,7 +194,7 @@ function scan(script: string): Scan {
     }
     calls.push({ name: text, args, at, ...(body ? { within: body.name, ...(body.header !== undefined ? { header: body.header } : {}) } : {}) });
   }
-  return { calls, defined, includes };
+  return { calls, defined, bodies, includes };
 }
 
 /** How many arguments each known function takes, by its Galaxy name, and the names that exist with a count unknown. */
@@ -411,6 +413,16 @@ export function nativeCallFindings(script: string, libraries: Readonly<Record<st
     findings.push({ at: first.at, finding: { ...where(first), kind: unread.length > 0 ? "unsure" : "unknown", message } });
   }
   return findings.sort((a, b) => a.at - b.at).map(({ finding }) => finding);
+}
+
+/**
+ * The functions `script` (a whole MapScript.galaxy) defines more than once, each with its lines:
+ * the game won't compile a script that does. A declaration ahead of its definition isn't one.
+ */
+export function functionsDefinedTwice(script: string): { readonly name: string; readonly lines: readonly number[] }[] {
+  const lines = new Map<string, number[]>();
+  for (const { name, at } of scan(script).bodies) lines.set(name, [...(lines.get(name) ?? []), script.slice(0, at).split("\n").length]);
+  return [...lines].filter(([, at]) => at.length > 1).map(([name, at]) => ({ name, lines: at }));
 }
 
 /** A finding as a line of text: `MapScript.galaxy line 12 (the trigger Landfall): …`. */

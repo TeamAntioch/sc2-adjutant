@@ -17,21 +17,21 @@
 
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import os, { tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import type { EditorCheckFailed, HostContext, PluginCode } from "@team-antioch/sc2-adjutant/plugin-sdk";
 
 import { fragmentFor, refusalFor, windowState } from "./refresh.ts";
-import { banksDir, captureScreen, captureTour, closeCaptureCopies, gameRunning, listGames, quitGame, recordTour } from "./capture-tour.ts";
+import { banksDir, captureScreen, captureTour, closeCaptureCopies, GAME_LOGS, gameRunning, listGames, quitGame, recordTour } from "./capture-tour.ts";
 import { exportModel, exportModelGltf, rendererKey, renderModel } from "./whiteoutflakes.ts";
 
 const run = promisify(execFile);
 
 /** game.logsFolder: where the game on the Mac writes its logs, under the user's Library. */
 async function gameLogsFolder(): Promise<string> {
-  return path.join(os.homedir(), "Library", "Application Support", "Blizzard", "StarCraft II", "GameLogs");
+  return GAME_LOGS;
 }
 
 /**
