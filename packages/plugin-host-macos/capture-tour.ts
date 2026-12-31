@@ -14,7 +14,8 @@
 //   focus.ts gives the front back to the author's app.
 // - With the Editor's Test Document window mode set to Windowed, the game can sit behind other
 //   windows (`screencapture -l` reads a covered window), but not minimized; a locked or sleeping
-//   screen hides every window from Accessibility, so the display is kept awake.
+//   screen hides every window from Accessibility, so the display is kept awake, and a capture whose
+//   screen locks or goes off before its game has started ends there (screen.ts).
 // - The game saves banks to ~/Library/Application Support/Blizzard/StarCraft II/Banks/.
 // - Save prompts are sometimes invisible to Accessibility; they are read and answered by OCR.
 // - A loading screen may wait for Space; pressing it takes focus, so only after a long wait.
@@ -31,6 +32,7 @@ import { CAPTURE_MAPS_FOLDER, type CaptureTourRequest, type CaptureTourResult, t
 
 import { FOCUS_GUARD_SWIFT, type FocusGuard, returningFocus, startFocusGuard } from "./focus.ts";
 import { askedToSignIn, macSystem } from "./games.ts";
+import { refuseLockedScreen, whileScreenOn } from "./screen.ts";
 
 const run = promisify(execFile);
 const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -1035,12 +1037,15 @@ async function captureOnce(request: CaptureTourRequest, context: HostContext): P
   const stopIfCancelled = () => {
     if (signal?.aborted) throw new Error("the capture was cancelled");
   };
-  const waitFor = (seconds: number, every: number, check: () => Promise<boolean>) => waitUntil(seconds, every, check, signal);
+  // Every wait is for the Editor or the game to start, and neither comes with the screen locked or off.
+  const waitFor = (seconds: number, every: number, check: () => Promise<boolean>) => waitUntil(seconds, every, whileScreenOn(check), signal);
   const maps = path.join(context.requirePath("cacheDir"), CAPTURE_MAPS_FOLDER);
   const mapPath = path.resolve(request.mapPath);
   if (!request.attach && path.dirname(mapPath) !== maps) {
     throw new Error(`editor.captureTour closes its map without saving, so it only takes maps in ${maps}; ${mapPath} isn't there`);
   }
+  // Before anything is opened, and before the display is woken: waking it doesn't unlock it.
+  await refuseLockedScreen();
   // Without Screen Recording, macOS hides other apps' window titles, so the game window is never
   // found and every stop is skipped; refuse before opening anything.
   const access = (await run(await swiftTool(context, "screen-access", SCREEN_ACCESS_SWIFT), []).catch(() => ({ stdout: "" }))).stdout.trim();
