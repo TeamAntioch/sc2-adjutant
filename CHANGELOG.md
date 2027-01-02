@@ -2,6 +2,16 @@
 
 What changed for mappers in each release of sc2-adjutant. The plugin and the npm packages share one version. Changes waiting for the next release are in [.changeset/](https://github.com/TeamAntioch/sc2-adjutant/tree/main/.changeset), and each release writes its section here. To update, ask Claude to update sc2-adjutant (the update skill), and see [Releasing](https://github.com/TeamAntioch/sc2-adjutant/blob/main/docs/releasing.md) for how a release ships.
 
+## 0.7.1 (2027-01-02)
+
+### Fixes
+
+- **A capture whose map script doesn't run stops after about a minute, not five or more (Mac).** When the game can't compile a map's script, it loads the map with none of its triggers, and Shots, clips and other captures used to film nothing until they timed out. `capture_clips` also says when the script did run but its first clip never began. `build_test_map` now refuses a test whose functions the map already defines, such as a map with a Debug Menu of its own, before anything is filmed ([#321](https://github.com/TeamAntioch/sc2-adjutant/pull/321)).
+- **A hero moment's glaze comes off again.** The glaze that `ui.heroMoment`'s `glazeActor` puts on the hero now goes when the glow has faded. It used to stay on the hero for good. It goes at once rather than fading, since a glaze ignores the opacity a trigger sends it. Recompile the mod to get the fix.
+- **A capture stops at once when the Mac's screen is locked.** No game can start then, and Shots, clips and other captures used to wait about 20 minutes before failing with "the game never started". A capture also stops if the screen locks or the display goes off before its game has started, and says what to do. Captures you queue before you leave are refused too once the screen has locked, so keep the display on for those (`caffeinate -d -t <seconds>`) ([#322](https://github.com/TeamAntioch/sc2-adjutant/pull/322)).
+- A Mission's own `lights` show the colours you gave them. The compile wrote them without the game's base light as parent, and the game drew them with a dark red wash. Compile a Mission that has its own `lights` again to fix its map ([#317](https://github.com/TeamAntioch/sc2-adjutant/pull/317)).
+- **The `forecast-attacks` skill's ranged units keep their distance.** Its recipes for holding at range, walking into range and backing off left out two details, so a unit built from them walked up to its target and past it. A unit you already built from them needs both: wrap its hold's `stop` in a set, and give its approach and back-off an `OffsetVectorStartLocation` of the target ([#323](https://github.com/TeamAntioch/sc2-adjutant/pull/323)).
+
 ## 0.7.0 (2026-12-28)
 
 ### Features
