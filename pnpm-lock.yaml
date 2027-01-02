@@ -30,8 +30,8 @@ importers:
         specifier: ^2.6.2
         version: 2.6.2
       '@team-antioch/sc2-asset-catalog':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: 0.9.0
+        version: 0.9.0
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@26.6.6)
@@ -65,11 +65,11 @@ importers:
         specifier: ^0.7.0
         version: link:../core
       '@team-antioch/sc2-asset-catalog':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: 0.9.0
+        version: 0.9.0
       '@team-antioch/sc2-doodad-finder':
-        specifier: 0.7.0
-        version: 0.7.0(@types/node@26.6.6)
+        specifier: 0.9.0
+        version: 0.9.0(@types/node@26.6.6)
 
   packages/plugin-anim-testbed:
     dependencies:
@@ -113,14 +113,14 @@ importers:
         specifier: ^0.7.0
         version: link:../core
       '@team-antioch/sc2-asset-catalog':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: 0.9.0
+        version: 0.9.0
       '@team-antioch/sc2-finder-kit':
-        specifier: 0.7.0
-        version: 0.7.0(@types/node@26.6.6)
+        specifier: 0.9.0
+        version: 0.9.0(@types/node@26.6.6)
       '@team-antioch/sc2-set-finder':
-        specifier: 0.7.0
-        version: 0.7.0(@types/node@26.6.6)
+        specifier: 0.9.0
+        version: 0.9.0(@types/node@26.6.6)
 
   site:
     dependencies:
@@ -1094,22 +1094,22 @@ packages:
   '@tailwindcss/postcss@4.3.5':
     resolution: {integrity: sha512-FAV37Tlx9wBiT/hkfgVD0Q6CWsP2oUX3lf28nrfjW8+ksILjnpuFulUqWDfNR4/ZiEHHDRBX8DUTzD1Rys687A==}
 
-  '@team-antioch/sc2-asset-catalog@0.7.0':
-    resolution: {integrity: sha512-zCYxwFy0SGavuldp/Q1RVu651QBhmzpJWISetWSVx3ljy17EF/20znNJhuJUWm5kHnnaX5J156nOG+vUXtr3oA==}
+  '@team-antioch/sc2-asset-catalog@0.9.0':
+    resolution: {integrity: sha512-ryIXfQ0YUE45ClfpE830BB0T07QNnOcK9CbCPJHVjKdK1J23KcC/1tTcanmSnT4gbE2aWfWpXS5hPEHFbs1uCw==}
     engines: {node: '>=22.18'}
     hasBin: true
 
-  '@team-antioch/sc2-doodad-finder@0.7.0':
-    resolution: {integrity: sha512-rPcpJEccVbtVNNjiOjwCIspF6LlcVTZEphZJ+6GiiHK0gl0begQ309gcwUk2okHB2Db8IzvIJpVcKjhodAOT9g==}
+  '@team-antioch/sc2-doodad-finder@0.9.0':
+    resolution: {integrity: sha512-nCXIcATnN6tlGhykSJH7rH1Uu89CGHtA8+zWkvLy7Rze0j+3eQelUfhzR1rsxRI5hqf3mjOzp1Lc5Js6akURRg==}
     engines: {node: '>=22.18'}
     hasBin: true
 
-  '@team-antioch/sc2-finder-kit@0.7.0':
-    resolution: {integrity: sha512-+uEGuuchTUyoYiHWHClOj7PiCF8iqjZ4OBLt1+kWagHXXg0YWOZfYQ9M5Na6pIr0Sb6phVzmjlceD7/eUQ8U6A==}
+  '@team-antioch/sc2-finder-kit@0.9.0':
+    resolution: {integrity: sha512-taX9sQnZIbslRhw15/11FV2+WUIaX2CkvSs6YLKc+t32dVGsE10p8VR0Sr2RvICfkmTVyff2UgmzyImP1YFbVQ==}
     engines: {node: '>=22.18'}
 
-  '@team-antioch/sc2-set-finder@0.7.0':
-    resolution: {integrity: sha512-BacidrW0d/L/XzOoyUXSNDLotyGcnAR8MvMeKSvcqexHrYSAweBJC/KkyaEioKRHg0DfV7V8tZp3UV0Eg8xWUA==}
+  '@team-antioch/sc2-set-finder@0.9.0':
+    resolution: {integrity: sha512-NobOxJM27f1yF9jbftTo6hfS97xuxEt14MUKT1tyfHXj2XOk6cWxdRgHcY2Os5uWZ6qc5/+kBj71jpY92yUZhg==}
     engines: {node: '>=22.18'}
     hasBin: true
 
@@ -3237,31 +3237,31 @@ snapshots:
       postcss: 8.5.33
       tailwindcss: 4.3.5
 
-  '@team-antioch/sc2-asset-catalog@0.7.0':
+  '@team-antioch/sc2-asset-catalog@0.9.0':
     dependencies:
       zod: 4.6.7
 
-  '@team-antioch/sc2-doodad-finder@0.7.0(@types/node@26.6.6)':
+  '@team-antioch/sc2-doodad-finder@0.9.0(@types/node@26.6.6)':
     dependencies:
-      '@team-antioch/sc2-asset-catalog': 0.7.0
-      '@team-antioch/sc2-finder-kit': 0.7.0(@types/node@26.6.6)
+      '@team-antioch/sc2-asset-catalog': 0.9.0
+      '@team-antioch/sc2-finder-kit': 0.9.0(@types/node@26.6.6)
       '@typesafe-ai/sdk': 0.7.0
     transitivePeerDependencies:
       - '@types/node'
 
-  '@team-antioch/sc2-finder-kit@0.7.0(@types/node@26.6.6)':
+  '@team-antioch/sc2-finder-kit@0.9.0(@types/node@26.6.6)':
     dependencies:
       '@huggingface/transformers': 4.3.2(@types/node@26.6.6)
-      '@team-antioch/sc2-asset-catalog': 0.7.0
+      '@team-antioch/sc2-asset-catalog': 0.9.0
       '@typesafe-ai/sdk': 0.7.0
       zod: 4.6.7
     transitivePeerDependencies:
       - '@types/node'
 
-  '@team-antioch/sc2-set-finder@0.7.0(@types/node@26.6.6)':
+  '@team-antioch/sc2-set-finder@0.9.0(@types/node@26.6.6)':
     dependencies:
-      '@team-antioch/sc2-asset-catalog': 0.7.0
-      '@team-antioch/sc2-finder-kit': 0.7.0(@types/node@26.6.6)
+      '@team-antioch/sc2-asset-catalog': 0.9.0
+      '@team-antioch/sc2-finder-kit': 0.9.0(@types/node@26.6.6)
     transitivePeerDependencies:
       - '@types/node'
 
