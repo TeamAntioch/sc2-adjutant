@@ -246,11 +246,11 @@ A permanent hidden `CBehaviorBuff` with `Period` 0.25, whose `PeriodicEffect` mo
 - **Sidestep:** the move order, then `<Unit>Slow` (1.2 s, `MoveSpeedMultiplier` 0.5), validated by `<Unit>Slow` being absent and the spot being clear.
 - **Standing** is a `Negate` 1 combine of a `CValidatorUnitOrderQueue` (`AbilLink` move, `Find` 1).
 
-**Back off (ranged):** the first case of the driver's switch. While an enemy is within 2 cells (`CValidatorLocationEnumArea`, GE 1), seek it and order a move to a persistent at TargetUnit with `OffsetVectorEndLocation` CasterUnit and `InitialOffset` `"0,-4,0"`, a point 4 cells from the enemy on the far side of the caster. A unit winding up keeps its place, since its driver is held.
+**Back off (ranged):** the first case of the driver's switch. While an enemy is within 2 cells (`CValidatorLocationEnumArea`, GE 1), seek it and order a move to a persistent at TargetUnit with `OffsetVectorStartLocation` TargetUnit, `OffsetVectorEndLocation` CasterUnit and `InitialOffset` `"0,-4,0"`, a point 4 cells from the enemy on the caster's side of it. A unit winding up keeps its place, since its driver is held.
 
 **Ranged (the ranged rule):**
-- **Hold or seek:** a switch. While an enemy is within range (`CValidatorLocationEnumArea`, radius = range, GE 1), issue `stop`, validated by a `CValidatorUnitOrderQueue` (`AbilLink` move, `Find` 1), so only a walking unit is stopped. Otherwise seek the nearest enemy within about range × 2.
-- **Approach:** a persistent at TargetUnit with `OffsetVectorEndLocation` CasterUnit and `InitialOffset` `"0,-(range-1),0"`. That places a point range − 1 cells from the target toward the caster. Its `InitialEffect` issues `move` on TargetPoint. Raise the unit's range by a cell or two over stock, since holding back makes it miss more.
+- **Hold or seek:** a switch. While an enemy is within range (`CValidatorLocationEnumArea`, radius = range, GE 1), hold: a `CEffectSet` whose only effect issues `stop`, and that effect is validated by a `CValidatorUnitOrderQueue` (`AbilLink` move, `Find` 1), so only a walking unit is stopped. Point the switch at the set, never at the `stop` effect itself: a switch whose picked case fails its own validators runs its default instead, so a unit already standing would be sent to seek. Otherwise seek the nearest enemy within about range × 2.
+- **Approach:** a persistent at TargetUnit with `OffsetVectorStartLocation` TargetUnit, `OffsetVectorEndLocation` CasterUnit and `InitialOffset` `"0,-(range-1),0"`. That places a point range − 1 cells from the target toward the caster. Its `InitialEffect` issues `move` on TargetPoint. Raise the unit's range by a cell or two over stock, since holding back makes it miss more.
 
 ## Unit
 
